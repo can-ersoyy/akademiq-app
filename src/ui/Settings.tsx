@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { APK, backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
+import { builtAt, checkNow, updateNow, useVersion } from '../lib/version'
 import { install, useInstall } from '../lib/install'
 import { Icon } from './bits'
 import { go, useSync } from './hooks'
@@ -46,6 +47,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       {user?.owner && <section><h2>Admin</h2><p>Choose the AI models, set limits and see usage.</p><div className="row"><button onClick={() => go('/admin')}>Open admin panel</button></div></section>}
       {user?.owner && <Invites />}
       <section><h2>Pen</h2><PenSettings /></section>
+      <section><h2>Version</h2><Version /></section>
       {!Capacitor.isNativePlatform() && <section><h2>Web app</h2><InstallWeb /></section>}
       {!Capacitor.isNativePlatform() && <section><h2>Android app</h2><GetApp /></section>}
       <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
@@ -109,4 +111,14 @@ export function InstallWeb() {
   if (s === 'installed') return <p>The web app is installed on this device. It updates from the website.</p>
   return <><p>Opens from your home screen in its own window, works offline and updates from the website.</p>
     {s === 'ready' ? <div className="row"><button className="main" onClick={() => void install()}>Install web app</button></div> : <p>In Chrome, open the menu and choose “Install app” or “Add to home screen”.</p>}</>
+}
+
+function Version() {
+  const v = useVersion()
+  const [note, setNote] = useState('')
+  const check = async () => { setNote(''); setNote((await checkNow()) ? 'You have the newest version.' : 'Could not check. Are you online?') }
+  return <><p>You are using the version from {builtAt.toLocaleString([], { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</p>
+    {v.found === 'ready' ? <><p className="good">A new version is ready.</p><div className="row"><button className="main" onClick={() => void updateNow()}>Update now</button></div></>
+      : v.found === 'apk' ? <><p className="good">A new version is ready. It needs a new installation.</p><div className="row"><a className="button" href={APK}>Download</a></div></>
+      : <div className="row"><button disabled={v.checking} onClick={() => void check()}>{v.checking ? 'Checking' : 'Check for updates'}</button>{note && !v.checking && <span role="status">{note}</span>}</div>}</>
 }

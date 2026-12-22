@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import { CapacitorUpdater } from '@capgo/capacitor-updater'
 
 declare const __BUILD__: { id: string; time: number; native: string }
+export const BUILD = __BUILD__
 const SITE = 'https://akademiq.app/update/'
 let ready: { id: string } | null = null
 let busy = false
@@ -16,6 +17,7 @@ export function started() { if (Capacitor.isNativePlatform()) void CapacitorUpda
  */
 export async function checkUpdate(): Promise<'ready' | 'apk' | null> {
   if (!Capacitor.isNativePlatform() || busy) return null
+  if (ready) return 'ready'
   busy = true
   try {
     const v = (await (await fetch(`${SITE}version.json?${Date.now()}`, { cache: 'no-store' })).json()) as { id: string; time: number; native: string; sha256: string }

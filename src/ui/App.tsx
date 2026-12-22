@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { App as Native } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
-import { useRegisterSW } from 'virtual:pwa-register/react'
 import { APK, backend, type User } from '../lib/backend'
 import * as db from '../lib/db'
 import { startSync, syncSoon } from '../lib/sync'
@@ -17,7 +16,7 @@ import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
 import { TopicPage } from './Topics'
 import { Viewer } from './Viewer'
-import { applyUpdate, checkUpdate } from '../lib/update'
+import { notNow, updateNow, useVersion } from '../lib/version'
 import { go, useRoute } from './hooks'
 
 const LAST = 'akademiq-user'
@@ -68,34 +67,12 @@ export function App() {
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <>{page}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}{Capacitor.isNativePlatform() ? <AppUpdate /> : <Update />}</>
+  return <>{page}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /></>
 }
 
 function Update() {
-  const { needRefresh: [need, setNeed], updateServiceWorker } = useRegisterSW({
-    // An installed app is rarely loaded anew, so it looks for updates when it comes back to the front.
-    onRegisteredSW(_url, r) {
-      if (!r) return
-      let last = Date.now()
-      const look = () => { if (document.visibilityState === 'visible' && navigator.onLine && Date.now() - last > 5 * 60_000) { last = Date.now(); r.update().catch(() => {}) } }
-      document.addEventListener('visibilitychange', look)
-      setInterval(look, 10 * 60_000)
-    },
-  })
-  if (!need) return null
-  return <div className="toast" role="status">A new version is ready.<button className="text" onClick={() => void flush().then(() => updateServiceWorker(true))}>Update now</button><button className="text" onClick={() => setNeed(false)}>Later</button></div>
-}
-
-/** The Android app updates itself from the website. Only changes to its native part need a new APK. */
-function AppUpdate() {
-  const [found, setFound] = useState<'ready' | 'apk' | null>(null)
-  useEffect(() => {
-    const run = () => { if (document.visibilityState === 'visible') void checkUpdate().then(r => { if (r) setFound(r) }, () => {}) }
-    run()
-    document.addEventListener('visibilitychange', run)
-    return () => document.removeEventListener('visibilitychange', run)
-  }, [])
-  if (!found) return null
-  return <div className="toast" role="status">{found === 'ready' ? 'A new version is ready.' : 'This update needs a new installation.'}
-    <button className="text" onClick={() => { if (found === 'ready') void flush().then(applyUpdate); else { window.open(APK, '_blank'); setFound(null) } }}>{found === 'ready' ? 'Restart now' : 'Download'}</button><button className="text" onClick={() => setFound(null)}>Later</button></div>
+  const v = useVersion()
+  if (!v.found || v.later) return null
+  return <div className="toast" role="status">{v.found === 'ready' ? 'A new version is ready.' : 'This update needs a new installation.'}
+    <button className="text" onClick={() => { if (v.found === 'ready') void updateNow(); else { window.open(APK, '_blank'); notNow() } }}>{v.found === 'ready' ? 'Update now' : 'Download'}</button><button className="text" onClick={notNow}>Later</button></div>
 }
