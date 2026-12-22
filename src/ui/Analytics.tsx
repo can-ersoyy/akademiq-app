@@ -13,9 +13,9 @@ const date = (day: string, o: Intl.DateTimeFormatOptions) => new Date(`${day}T12
 
 export function Analytics({ user, only, onAccount }: { user: User | null; only: string | null; onAccount: () => void }) {
   const data = useLive(async () => {
-    const [courses, files, progress, checks, times, plans] = await Promise.all([db.list('course'), db.list('file'), db.list('progress'), db.list('check'), db.list('time'), db.list('plan')])
-    return { courses: courses.filter(c => !c.deleted).sort(byOrder), files, progress, checks, times, plans }
-  }, ['course', 'file', 'progress', 'check', 'time', 'plan'], [user?.id])
+    const [courses, files, progress, checks, times, plans, attempts] = await Promise.all([db.list('course'), db.list('file'), db.list('progress'), db.list('check'), db.list('time'), db.list('plan'), db.list('attempt')])
+    return { courses: courses.filter(c => !c.deleted).sort(byOrder), files, progress, checks, times, plans, attempts }
+  }, ['course', 'file', 'progress', 'check', 'time', 'plan', 'attempt'], [user?.id])
   const at = data?.courses.some(c => c.id === only) ? only : null
   const s = useMemo(() => (data ? statsOf(data, at) : null), [data, at])
   return <main className="home">
@@ -33,6 +33,7 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
         {!at && data.courses.length > 1 && <Parts title="Courses" list={s.courses} to={p => `#/analytics/${p.id}`} />}
         {(at || data.courses.length === 1) && s.kinds.length > 1 && <Parts title="Exercises and exams" list={s.kinds} to={p => `#/c/${s.courses[0].id}/${p.id}`} />}
         {at && s.topics.some(t => t.all) && <Parts title="Topics" list={s.topics.filter(t => t.all)} to={p => `#/c/${at}/t/${p.id}`} />}
+        {s.exams.length > 0 && <section><h2>Exam mode results</h2><p className="fine">What you wrote in time, newest first.</p><ul className="part-list">{s.exams.map(x => <li key={x.id}><a href={`#/c/${x.courseId}/a/${x.id}`}><b>{x.title}</b><span className="meter" role="img" aria-label={`${x.percent} percent`}><i style={{ width: `${x.percent}%` }} /></span><span className="facts"><span>{x.percent} %</span><span>{score(x.points)} of {score(x.max)} points</span><span>{new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span></a></li>)}</ul></section>}
         {s.again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 3 points or less in their newest check.</p>
           <ul className="files">{s.again.map(({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(n)} of 5</span></a></li>)}</ul></section>}
         {at && <a className="button" href={`#/c/${at}`}>Open course</a>}

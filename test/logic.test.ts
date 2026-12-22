@@ -97,3 +97,14 @@ it('hints: the prompt keeps the solution back, and two devices keep all hints', 
   const h = (id: string, at: number) => ({ id, at, text: id, model: '' })
   expect(merge('hint', { id: 'p', courseId: 'c', list: [h('a', 1), h('c', 3)] }, { id: 'p', courseId: 'c', list: [h('a', 1), h('b', 2)] }).data.list.map((x: any) => x.id)).toEqual(['a', 'b', 'c'])
 })
+import { clockText, guessMinutes, left, maxOf, totalOf } from '../src/lib/exam'
+import { clean } from '../worker/ai'
+it('exam mode: clock, length and points', () => {
+  const mk = (id: string, points: number | null) => ({ id, label: id, title: '', points, page: 1, y: 0 }), file: any = { id: 'f', markers: [mk('1', 6), mk('2', 10), mk('3', null)], bands: [], intro: 'Bearbeitungszeit: 75 Minuten' }
+  const a: any = { file, minutes: 60, used: 600_000, since: 1000, marks: { 1: { points: 3, late: { points: 5 } }, 2: { points: 4 } }, own: { 2: 9 } }
+  expect(left(a, 61_000)).toBe(49 * 60_000); expect(left({ ...a, since: null }, 9e12)).toBe(50 * 60_000)
+  expect([clockText(49 * 60_000), clockText(3_725_000), clockText(-65_000)]).toEqual(['49:00', '1:02:05', '+01:05']); expect(guessMinutes(file)).toBe(75); expect(guessMinutes({ ...file, intro: '' })).toBe(90)
+  expect([...maxOf(a).values()]).toEqual([6, 10, 8]); expect(totalOf(a)).toEqual({ points: 12, late: 14, max: 24, open: 1, percent: 50 })
+  expect(clean('{"score": 11.3}', 14).score).toBe(11.5); expect(clean('{"score": 11.3}').score).toBe(5)
+  expect(prompt({ mode: 'check', lang: 'en', title: '', labels: [], exam: true, points: 14 })).toContain('score: 0 to 14')
+})

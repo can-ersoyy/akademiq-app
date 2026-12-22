@@ -1,5 +1,7 @@
 export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset'
 export interface Ask { v?: number; mode: Mode; lang: 'de' | 'en'; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
+  /** A mock exam: the score is given in points of the exam. */
+  exam?: boolean;
   /** Hints that the student already has for this problem, oldest first. */
   earlier?: string[] }
 
@@ -17,9 +19,9 @@ Rules:
 - Read the handwriting closely. Ignore what is crossed out.
 - ${a.hasSolution ? 'Compare with the official solution. Accept other correct approaches.' : 'There is no official solution. Work out the answer yourself first, then assess.'}
 - Give follow-through credit: do not punish the same slip twice.
-- Judge only what the student attempted. If parts are missing, say which.
+${a.exam ? '- This was written as a mock exam. Give points like a fair examiner, part by part. Parts that are missing get no points: name them.' : '- Judge only what the student attempted. If parts are missing, say which.'}
 - If you cannot read something, say so instead of guessing.
-- score: 0 to 5 in steps of 0.5. 5 = complete and correct, 0 = nothing usable.
+- score: 0 to ${a.exam ? a.points : 5} in steps of 0.5. ${a.exam ? a.points : 5} = complete and correct, 0 = nothing usable.
 - good: up to 4 short points. wrong: every real mistake, most important first, each with a concrete fix. Empty list if there are none.
 - Refer to the place, for example "part b), second line".
 - Write in ${language}. Put all maths in LaTeX between $ signs.

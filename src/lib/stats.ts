@@ -1,7 +1,8 @@
-import { problemsOf, type Problem } from './course'
+import { pretty, problemsOf, type Problem } from './course'
 import { dayOf } from './clock'
+import { totalOf } from './exam'
 import { byOrder } from './order'
-import type { CheckRec, CourseRec, FileRec, PlanRec, ProgressRec, TimeRec } from './types'
+import type { AttemptRec, CheckRec, CourseRec, FileRec, PlanRec, ProgressRec, TimeRec } from './types'
 
 export interface Part { id: string; title: string; done: number; all: number; score: number | null; seconds?: number; last?: number }
 export interface Stats {
@@ -12,9 +13,10 @@ export interface Stats {
   streak: number
   days: { day: string; seconds: number }[]
   courses: Part[]; kinds: Part[]; topics: Part[]
+  exams: { id: string; courseId: string; title: string; at: number; points: number; max: number; percent: number }[]
   again: { problem: Problem; score: number }[]
 }
-export interface Input { courses: CourseRec[]; files: FileRec[]; progress: ProgressRec[]; checks: CheckRec[]; times: TimeRec[]; plans: PlanRec[] }
+export interface Input { courses: CourseRec[]; files: FileRec[]; progress: ProgressRec[]; checks: CheckRec[]; times: TimeRec[]; plans: PlanRec[]; attempts?: AttemptRec[] }
 
 const back = (now: Date, n: number) => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return dayOf(d) }
 
@@ -57,6 +59,7 @@ export function statsOf(all: Input, only: string | null, now = new Date()): Stat
     }),
     kinds: [part('exercises', 'Exercises', problems.filter(p => p.file.category === 'exercise')), part('exams', 'Past exams', problems.filter(p => p.file.category === 'exam'))].filter(k => k.all),
     topics: (plan?.topics ?? []).map(t => part(t.id, t.title, t.problems.flatMap(k => byKey.get(k) ?? []))),
+    exams: mine(all.attempts ?? []).filter(a => !a.deleted && a.state === 'done').map(a => ({ a, t: totalOf(a) })).filter(x => !x.t.open).sort((x, y) => y.a.startedAt - x.a.startedAt).slice(0, 8).map(({ a, t }) => ({ id: a.id, courseId: a.courseId, title: pretty(a.file.name), at: a.startedAt, points: t.points, max: t.max, percent: t.percent })),
     again: [...newest.values()].filter(c => c.score <= 3 && byKey.has(c.problemId)).sort((a, b) => a.score - b.score || a.at - b.at).slice(0, 6).map(c => ({ problem: byKey.get(c.problemId)!, score: c.score })),
   }
 }

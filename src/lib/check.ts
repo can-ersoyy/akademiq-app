@@ -21,7 +21,7 @@ export const aiError = (e: unknown) => {
   return AI_ERRORS[m] ?? (navigator.onLine ? 'The AI could not answer. Try again in a moment.' : 'You are offline. The AI needs an internet connection.')
 }
 
-const inside = (s: Stroke, p: PageSpec) => { const y0 = (p.y0 ?? 0) * p.h * 10, y1 = (p.y1 ?? 1) * p.h * 10; for (let i = 1; i < s.p.length; i += 3) if (s.p[i] >= y0 && s.p[i] <= y1) return true; return false }
+export const inside = (s: Stroke, p: PageSpec) => { const y0 = (p.y0 ?? 0) * p.h * 10, y1 = (p.y1 ?? 1) * p.h * 10; for (let i = 1; i < s.p.length; i += 3) if (s.p[i] >= y0 && s.p[i] <= y1) return true; return false }
 
 /** Only pages that carry handwriting: from the writing area, and from the problem's own PDF region. */
 export async function writtenPages(p: Problem, work: PageSpec[]): Promise<{ page: PageSpec; strokes: Stroke[] }[]> {
@@ -36,18 +36,23 @@ export async function writtenPages(p: Problem, work: PageSpec[]): Promise<{ page
 
 async function shots(pages: PageSpec[], max: number) { const out: string[] = []; for (const p of pages.slice(0, max)) out.push(await snapshot(p, [])); return out }
 
-export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<CheckRec> {
-  const mine = await writtenPages(p, work)
-  if (!mine.length) throw new Error('empty')
+/** Sends written pages to the AI. With `exam`, the score is in points of the exam and missing parts count. */
+export async function askCheck(course: CourseRec, p: Problem, mine: { page: PageSpec; strokes: Stroke[] }[], solution: FileRec | null, exam?: number) {
   const official = solution ? await answerOf(p, solution) : null
   const problem = await shots(await regionOf(p.file, p.index), 6), solved = official ? await shots(official, 8) : []
   const pages: string[] = []
   for (const m of mine.slice(0, 10)) pages.push(await snapshot(m.page, m.strokes))
   const r = await backend.ai({
-    mode: 'check', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    mode: 'check', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
     hasSolution: !!solved.length, labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.map(() => 'OFFICIAL SOLUTION'), ...pages.map(() => "STUDENT'S WORK (check this)")],
   }, [...problem, ...solved, ...pages])
-  const rec: CheckRec = { id: newId(), courseId: course.id, problemId: p.key, at: Date.now(), score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!official }
+  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!official } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official'>
+}
+
+export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<CheckRec> {
+  const mine = await writtenPages(p, work)
+  if (!mine.length) throw new Error('empty')
+  const rec: CheckRec = { id: newId(), courseId: course.id, problemId: p.key, at: Date.now(), ...(await askCheck(course, p, mine, solution)) }
   await db.put('check', rec)
   syncSoon()
   return rec

@@ -9,6 +9,7 @@ import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog } from './Home'
 import { go, useLive } from './hooks'
 import { TopicList, WriterPanel } from './Topics'
+import { ExamLink } from './Exam'
 import { autoStart } from '../lib/writer'
 
 const TABS = [['', 'Topics'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
@@ -58,7 +59,7 @@ function SheetList({ files, kind, progress, checks }: { files: FileRec[]; kind: 
   const groups = useMemo(() => { const m = new Map<string, FileRec[]>(); for (const f of sheets) { const g = f.folder.split('/')[0] || 'Course'; m.set(g, [...(m.get(g) ?? []), f]) } return [...m] }, [sheets])
   return <>{groups.map(([group, list]) => <section key={group}>
     {groups.length > 1 && <h2>{group}</h2>}
-    <ul className="sheets">{list.map(f => {
+    <ul className={'sheets' + (kind === 'exam' ? ' with-exam' : '')}>{list.map(f => {
       const ps = problemsOf(f), solved = files.some(x => x.forId === f.id && x.category === 'solution')
       const total = ps.reduce((n, p) => n + (p.marker.points ?? 0), 0)
       const done = ps.filter(p => progress.get(p.key)?.status === 'done').length
@@ -69,6 +70,7 @@ function SheetList({ files, kind, progress, checks }: { files: FileRec[]; kind: 
           const st = progress.get(p.key)?.status ?? 'open', c = checks.get(p.key)
           return <a key={p.key} className={'chip ' + st} href={'#' + link(p)} title={`${p.marker.label} ${p.marker.title}`}>{p.marker.label || 'All'}{c && <i>{c.score}</i>}</a>
         })}</div>
+        {kind === 'exam' && f.mime === 'application/pdf' && <ExamLink file={f} />}
       </li>
     })}</ul>
   </section>)}</>

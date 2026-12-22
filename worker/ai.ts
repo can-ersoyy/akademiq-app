@@ -66,14 +66,14 @@ export function readJson(text: string): Record<string, unknown> {
   try { return JSON.parse(fixed) as Record<string, unknown> } catch { return JSON.parse(body) as Record<string, unknown> }
 }
 
-function clean(text: string) {
+export function clean(text: string, max = 5) {
   const raw = readJson(text)
   const str = (v: unknown) => (typeof v === 'string' ? v : '').slice(0, 3000)
   const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
   const score = typeof raw.score === 'number' || typeof raw.score === 'string' ? Number(raw.score) : NaN
   if (!Number.isFinite(score)) throw new Failed('no score in the answer')
   return {
-    score: Math.round(Math.min(5, Math.max(0, score)) * 2) / 2, summary: str(raw.summary),
+    score: Math.round(Math.min(max, Math.max(0, score)) * 2) / 2, summary: str(raw.summary),
     good: arr(raw.good).map(str).filter(Boolean).slice(0, 6),
     wrong: arr(raw.wrong).map(w => { const o = (w ?? {}) as { what?: unknown; fix?: unknown }; return { what: str(o.what), fix: str(o.fix) } }).filter(w => w.what).slice(0, 12),
   }
@@ -100,6 +100,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
     a.hasSolution = !!a.solution
   }
   if (!MODES.includes(a.mode) || typeof a.title !== 'string' || !Array.isArray(a.labels) || a.labels.length !== images.length || images.length > 64 || images.some(i => i.includes(34) || i.includes(92))) throw new HttpError(400, 'request')
+  if (a.exam && !(Number(a.points) > 0 && Number(a.points) <= 1000)) throw new HttpError(400, 'request')
   if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l))) throw new HttpError(400, 'empty')
   if (!env.GEMINI_API_KEY && !env.OPENROUTER_API_KEY) throw new HttpError(503, 'nokey')
 
@@ -132,7 +133,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
       const t0 = Date.now()
       try {
         const r = await run(env, m, p, a.mode === 'check', writing ? 240_000 : 80_000)
-        answer = a.mode === 'check' ? { ...clean(r.text), model: r.model } : { text: r.text.slice(0, 400_000), model: r.model, cut: r.cut }
+        answer = a.mode === 'check' ? { ...clean(r.text, a.exam ? Number(a.points) : 5), model: r.model } : { text: r.text.slice(0, 400_000), model: r.model, cut: r.cut }
         note(m, true, r.cut ? 'answer was cut off' : '', t0, r)
         break
       } catch (e) {

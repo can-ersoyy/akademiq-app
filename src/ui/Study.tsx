@@ -20,7 +20,7 @@ type Hist = { undo: boolean; redo: boolean }
 const PAPER = { w: 1000, h: 1414 }
 
 /** Puts a writing surface on the page and hands it to the parent. */
-export function Board({ pages, courseId, resetKey, onReady, onHistory, onWrote, onFocus }: { pages: PageSpec[] | null; courseId: string; resetKey: string; onReady?: (s: Surface | null) => void; onHistory?: (h: Hist) => void; onWrote?: (key: string) => void; onFocus?: () => void }) {
+export function Board({ locked = false, late = false, pages, courseId, resetKey, onReady, onHistory, onWrote, onFocus }: { locked?: boolean; late?: boolean; pages: PageSpec[] | null; courseId: string; resetKey: string; onReady?: (s: Surface | null) => void; onHistory?: (h: Hist) => void; onWrote?: (key: string) => void; onFocus?: () => void }) {
   const host = useRef<HTMLDivElement>(null)
   const surface = useRef<Surface | null>(null)
   const cbs = useRef({ onHistory, onWrote, onFocus }); cbs.current = { onHistory, onWrote, onFocus }
@@ -36,6 +36,7 @@ export function Board({ pages, courseId, resetKey, onReady, onHistory, onWrote, 
     return () => { el.removeEventListener('surface-error', bad); s.destroy(); onReady?.(null) }
     // eslint-disable-next-line
   }, [courseId])
+  useEffect(() => { const s = surface.current; if (s) { s.locked = locked; s.late = late } }, [locked, late, courseId])
   useEffect(() => { if (!pages) return; setError(''); surface.current?.setPages(pages, shown.current === resetKey); shown.current = resetKey }, [pages, resetKey])
   return <div className="board"><div ref={host} className="board-host" />{error && <p className="board-error bad">{error}</p>}</div>
 }
@@ -53,7 +54,7 @@ export function Study({ courseId, fileId, markerId, onAccount }: { courseId: str
   return <Desk key={problem.key} course={data.course} files={data.files} problems={problems} problem={problem} onAccount={onAccount} />
 }
 
-function useSplitPane() {
+export function useSplitPane() {
   const [part, setPart] = useState(() => Number(localStorage.getItem('akademiq-split')) || 46)
   const box = useRef<HTMLDivElement>(null)
   const drag = (e: React.PointerEvent) => {
@@ -220,6 +221,7 @@ function Checks({ list }: { list: CheckRec[] }) {
     {c.good.length > 0 && <section><h3>What is good</h3><ul className="goods">{c.good.map((g, n) => <li key={n}><Rich inline text={g} /></li>)}</ul></section>}
     {c.wrong.length > 0 && <section><h3>What to fix</h3><ol className="wrongs">{c.wrong.map((w, n) => <li key={n}><Rich text={w.what} />{w.fix && <div className="fix"><Rich text={w.fix} /></div>}</li>)}</ol></section>}
     <p className="fine">{c.official ? 'Compared with the official solution.' : 'There is no official solution, so the AI judged on its own.'} AI feedback can be wrong. Model: {c.model}</p>
+    {c.exam && <p><a href={`#/c/${c.courseId}/a/${c.exam}`}>This was written in exam mode. Open that exam</a></p>}
     {list.length > 1 && <section><h3>Earlier checks</h3><div className="chips">{list.map((x, n) => <button key={x.id} className="chip" aria-pressed={n === i} onClick={() => setI(n)}>{new Date(x.at).toLocaleDateString()} <i>{x.score}</i></button>)}</div></section>}
   </div>
 }

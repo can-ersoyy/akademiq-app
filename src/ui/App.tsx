@@ -9,6 +9,7 @@ import { go as writeOn } from '../lib/writer'
 import { flush } from '../pen/ink'
 import { Account } from './Account'
 import { Analytics } from './Analytics'
+import { ExamPage, ExamStart } from './Exam'
 import { Course } from './Course'
 import { Admin } from './Admin'
 import { Home } from './Home'
@@ -67,6 +68,8 @@ export function App() {
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
     if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} onAccount={() => setDialog('account')} />
+    else if (b === 'x' && c) page = <ExamStart key={key + c} courseId={id} fileId={c} />
+    else if (b === 'a' && c) page = <ExamPage key={key + c} courseId={id} attemptId={c} markerId={d} onAccount={() => setDialog('account')} />
     else if (b === 't') page = <TopicPage key={key + c} courseId={id} topicId={c} />
     else if (b === 'f') page = <Viewer key={key + c} courseId={id} fileId={c} />
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />

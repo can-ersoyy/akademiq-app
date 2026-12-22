@@ -47,6 +47,11 @@ export class Surface {
   private dead = false
   private off: (() => void)[] = []
 
+  /** Only for looking at: a pen moves the page instead of writing. */
+  locked = false
+  /** Marks new strokes as written after the time was up. */
+  late = false
+
   private penDown = false
   private penAt = 0
   private sawPen = false
@@ -287,7 +292,8 @@ export class Surface {
     this.cb.focus?.()
     cancelAnimationFrame(this.glide)
     const { x, y } = this.at(e), now = performance.now()
-    if (e.pointerType === 'touch' && !(tools().finger && !this.sawPen)) return this.touchDown(e, x, y, now)
+    if (this.locked && e.pointerType !== 'touch') { this.capture(e); this.drag = { id: e.pointerId, x, y }; return }
+    if (e.pointerType === 'touch' && !(!this.locked && tools().finger && !this.sawPen)) return this.touchDown(e, x, y, now)
     if (e.pointerType === 'pen') { this.sawPen = true; this.penAt = now; this.touches.clear(); this.pinch = null }
     if (this.stroke || this.eraser) return
     if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { this.capture(e); this.drag = { id: e.pointerId, x, y }; return }
@@ -300,6 +306,7 @@ export class Surface {
     const button = e.pointerType === 'pen' && (e.buttons & 0b100010) !== 0
     if (t.tool === 'eraser' || button) return this.startErase(e.pointerId, page, x, y)
     const s: Stroke = { id: newId(), t: t.tool, c: t.tool === 'marker' ? t.markerColor : t.color, w: ((t.tool === 'marker' ? t.markerWidth : t.width) * 1.25) / page.s, p: [] }
+    if (this.late) s.late = true
     const watch = e.pointerType === 'pen' && t.pressErase ? new PressWatch(t.pressLevel) : null
     this.stroke = { id: e.pointerId, page, s, mouse: e.pointerType !== 'pen', watch }
     this.sample(e)

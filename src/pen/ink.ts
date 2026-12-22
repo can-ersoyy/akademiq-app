@@ -36,8 +36,10 @@ export function shapeOf(s: Stroke): Shape {
   }
   return c
 }
+/** Colour of everything written after the time of an exam was up. */
+export const LATE = '#c2570c'
 export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, path = shapeOf(s).path) {
-  ctx.fillStyle = s.c
+  ctx.fillStyle = s.late && s.t === 'pen' ? LATE : s.c
   if (s.t === 'marker') { ctx.globalAlpha = 0.38; ctx.globalCompositeOperation = 'multiply' }
   ctx.fill(path)
   if (s.t === 'marker') { ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over' }

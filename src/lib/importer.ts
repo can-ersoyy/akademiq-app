@@ -161,6 +161,7 @@ export async function importFiles(selection: File[], into: CourseRec | null, ste
   const paths = new Set(items.map(i => i.path))
   const inked = new Set<string>()
   for (const i of await db.list('ink', courseId)) if ((i as InkRec).strokes.length && i.id.startsWith('p:')) inked.add(i.id.split(':')[2])
+  for (const a of await db.list('attempt', courseId)) if (!a.deleted) inked.add(a.file.sha)
 
   for (let n = 0; n < items.length; n++) {
     const it = items[n]

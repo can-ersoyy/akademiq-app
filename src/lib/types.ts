@@ -67,6 +67,8 @@ export interface Stroke {
   c: string
   w: number
   p: number[]
+  /** Written after the time of an exam was up. */
+  late?: boolean
 }
 
 export interface InkRec {
@@ -95,6 +97,8 @@ export interface CheckRec {
   summary: string
   model: string
   official: boolean
+  /** The exam it was written in, if it was one. */
+  exam?: string
 }
 
 export interface AiSolutionRec {
@@ -107,6 +111,32 @@ export interface AiSolutionRec {
 
 /** Seconds studied in a course on one day, counted by one device. */
 export interface TimeRec { id: string; courseId: string; day: string; seconds: number }
+
+export interface ExamMark { points: number; good: string[]; wrong: { what: string; fix: string }[]; summary: string; model: string; official?: boolean; empty?: boolean;
+  /** The result with what was written after the time was up. */
+  late?: ExamMark }
+/** One try at a past exam, written against the clock. */
+export interface AttemptRec {
+  id: string
+  courseId: string
+  /** The exam as it was at the start. */
+  file: FileRec
+  minutes: number
+  startedAt: number
+  /** Milliseconds before `since`, and when the clock was last started. null: it stands still. */
+  used: number
+  since: number | null
+  pauses: number
+  /** up: the time is over and the person decides. late: writing on after that. */
+  state: 'running' | 'up' | 'late' | 'done'
+  /** There is a copy of what was written in time. */
+  frozen: boolean
+  marks: Record<string, ExamMark>
+  /** Points the person gave instead of the AI. */
+  own?: Record<string, number | null>
+  at: number
+  deleted?: boolean
+}
 
 /** The hints given for one problem, oldest first. The id is the key of the problem. */
 export interface HintRec { id: string; courseId: string; list: { id: string; at: number; text: string; model: string }[] }
@@ -154,5 +184,6 @@ export interface Kinds {
   blob: BlobRec
   time: TimeRec
   hint: HintRec
+  attempt: AttemptRec
 }
 export type Kind = keyof Kinds
