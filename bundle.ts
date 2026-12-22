@@ -13,7 +13,7 @@ export const bundle = (build: { id: string; time: number; native: string }): Plu
       const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p] })
       const out = new Uint8ArrayWriter(), zip = new ZipWriter(out, { useWebWorkers: false })
       // The service worker and headers are for the website only.
-      for (const f of walk('dist')) { const n = relative('dist', f).replace(/\\/g, '/'); if (!/^(sw\.js|heal\.js|workbox-|_headers|update\/|registerSW)/.test(n)) await zip.add(n, new Uint8ArrayReader(new Uint8Array(readFileSync(f)))) }
+      for (const f of walk('dist')) { const n = relative('dist', f).replace(/\\/g, '/'); if (!/^(sw\.js|heal\.js|workbox-|_headers|update\/|registerSW|static\/local\.worker)/.test(n)) await zip.add(n, new Uint8ArrayReader(new Uint8Array(readFileSync(f)))) }
       const data = await zip.close()
       mkdirSync('dist/update', { recursive: true })
       writeFileSync('dist/update/bundle.zip', data)

@@ -1,5 +1,6 @@
 import { backend } from './backend'
 import * as db from './db'
+import { askLocal } from './local'
 import { newId } from '../pen/ink'
 import { syncSoon } from './sync'
 import type { TermRec } from './types'
@@ -34,7 +35,10 @@ export async function explain(p: Picked, w: Where, again?: TermRec): Promise<Ter
   const course = await db.get('course', w.courseId)
   const known = again ? undefined : (await db.list('term', w.courseId)).find(t => plain(t.term) === plain(p.term))
   let text = known?.text ?? '', model = known?.model ?? ''
-  if (!known) {
+  // A second try always goes to the large AI.
+  const near = known || again ? null : await askLocal(`You explain terms to a university student. Answer in ${course?.lang === 'de' ? 'German' : 'English'} with 2 to 4 short sentences in simple words: what it is, and why it matters here. Write formulas in LaTeX between $ signs. No heading, no introduction.${w.problem ? ' The text is a problem that the student must solve alone: explain only the words, never how to solve it.' : ''}`, `Course: ${course?.title ?? ''}\n${w.problem ? 'Problem' : 'Chapter'}: ${w.title}\nText: ${p.around.slice(0, 1200)}\n\nExplain: ${p.term}`)
+  if (near) ({ text, model } = near)
+  if (!known && !near) {
     const r = await backend.ai({ mode: 'explain', lang: course?.lang ?? 'en', title: p.term.slice(0, 300), problem: w.problem || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `${w.problem ? 'PROBLEM' : 'CHAPTER'}: ${w.title}`, `SELECTED: ${p.term}`, `TEXT AROUND IT: ${p.around}`, ...(again ? ['', `EARLIER EXPLANATION, which did not help enough: ${again.text}`] : [])].join('\n') }, [])
     text = String(r.text).trim(); model = String(r.model)
   }

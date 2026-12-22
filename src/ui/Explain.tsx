@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, useSyncExternalStore } from 'react'
+import { localState, onLocal } from '../lib/local'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
@@ -127,12 +128,14 @@ export function Explain({ place, where, children }: { place: string; where: Wher
     {pick && !open && <button className="explain-button" disabled={long} style={under(pick.box, 130, 60)} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button>}
     {open && box && <div ref={card} className="explain-card" role="dialog" aria-label={`Explanation of ${open.term}`} style={under(box, 360, 300)} onClick={e => e.stopPropagation()}>
       <header><b><Rich inline text={open.term.length > 90 ? open.term.slice(0, 88) + '…' : open.term} /></b><button className="icon" aria-label="Close" onClick={() => setOpen(null)}><Icon name="close" size={18} /></button></header>
-      <div className="explain-text" aria-live="polite">{'busy' in open ? <p>Looking it up</p> : 'error' in open ? <p className="bad">{open.error}</p> : shown && <Rich text={shown.text} />}</div>
-      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown)}>Explain differently</button><button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">AI can be wrong</span></footer>}
+      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'error' in open ? <p className="bad">{open.error}</p> : shown && <Rich text={shown.text} />}</div>
+      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown)}>{shown.model.startsWith('device:') ? 'Ask the large AI' : 'Explain differently'}</button><button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'Written on this device, can be wrong' : 'AI can be wrong'}</span></footer>}
     </div>}
   </div>
 }
 
+/** Starting the model on this device takes a moment the first time. */
+function Looking() { const s = useSyncExternalStore(onLocal, localState); return <>{s.state === 'loading' ? 'Starting the AI on this device' : 'Looking it up'}</> }
 /** The text before and after the term, enough to know what is meant. */
 function around(text: string, term: string) { const i = Math.max(0, text.indexOf(term)); return text.slice(Math.max(0, i - 700), i + term.length + 700) }
 /** Below the text, or above it where there is no room. Phones get it at the bottom of the screen by CSS. */

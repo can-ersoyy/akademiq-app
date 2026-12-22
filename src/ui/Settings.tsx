@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { canRun, localState, MODELS, onLocal, turnOff, turnOn, type Size } from '../lib/local'
 import { Capacitor } from '@capacitor/core'
 import { APK, backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
@@ -51,9 +52,25 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <section><h2>Version</h2><Version /></section>
       {!Capacitor.isNativePlatform() && <section><h2>Web app</h2><InstallWeb /></section>}
       {!Capacitor.isNativePlatform() && <section><h2>Android app</h2><GetApp /></section>}
+      <section><h2>AI on this device (experiment)</h2><OnDevice /></section>
       <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
     </div>
   </main>
+}
+
+function OnDevice() {
+  const s = useSyncExternalStore(onLocal, localState), [can, setCan] = useState<boolean | null>(null), [pick, setPick] = useState<Size>('small')
+  useEffect(() => { canRun().then(setCan, () => setCan(false)) }, [])
+  if (can === null) return null
+  if (!can && !s.size) return <p>This browser cannot run an AI by itself. It works in current versions of Chrome and Edge on most newer devices, but not in the Android app.</p>
+  return <div className="stack">
+    <p>A small AI that runs on this device explains the terms you select. It works offline, uses none of your AI requests and sends the text to no AI provider. It knows much less than the large AI, which still does everything else.</p>
+    {s.state === 'loading' && !s.size ? <><progress max={1} value={s.progress} aria-label="Download" /><p role="status">{Math.round(s.progress * 100)} %. Keep this page open.</p><div className="row"><button onClick={() => void turnOff()}>Cancel</button></div></>
+      : s.size ? <><p className="good">On: {MODELS[s.size].name}, {MODELS[s.size].id}.</p><div className="row"><button onClick={() => void turnOff()}>Turn off and delete the download</button></div></>
+      : <>{(Object.keys(MODELS) as Size[]).map(k => <label key={k} className="tick"><input type="radio" name="local" checked={pick === k} onChange={() => setPick(k)} /><span><b>{MODELS[k].name}</b>, downloads about {MODELS[k].gb} GB once. {MODELS[k].about}</span></label>)}
+        <div className="row"><button onClick={() => void turnOn(pick)}>Download and turn on</button></div><p><small>Use Wi-Fi. The model comes from Hugging Face.</small></p></>}
+    {s.note && <p className="bad" role="alert">{s.note}</p>}
+  </div>
 }
 
 function Invites() {

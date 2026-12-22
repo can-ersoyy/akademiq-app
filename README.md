@@ -14,6 +14,7 @@ Turns a Moodle course zip, or any PDFs and photos, into a private study course w
 | Exam mode: clock, fresh paper, copy at the end of the time, points | `src/lib/exam.ts`, `src/ui/Exam.tsx` |
 | Courses from a topic, book or papers | `src/ui/Create.tsx`, `src/lib/create.ts`, `book.ts`, `worker/sources.ts` |
 | Explaining selected terms | `src/ui/Explain.tsx`, `src/lib/terms.ts` |
+| AI on the device (experiment) | `src/lib/local.ts`, `src/lib/local.worker.ts` |
 | Tips, plots and diagrams in topics | `src/lib/visuals.ts`, `src/ui/Visual.tsx` |
 | AI practice problems | `src/lib/practice.ts` |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |

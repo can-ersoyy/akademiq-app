@@ -16,6 +16,7 @@ export default defineConfig({
   define: { __BUILD__: JSON.stringify(build) },
   server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
   build: { assetsDir: 'static', target: 'es2022', chunkSizeWarningLimit: 1500 },
+  worker: { format: 'es' },
   plugins: [react(), VitePWA({
     registerType: 'prompt',
     manifest: {
@@ -24,7 +25,9 @@ export default defineConfig({
     },
     workbox: {
       importScripts: ['/heal.js'],
-      globIgnores: ['heal.js'],
+      globIgnores: ['heal.js', 'static/local.worker-*.js'],
+      // Large and only for those who turn on the AI on their device.
+      runtimeCaching: [{ urlPattern: /\/static\/local\.worker-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-local', expiration: { maxEntries: 1 } } }],
       cleanupOutdatedCaches: true,
       dontCacheBustURLsMatching: /^static\//,
       globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2,wasm,ttf,pfb,bcmap,icc}'],
