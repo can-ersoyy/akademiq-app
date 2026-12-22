@@ -16,7 +16,7 @@ await c.route('**/api/ai', async r => {
   return r.fulfill({ json: { score: a.exam ? a.points / 2 : 3, good: ['The approach is right.'], wrong: [{ what: 'In b) the sign is wrong.', fix: 'Use $-2$.' }], summary: 'Good start.', model: 'fake' } })
 })
 await p.goto(U + '#/invite/' + code); await p.fill('input[type=email]', mail); await p.fill('input[type=password]', 'correct horse battery'); await p.click('dialog button.main'); await p.click('text=I saved it')
-await p.waitForSelector('.empty'); await p.setInputFiles('input[type=file]', '/tmp/pdf/kurs.zip'); await p.waitForSelector('.big-line'); const tick = p.locator('dialog .tick input').last(); if (await tick.isChecked()) await tick.uncheck()
+await p.click('text=Start now >> nth=0'); await p.waitForSelector('.empty'); await p.setInputFiles('input[type=file]', '/tmp/pdf/kurs.zip'); await p.waitForSelector('.big-line'); const tick = p.locator('dialog .tick input').last(); if (await tick.isChecked()) await tick.uncheck()
 await p.click('dialog button.main'); await p.waitForSelector('text=Course is ready', { timeout: 60000 }); await p.click('text=Open course'); await p.waitForSelector('.tabs'); if (await p.locator('.tabs >> text=Past exams').count()) await p.click('.tabs >> text=Past exams')
 await p.waitForSelector('.chip'); await p.waitForTimeout(400); await shot('exams'); console.log('problems', await p.locator('.sheet-name span').allInnerTexts(), await p.locator('.chip').allInnerTexts())
 const course = /c\/([^/]+)/.exec(p.url())[1]

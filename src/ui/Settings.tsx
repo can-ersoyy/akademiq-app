@@ -51,7 +51,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       {user?.owner && <Invites />}
       <section><h2>Look</h2><Looks /></section>
       <section><h2>Pen</h2><PenSettings /></section>
-      <section><h2>Version</h2><Version /></section>
+      <section><h2>Version</h2><Version /><p><a href="#/welcome">What akademiq can do</a></p></section>
       {!Capacitor.isNativePlatform() && <section><h2>Web app</h2><InstallWeb /></section>}
       <section><h2>AI on this device (experiment)</h2><OnDevice /></section>
       <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 const { chromium } = createRequire('/opt/npm-tools/')('playwright')
 const U = 'http://localhost:8787/', errs = []
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-proxy-server'] }), c = await b.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 800 } }), p = await c.newPage(); p.on('pageerror', e => errs.push(e.message))
-await p.goto(U); await p.waitForSelector('.empty')
+await p.goto(U); await p.click('text=Start now >> nth=0'); await p.waitForSelector('.empty')
 await p.evaluate(async () => {
   const db = await new Promise(r => { const q = indexedDB.open('akademiq-local'); q.onsuccess = () => r(q.result) }), tx = db.transaction('records', 'readwrite'), now = Date.now()
   const put = (kind, data) => tx.objectStore('records').put({ key: `${kind}:${data.id}`, kind, id: data.id, courseId: data.courseId ?? '', data, rev: 0, dirty: 1 })

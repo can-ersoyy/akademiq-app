@@ -9,7 +9,7 @@ const p = await ctx.newPage()
 const errs = []
 p.on('pageerror', e => errs.push('PAGE ' + e.message)); p.on('console', m => { if (m.type() === 'error') errs.push('CON ' + m.text()) })
 await p.goto('http://localhost:8787/')
-await p.waitForSelector('.empty'); await p.screenshot({ path: '/tmp/shots/1-empty.png' })
+await p.click('text=Start now >> nth=0'); await p.waitForSelector('.empty'); await p.screenshot({ path: '/tmp/shots/1-empty.png' })
 for (const [zip, name] of [[RT, 'rt'], [ML, 'ml']]) {
   const t = Date.now()
   await p.setInputFiles('input[type=file]', zip)

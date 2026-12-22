@@ -14,6 +14,7 @@ import { Course } from './Course'
 import { Aka } from './Chat'
 import { Admin } from './Admin'
 import { Home } from './Home'
+import { Landing, setStarted, started } from './Landing'
 import { BookCourse, PaperCourse, TopicCourse } from './Create'
 import { Lab } from './Lab'
 import { NewCourse } from './NewCourse'
@@ -33,6 +34,11 @@ export function App() {
   const [user, setUser] = useState<User | null>(() => { const u = remembered(); db.openAccount(u?.id ?? 'local'); return u })
   const [dialog, setDialog] = useState<'account' | null>(null)
   const route = useRoute()
+  // New visitors first see what this is. Whoever has an account, a course or the installed app goes straight in.
+  const [known, setKnown] = useState<boolean | null>(() => (user || started() || Capacitor.isNativePlatform() || matchMedia('(display-mode: standalone)').matches ? true : null))
+  useEffect(() => { if (known === null) void db.list('course').then(l => setKnown(l.some(c => !c.deleted)), () => setKnown(true)) }, [known])
+  useEffect(() => { if (known) document.title = 'akademiq' }, [known])
+  const enter = () => { setStarted(); setKnown(true); go('/'); scrollTo(0, 0) }
 
   useEffect(() => {
     backend.onExpired(() => startSync(null))
@@ -50,6 +56,7 @@ export function App() {
 
   function signedIn(u: User) {
     localStorage.setItem(LAST, JSON.stringify(u))
+    setStarted(); setKnown(true)
     db.openAccount(u.id); setUser(u); startSync(u.id); writeOn()
   }
   async function signOut() {
@@ -73,6 +80,8 @@ export function App() {
   }, [user?.id])
   useEffect(() => (studying ? countTime(studying) : undefined), [studying, user?.id])
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
+  if (route === '/' && known === null) page = <></>
+  if (a === 'welcome' || (route === '/' && known === false)) page = <Landing onStart={enter} onSignIn={user ? undefined : () => setDialog('account')} />
   if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
   if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'papers' ? PaperCourse : NewCourse; page = <New key={key + id} onAccount={() => setDialog('account')} /> }
