@@ -1,6 +1,21 @@
-# akademiq
+<p align="center">
+  <img src="public/icon.svg" width="112" alt="akademiq logo">
+</p>
 
-Turns a Moodle course zip, or any PDFs and photos, into a private study course with room to write. Works in the browser and can be installed from there, offline first.
+<h1 align="center">akademiq</h1>
+
+<p align="center">Turns your course files, a book, papers or just a topic into a private study course with room to write.<br><a href="https://akademiq.app">akademiq.app</a></p>
+
+## What it does
+
+- **Courses from anything:** a Moodle zip, PDFs and photos, a book, research papers, or only a topic.
+- **Written by AI:** topics with explanations, examples, tips, exact plots and diagrams, and all problems as clean text.
+- **Room to write:** a pen area next to every problem, with zoom, palm rejection and a pressure eraser.
+- **Feedback:** hints, checked handwriting with points, solutions where no official one exists, and AI practice problems.
+- **Exam mode:** past exams against the clock, with points at the end.
+- **Explain and draw:** select any term to have it explained, or drawn as a plot or diagram.
+- **AI on the device (experiment):** small models explain, draw, give hints and write courses without using cloud requests.
+- **Everywhere:** a web app that installs from the browser, works offline and syncs between devices.
 
 ## How it fits together
 
@@ -34,10 +49,6 @@ After adding a file to `migrations/`, run `npx wrangler d1 migrations apply akad
 
 The `Test` action runs the logic tests and a build.
 
-## The former Android app
-
-It ended in December 2026; its code is in the history before that. `/update/` still packs the web part, because apps that are already installed update from it and tell people to switch. Once nobody uses them, `bundle.ts`, `src/lib/update.ts` and the Capacitor packages can go.
-
 ## Develop
 
     npm install
@@ -48,3 +59,37 @@ It ended in December 2026; its code is in the history before that. `/update/` st
 `npx tsx test/survey.ts <unpacked course> 1` prints how a real course is sorted and split.
 
 Accounts need an invite link, which the owner creates in the settings.
+
+## Future work
+
+Ideas, not promises. The order inside each group is roughly by value for studying.
+
+**Next**
+- [ ] Simpler wording: rewrite a paragraph in easier words, in the cloud or on the device
+- [ ] Measure the small models with the second drawing test, and suggest the best one for each device
+- [ ] Practice problems from the AI on the device, with their results checked by calculation
+
+**Studying**
+- [ ] Spaced repetition: questions and explained terms come back shortly before they are forgotten
+- [ ] Study plan: enter the exam date and get a plan for each day, adjusted to what is done
+- [ ] Weak spots: find the topics where checks and mock exams lost points, and practise exactly those
+- [ ] Ask the course: questions answered from the own lecture pages, with links to them
+- [ ] Mock exams put together from past exams and practice problems, in the style of the course
+- [ ] Formula sheet: collect all formulas of a course on pages that can be printed
+- [ ] Search through a course: topics, problems, terms and files
+
+**Writing**
+- [ ] Select handwriting with a lasso to move, resize or copy it
+- [ ] Straight lines, axes and simple shapes that snap into place
+- [ ] Export solutions with handwriting as a PDF, for example to hand them in
+
+**Courses**
+- [ ] Share a course with a friend by link, without handwriting and results
+- [ ] Export questions to Anki
+- [ ] Download everything as one backup file, and restore it
+- [ ] More visuals: function plots with sliders, small data charts, geometric sketches
+
+**Technical**
+- [ ] Browser tests with their own sample files in the `Test` action
+- [ ] Remove the last leftovers of the former Android app: `/update/`, `bundle.ts`, `src/lib/update.ts` and the Capacitor packages. Installed old apps still use them to tell people to switch
+- [ ] Larger plans with more courses, storage and AI requests
