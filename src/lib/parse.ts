@@ -1,3 +1,4 @@
+import { cleanVisuals } from './visuals'
 import type { Category, LessonRec, SectionKind, Topic } from './types'
 
 /** Reads the topic list the AI returns. Every problem ends up in exactly one topic. */
@@ -49,7 +50,7 @@ function blocks(text: string): { name: string; body: string }[] {
 }
 export function readLesson(text: string): Pick<LessonRec, 'sections' | 'cards'> | null {
   const b = blocks(text)
-  const sections = b.filter(x => KINDS[x.name] && x.body).map(x => ({ kind: KINDS[x.name], text: x.body }))
+  const sections = b.filter(x => KINDS[x.name] && x.body).map(x => ({ kind: KINDS[x.name], text: cleanVisuals(x.body) }))
   const cards = [...(b.find(x => x.name === 'CARDS')?.body ?? '').matchAll(/^\W*Q\W*:\s*([\s\S]+?)\n\W*A\W*:\s*([\s\S]+?)(?=\n\W*Q\W*:|$(?![\s\S]))/gm)].map(m => ({ q: m[1].trim(), a: m[2].trim() }))
   return sections.some(s => s.kind === 'explanation') ? { sections, cards } : null
 }

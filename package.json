@@ -18,6 +18,7 @@
     "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.0",
     "@capgo/capacitor-updater": "^9.1.7",
+    "@dagrejs/dagre": "^3.1.5",
     "@fontsource-variable/familjen-grotesk": "^5.3.1",
     "@zip.js/zip.js": "^2.28.0",
     "dompurify": "^3.5.2",

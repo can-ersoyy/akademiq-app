@@ -28,6 +28,8 @@ export interface CourseRec {
   position?: number
   /** How the course began, if not from course files. */
   from?: 'topic' | 'book' | 'paper'
+  /** AI adds tips and visuals to topics that were written without. */
+  extras?: boolean
   /** AI adds practice problems to every topic. */
   practice?: boolean
   /** What the person says about the course. The AI takes it into account. */
@@ -172,6 +174,8 @@ export interface PlanRec { id: string; courseId: string; topics: Topic[];
   known?: string[]; model: string; at: number }
 export type SectionKind = 'idea' | 'explanation' | 'formulas' | 'example' | 'mistakes'
 export interface LessonRec { id: string; courseId: string; sections: { kind: SectionKind; text: string }[]; cards: { q: string; a: string }[]; images: Source[];
+  /** Tips and visuals were considered for it. */
+  extras?: boolean;
   /** Open sources that the text cites, in the order of their numbers. */
   web?: { title: string; url: string }[];
   /** The lecture pages it was written from. */
@@ -186,6 +190,8 @@ export interface TypesetRec {
   text: string
   solution: string
   images: Source[]
+  /** Where the problem was on the sheet. Missing in texts from before this was compared. */
+  area?: string
   /** The text differs a lot from what the PDF says, so the original is shown first. */
   doubt: boolean
   model: string

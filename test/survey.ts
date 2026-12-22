@@ -30,5 +30,5 @@ for (const s of sheets) {
   const sum = real.reduce((a: number, m: any) => a + (m.points ?? 0), 0)
   console.log(s.category, s.id, `${real.length} problems`, sum ? sum + ' pts' : '')
   if (process.argv[3]) for (const m of real) console.log('     ', m.label, '|', m.title, '|', m.points, `p${m.page}@${m.y.toFixed(2)}`)
-  for (const f of files.filter(f => f.forId === s.id && f.doc)) { const miss = real.filter((m: any) => matchMarker(m.label, s.markers, f.markers) < 0).map((m: any) => m.label); console.log('    ', f.category, f.name, miss.length ? 'MISSING ' + miss : 'all matched') }
+  for (const f of files.filter(f => f.forId === s.id && f.doc)) { const miss = real.filter((m: any) => matchMarker(m, s.markers, f.markers) < 0).map((m: any) => m.label); console.log('    ', f.category, f.name, miss.length ? 'MISSING ' + miss : 'all matched') }
 }

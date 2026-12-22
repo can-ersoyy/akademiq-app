@@ -221,15 +221,16 @@ export function introOf(doc: DocText, markers: Marker[], bands: PageBand[]): str
 }
 
 /** The problem in a solution file that answers this one. */
-export function matchMarker(label: string, sheet: Marker[], solution: Marker[]): number {
-  const k = slug(label)
+export function matchMarker(own: Pick<Marker, 'id' | 'label'>, sheet: Marker[], solution: Marker[]): number {
+  const label = own.label, k = slug(label), mine = sheet.filter(m => !m.skip)
   const real = solution.map((m, i) => ({ m, i })).filter(x => !x.m.skip)
-  const same = real.find(x => slug(x.m.label) === k)
-  if (same) return same.i
+  // Two parts of an exam can both have a problem 1: then the first belongs to the first.
+  const twins = mine.filter(m => slug(m.label) === k), same = real.filter(x => slug(x.m.label) === k)
+  if (k && same.length) return twins.length > 1 ? same[twins.findIndex(m => m.id === own.id)]?.i ?? -1 : same[0].i
   const digits = (s: string) => numbers(s).join('.')
-  const byNumber = real.filter(x => digits(x.m.label) === digits(label))
-  if (byNumber.length === 1) return byNumber[0].i
-  const mine = sheet.filter(m => !m.skip)
-  if (mine.length === real.length) { const at = mine.findIndex(m => m.label === label); if (at >= 0) return real[at].i }
+  // A solution that another problem matches exactly is not up for grabs.
+  const taken = new Set(mine.map(m => slug(m.label))), byNumber = digits(label) ? real.filter(x => digits(x.m.label) === digits(label) && !taken.has(slug(x.m.label))) : []
+  if (byNumber.length === 1 && mine.filter(m => digits(m.label) === digits(label) && !real.some(x => slug(x.m.label) === slug(m.label))).length === 1) return byNumber[0].i
+  if (mine.length === real.length) { const at = mine.findIndex(m => m.id === own.id); if (at >= 0) return real[at].i }
   return -1
 }

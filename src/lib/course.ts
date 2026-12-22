@@ -44,6 +44,6 @@ export async function regionOf(f: FileRec, index: number): Promise<PageSpec[]> {
 export async function answerOf(p: Problem, answer: FileRec): Promise<PageSpec[] | null> {
   if (answer.mime !== 'application/pdf') return null
   if (p.index < 0 || !answer.markers.length) return wholeFile(answer)
-  const at = matchMarker(p.marker.label, p.file.markers, answer.markers)
+  const at = matchMarker(p.marker, p.file.markers, answer.markers)
   return at < 0 ? null : regionOf(answer, at)
 }

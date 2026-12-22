@@ -238,7 +238,7 @@ export async function importFiles(selection: File[], into: CourseRec | null, ste
   const old = await db.get('course', courseId)
   const lang = extra.lang ?? (old && !old.deleted ? old.lang : samples.length ? guessLang(samples.join(' ')) : old?.lang ?? guessLang(files.map(f => f.name).join(' ')))
   await db.put('file', ...files, ...archived, ...rematched)
-  await db.put('course', { ...(old && !old.deleted ? { from: old.from, practice: old.practice } : {}), id: courseId, title: old && !old.deleted ? old.title : wish || info.title || named || 'New course', lang, moodleKey: old?.moodleKey ?? info.moodleKey, ai: old && !old.deleted && !ai ? old.ai : ai, info: extra.info ?? old?.info, createdAt: old?.createdAt ?? now, importedAt: now, position: old?.position, deleted: false })
+  await db.put('course', { ...(old && !old.deleted ? { from: old.from, practice: old.practice, extras: old.extras } : {}), id: courseId, title: old && !old.deleted ? old.title : wish || info.title || named || 'New course', lang, moodleKey: old?.moodleKey ?? info.moodleKey, ai: old && !old.deleted && !ai ? old.ai : ai, info: extra.info ?? old?.info, createdAt: old?.createdAt ?? now, importedAt: now, position: old?.position, deleted: false })
   step('Done', 1)
   return result
 }

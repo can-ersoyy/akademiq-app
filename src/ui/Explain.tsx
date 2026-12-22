@@ -45,8 +45,10 @@ export function Explain({ place, where, children }: { place: string; where: Wher
   // Only touches the text when something is missing or too much, because it would end a running selection.
   useLayoutEffect(() => {
     if (!el.current || !terms) return
-    roots(el.current).forEach((root, i) => {
-      const want = terms.filter(t => t.place === `${place}#${i}` && locate(root.textContent ?? '', t) >= 0).sort((a, b) => b.quote.length - a.quote.length)
+    // A visual or tip that came in later moves the paragraphs, so a term looks in the others as well.
+    const all = roots(el.current), texts = all.map(r => r.textContent ?? ''), home = new Map(terms.map(t => { const i = Number(t.place.slice(place.length + 1)); return [t.id, texts[i] !== undefined && locate(texts[i], t) >= 0 ? i : texts.findIndex(x => locate(x, t) >= 0)] }))
+    all.forEach((root, i) => {
+      const want = terms.filter(t => home.get(t.id) === i).sort((a, b) => b.quote.length - a.quote.length)
       const have = new Set([...root.querySelectorAll<HTMLElement>('[data-term]')].map(x => x.dataset.term))
       if (have.size === want.length && want.every(t => have.has(t.id))) return
       root.querySelectorAll('[data-term]').forEach(x => x.replaceWith(...x.childNodes)); root.normalize()

@@ -13,7 +13,7 @@ const answer = a => {
   if (a.mode === 'outline') return a.base === 'paper' ? 'COURSE | A Very Good Filter\nTOPIC | Bayes rule | Know it | Bayes theorem\nTOPIC | The idea | Say what is new\nPAGES | 1 | 1-2\nTOPIC | The method | Follow it\nPAGES | 1 | 3-4' : 'COURSE | Kalman filters\nTOPIC | State space models | Describe a system | State space\nTOPIC | The Kalman gain | Derive the gain | Kalman filter\nTOPIC | History | Not needed | History'
   if (a.mode === 'lesson') return `=== IDEA ===\nThe idea of ${a.title}.\n=== EXPLANATION ===\nIt predicts [S1] and corrects: $x_k = A x_{k-1}$ [S9].\n=== FORMULAS ===\n- **Gain**: $K$\n=== EXAMPLE ===\nOne step.\n=== MISTAKES ===\n- Signs\n=== CARDS ===\nQ: What?\nA: That.\n=== END ===`
   if (a.mode === 'practice') return [1, 2, 3].map(n => `=== PROBLEM ${n} ===\nTITLE: Practice ${n}\nPOINTS: ${n + 3}\n**a)** Compute $K_${n}$ for $P=${n}$, $R=1$.\n\n**b)** What happens for $R \\to 0$?\n=== SOLUTION ${n} ===\n**a)** $K=\\frac{${n}}{${n}+1}$`).join('\n') + '\n=== END ==='
-  if (a.mode === 'typeset') return [...a.context.matchAll(/^Problem (\d+)/gm)].map(m => `=== PROBLEM ${m[1]} ===\nTypeset text ${m[1]}`).join('\n') + '\n=== END ==='
+  if (a.mode === 'typeset') return [...a.context.matchAll(/^PROBLEM (\d+)/gm)].map(m => `=== PROBLEM ${m[1]} ===\nTypeset text ${m[1]}`).join('\n') + '\n=== END ==='
   return a.mode === 'hint' ? 'Which quantity shrinks?' : null
 }
 await c.route('**/api/ai', async r => { const post = r.request().postData(), a = JSON.parse(post.split('\n')[0]); a.images = post.split('\n').length - 1; asks.push(a); const text = answer(a); return r.fulfill({ json: a.mode === 'check' ? { score: 4, good: ['Fine'], wrong: [], summary: 'Good.', model: 'fake' } : { text, model: 'fake', cut: false } }) })

@@ -3,7 +3,7 @@ import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec, SectionKind } from '../lib/types'
-import { isOn, onWriter, progressOf, startWriting, stopWriting, writerState } from '../lib/writer'
+import { addExtras, isOn, onWriter, progressOf, startWriting, stopWriting, writerState } from '../lib/writer'
 import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, type Hardness } from '../lib/practice'
 import { HomeButton } from './Main'
@@ -24,7 +24,7 @@ export function WriterPanel({ course }: { course: CourseRec }) {
   const w = useWriter()
   const p = useLive(async () => ({ ...(await progressOf(course.id)), on: await isOn(course.id) }), ['plan', 'lesson', 'typeset', 'file'], [course.id, w.label, w.note, w.until])
   if (!p) return null
-  const all = p.topics + p.problems + p.sets, done = p.topicsDone + p.problemsDone + p.setsDone
+  const all = p.topics + p.problems + p.sets + p.extras, done = p.topicsDone + p.problemsDone + p.setsDone + p.extrasDone
   if (p.planned && done === all && (!p.added || (p.failed && !p.on))) return null
   const mine = w.courseId === course.id
   const started = p.planned || p.problemsDone > 0
@@ -35,7 +35,7 @@ export function WriterPanel({ course }: { course: CourseRec }) {
         : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `AI could not write ${p.failed} ${p.failed === 1 ? 'part' : 'parts'}, so you see the original pages there. ` : ''}The rest can be written now.</p>
         : <p>AI explains every topic from your lectures and typesets all problems and solutions as clean text. Your files are sent to the free AI models for this.</p>}
       {error && <p className="bad">{error}</p>}
-      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}.{p.on && ' You can study meanwhile. It goes on while akademiq is open.'}</p></>}
+      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}{p.extras ? `, tips and visuals in ${p.extrasDone} of ${p.extras}` : ''}.{p.on && ' You can study meanwhile. It goes on while akademiq is open.'}</p></>}
     </div>
     {backend.signedIn() ? p.on ? <button onClick={() => void stopWriting(course.id)}>Pause</button> : <button className="main" onClick={() => void startWriting(course.id)}>{started ? 'Continue' : 'Write the course with AI'}</button> : <p>Sign in to use this.</p>}
   </section>
@@ -67,6 +67,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
       {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}
+      {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topic} />}
       {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Explain place={`${courseId}/${topicId}/${s.kind}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
       {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0])}><b>{pretty(ps[0].file.name)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p)} title={p.marker.title}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
@@ -82,6 +83,18 @@ function MorePractice({ course, topic, first }: { course: CourseRec; topic: Plan
   const make = async () => { setBusy(true); setError(''); try { await writePractice(course, topic, how) } catch (e) { setError(aiError(e)) } setBusy(false) }
   return <section className="part more-practice"><h2>{first ? 'Practice problems' : 'More practice problems'}</h2><p className="fine">AI makes 5 new problems for this topic, with solutions. They can contain mistakes. Uses one AI request.</p>
     <div className="row"><select aria-label="Difficulty" value={how} disabled={busy} onChange={e => setHow(e.target.value as Hardness)}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="hard">Hard</option></select><button disabled={busy} onClick={() => void make()}>{busy ? 'Making problems' : 'Make problems'}</button></div>{error && <p className="bad" role="alert">{error}</p>}</section>
+}
+/** For topics from before there were tips and visuals. */
+function Extras({ course, topic }: { course: CourseRec; topic: PlanRec['topics'][number] }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const add = async () => { setBusy(true); setError(''); try { await addExtras(course, topic) } catch (e) { setError(aiError(e)) } setBusy(false) }
+  return <p className="extras"><button disabled={busy} onClick={() => void add()}><Icon name="bulb" size={18} />{busy ? 'Adding tips and visuals' : 'Add tips and visuals'}</button>{error ? <span className="bad" role="alert">{error}</span> : <span className="fine">The text stays as it is. Uses one AI request.</span>}</p>
+}
+/** The same for all topics of a course at once. */
+export function AllExtras({ course, plan }: { course: CourseRec; plan: PlanRec }) {
+  const n = useLive(async () => (await db.list('lesson', course.id)).filter(l => !l.extras && plan.topics.some(t => l.id === `${course.id}/${t.id}`)).length, ['lesson'], [course.id, plan])
+  if (!n || course.extras || !backend.signedIn()) return null
+  return <p className="extras"><button onClick={() => void db.update('course', course.id, c => ({ ...c!, extras: true })).then(() => startWriting(course.id))}><Icon name="bulb" size={18} />Add tips and visuals to {n === 1 ? '1 topic' : `${n} topics`}</button><span className="fine">Your texts stay as they are. Uses {n === 1 ? 'one AI request' : `${n} AI requests`}.</span></p>
 }
 function DropSet({ file }: { file: FileRec }) {
   const [sure, setSure] = useState(false)

@@ -1,12 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { pdfOf } from '../lib/pdf'
 import type { Source } from '../lib/types'
-import { Rich } from './bits'
+import { BLOCK, readVisual, type Visual as Drawn } from '../lib/visuals'
+import { Icon, Rich } from './bits'
+
+const Visual = lazy(() => import('./Visual'))
 
 const FIG = /!\[([^\]]*)\]\(fig:\s*(\d+)\s*:\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/g
 
-/** Text written by the AI, with its figures cut out of the original PDF pages. */
+type Piece = { text: string } | { tip: string } | { visual: Drawn }
+/** Separates tips and visuals from the text around them. */
+function pieces(text: string): Piece[] {
+  const out: Piece[] = []
+  let at = 0
+  for (const m of text.matchAll(BLOCK)) {
+    out.push({ text: text.slice(at, m.index) }); at = m.index + m[0].length
+    if (m[1] === 'tip') out.push({ tip: m[2] }); else { const visual = readVisual(m[1], m[2]); if (visual) out.push({ visual }) }
+  }
+  return [...out, { text: text.slice(at) }]
+}
+/** Text written by the AI, with tips, drawn visuals, and figures cut out of the original PDF pages. */
 export function Content({ text, images }: { text: string; images: Source[] }) {
+  const parts = useMemo(() => pieces(text), [text])
+  return <div className="content">{parts.map((p, i) => 'tip' in p ? <aside key={i} className="tip"><Icon name="bulb" size={20} /><Rich text={p.tip} /></aside> : 'visual' in p ? <Suspense key={i} fallback={<div className="visual-wait" />}><Visual v={p.visual} /></Suspense> : p.text.trim() ? <Pages key={i} text={p.text} images={images} /> : null)}</div>
+}
+function Pages({ text, images }: { text: string; images: Source[] }) {
   const parts = useMemo(() => {
     const out: ({ text: string } | { alt: string; src: Source; box: [number, number, number, number] })[] = []
     let at = 0
@@ -18,7 +36,7 @@ export function Content({ text, images }: { text: string; images: Source[] }) {
     out.push({ text: text.slice(at) })
     return out
   }, [text, images])
-  return <div className="content">{parts.map((p, i) => 'text' in p ? p.text.trim() ? <Rich key={i} text={p.text} /> : null : <Figure key={i} {...p} />)}</div>
+  return <>{parts.map((p, i) => 'text' in p ? p.text.trim() ? <Rich key={i} text={p.text} /> : null : <Figure key={i} {...p} />)}</>
 }
 
 function Figure({ alt, src, box }: { alt: string; src: Source; box: [number, number, number, number] }) {

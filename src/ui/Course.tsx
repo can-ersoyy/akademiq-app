@@ -8,9 +8,9 @@ import { HomeButton } from './Main'
 import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog } from './Home'
 import { go, useLive } from './hooks'
-import { TopicList, WriterPanel } from './Topics'
+import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { ExamLink } from './Exam'
-import { autoStart, separateMissing } from '../lib/writer'
+import { autoStart, repairTexts, separateMissing } from '../lib/writer'
 
 const TABS = [['', 'Topics'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
@@ -26,7 +26,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const [drop, setDrop] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const ready = !!data?.course && !data.course.deleted
-  useEffect(() => { if (ready) void autoStart(courseId).then(() => separateMissing(courseId)).catch(() => {}) }, [ready, courseId])
+  useEffect(() => { if (ready) void autoStart(courseId).then(() => separateMissing(courseId)).then(() => repairTexts(courseId)).catch(() => {}) }, [ready, courseId])
   if (!data) return null
   if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><p>This course is not on this device.</p><button onClick={() => go('/')}>Back to courses</button></div></main>
   const { course, files, progress, checks, plan, lessons } = data
@@ -41,6 +41,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
       {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && <WriterPanel course={course} />}
+      {active === '' && plan && <AllExtras course={course} plan={plan} />}
       {active === '' && plan && <TopicList course={course} plan={plan} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
       {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} />}

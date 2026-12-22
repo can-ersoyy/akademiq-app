@@ -1,3 +1,5 @@
+import { assign, misplaced } from '../src/lib/match'
+import { BLOCK, cleanVisuals, formula, insertAfter } from '../src/lib/visuals'
 import { describe, expect, it } from 'vitest'
 import { bestSheet, classify, keyOf, type Sheet } from '../src/lib/classify'
 import { findBands, matchMarker, readPoints, slicesOf, splitProblems, type DocText, type TextLine } from '../src/lib/split'
@@ -23,7 +25,7 @@ describe('splitting', () => {
     const d = doc([[1, 0.05, 'Aufgabe 9 Gesamt', 'b'], [1, 0.2, 'Aufgabe 1: Eins (2 Punkte)', 'b'], [1, 0.3, 'Aufgabe 2 benutzt dies'], [1, 0.5, 'Aufgabe 2: Zwei (3 Punkte)', 'b'], [2, 0.3, 'Aufgabe 3: Drei', 'b']])
     const b = findBands(d), m = splitProblems(d, b)
     expect(m.map(x => [x.label, x.title, x.points])).toEqual([['1', 'Eins', 2], ['2', 'Zwei', 3], ['3', 'Drei', null]])
-    expect(slicesOf(m, 1, b).map(s => s.page)).toEqual([1, 2]); expect(matchMarker('2', m, m)).toBe(1)
+    expect(slicesOf(m, 1, b).map(s => s.page)).toEqual([1, 2]); expect(matchMarker(m[1], m, m)).toBe(1)
   })
   it('leaves a sheet without headings whole', () => { expect(splitProblems(doc([[1, 0.2, 'Nur Text']]), findBands(doc([[1, 0.2, 'Nur Text']])))).toEqual([]) })
 })
@@ -168,4 +170,34 @@ it('terms: whole words, and found again when the text moved', () => {
   const t = 'We use LeakyReLU here. LeakyReLU helps.'; expect(t.slice(...wholeWords(t, 9, 13))).toBe('LeakyReLU'); expect(t.slice(...wholeWords(t, 6, 17))).toBe('LeakyReLU'); expect(wholeWords(t, 2, 3)).toEqual([3, 3])
   expect(locate(t, { start: 23, quote: 'LeakyReLU' })).toBe(23); expect(locate('New. ' + t, { start: 23, quote: 'LeakyReLU' })).toBe(28); expect(locate('gone', { start: 0, quote: 'LeakyReLU' })).toBe(-1)
   expect(prompt({ mode: 'explain', lang: 'de', title: 'x', labels: [], problem: true })).toContain('Do not say how to solve it')
+})
+
+describe('texts stay with their problem', () => {
+  const places = ['Prove or disprove whether the following functions are convex on their domain', 'Prove that the loss function of logistic regression is convex using known rules', 'Show that gradient descent converges for a differentiable objective with small steps']
+  const b = (o: Record<number, string>) => new Map(Object.entries(o).map(([k, text]) => [Number(k), { text }]))
+  it('sees that a text belongs to another problem', () => { expect(misplaced(places[0], places, 2)).toBe(true); expect(misplaced(places[2], places, 2)).toBe(false); expect(misplaced(places[0], ['', '', ''], 2)).toBe(false) })
+  it('uses the codes and not the printed numbers', () => {
+    expect(assign(b({ 701: places[1], 702: places[2] }), places.slice(1)).map(x => x?.text)).toEqual(places.slice(1))
+    // The model used the printed numbers 2 and 3: the words decide.
+    expect(assign(b({ 3: places[2], 2: places[1] }), places.slice(1)).map(x => x?.text)).toEqual(places.slice(1))
+    expect(assign(b({ 2: 'unrelated words without anything common' }), places.slice(1))).toEqual([undefined, undefined])
+  })
+  it('matches solutions when two parts have the same numbers', () => {
+    const m = (id: string, label: string) => ({ id, label, title: '', points: null, page: 1, y: 0 }), two = [m('1', '1'), m('2', '2'), m('1x', '1'), m('2x', '2')]
+    expect(two.map(x => matchMarker(x, two, two))).toEqual([0, 1, 2, 3])
+    expect(matchMarker(m('b1', 'B1'), [m('a1', 'A1'), m('b1', 'B1')], [m('a1', 'A1')])).toBe(-1)
+    expect(matchMarker(m('ue1.2', 'Ü1.2'), [m('ue1.1', 'Ü1.1'), m('ue1.2', 'Ü1.2')], [m('ue1.1', 'Ü1.1'), m('1.2', '1.2')])).toBe(1)
+  })
+})
+
+describe('visuals', () => {
+  it('reads formulas and refuses anything else', () => {
+    expect(formula('max(0.1*x, x)')!(-2)).toBeCloseTo(-0.2); expect(formula('-x^2 + 2x')!(3)).toBe(-3); expect(formula('exp(-x^2/2)/sqrt(2*pi)')!(0)).toBeCloseTo(0.3989); expect(formula('if(x<0, 0, x)')!(-1)).toBe(0); expect(formula('2(x+1)')!(1)).toBe(4)
+    for (const bad of ['alert(1)', 'x.constructor', 'y+1', 'constructor(x)', '2 +', '']) expect(formula(bad)).toBeNull()
+  })
+  it('leaves out what cannot be drawn', () => { const t = 'a\n\n```plot\n{"x":[0,1],"curves":[{"f":"foo(x)"}]}\n```\n\nb'; expect(cleanVisuals(t)).toBe('a\n\nb') })
+  it('adds without changing the text', () => {
+    const s = [{ text: 'one\n\n$$\na\n\nb\n$$\n\ntwo' }, { text: 'three' }], r = insertAfter(s, '=== AFTER 2 ===\n```tip\n**T:** x\n```\n=== AFTER 4 ===\n```tip\ny\n```\n=== END ===')
+    expect(r.added).toBe(2); expect(r.sections[0].text).toContain('$$\n\n```tip'); expect(cleanVisuals(r.sections[0].text)).toContain('two'); expect(r.sections[0].text.replace(BLOCK, '').replace(/\n+/g, '')).toBe(s[0].text.replace(/\n+/g, ''))
+  })
 })

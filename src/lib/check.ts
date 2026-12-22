@@ -22,7 +22,8 @@ export const aiError = (e: unknown) => {
   return AI_ERRORS[m] ?? (navigator.onLine ? 'The AI could not answer. Try again in a moment.' : 'You are offline. The AI needs an internet connection.')
 }
 
-export const inside = (s: Stroke, p: PageSpec) => { const y0 = (p.y0 ?? 0) * p.h * 10, y1 = (p.y1 ?? 1) * p.h * 10; for (let i = 1; i < s.p.length; i += 3) if (s.p[i] >= y0 && s.p[i] <= y1) return true; return false }
+/** A third of the stroke has to be there: a tail that hangs over the border still belongs to the problem next to it. */
+export const inside = (s: Stroke, p: PageSpec) => { const y0 = (p.y0 ?? 0) * p.h * 10, y1 = (p.y1 ?? 1) * p.h * 10; let n = 0; for (let i = 1; i < s.p.length; i += 3) if (s.p[i] >= y0 && s.p[i] <= y1) n++; return n * 9 >= s.p.length }
 
 /** Only pages that carry handwriting: from the writing area, and from the problem's own PDF region. */
 export async function writtenPages(p: Problem, work: PageSpec[]): Promise<{ page: PageSpec; strokes: Stroke[] }[]> {
@@ -42,19 +43,26 @@ async function asText(p: Problem) {
   if (!t) throw new Error('notext')
   return { textual: true, hasSolution: true, context: `PROBLEM STATEMENT:\n${t.text}\n\nMODEL SOLUTION:\n${t.solution}` }
 }
+/** The official solution of a problem as images. A file that is not separated is sent as a whole, and says so. */
+async function officialShots(p: Problem, solution: FileRec | null, secret = '') {
+  const pages = solution ? await answerOf(p, solution) : null, whole = !!pages && p.index >= 0 && !solution!.markers.length
+  const images = pages ? await shots(pages, whole ? 16 : 8) : []
+  return { images, labels: images.map(() => `OFFICIAL SOLUTION${secret}${whole ? ' of the WHOLE sheet, find this problem' : ''}`) }
+}
+/** Names the problem as it is printed, so that the AI cannot mix it up with a neighbour. */
+const nameOf = (p: Problem) => (p.index < 0 ? 'the whole sheet' : `${p.marker.label} ${p.marker.title}`.trim())
 async function shots(pages: PageSpec[], max: number) { const out: string[] = []; for (const p of pages.slice(0, max)) out.push(await snapshot(p, [])); return out }
 
 /** Sends written pages to the AI. With `exam`, the score is in points of the exam and missing parts count. */
 export async function askCheck(course: CourseRec, p: Problem, mine: { page: PageSpec; strokes: Stroke[] }[], solution: FileRec | null, exam?: number) {
-  const official = solution ? await answerOf(p, solution) : null
-  const problem = await shots(await regionOf(p.file, p.index), 6), solved = official ? await shots(official, 8) : []
+  const problem = await shots(await regionOf(p.file, p.index), 6), solved = await officialShots(p, solution)
   const pages: string[] = []
   for (const m of mine.slice(0, 10)) pages.push(await snapshot(m.page, m.strokes))
   const r = await backend.ai({
-    mode: 'check', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
-    hasSolution: !!solved.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.map(() => 'OFFICIAL SOLUTION'), ...pages.map(() => "STUDENT'S WORK (check this)")],
-  }, [...problem, ...solved, ...pages])
-  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!official } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official'>
+    mode: 'check', lang: course.lang, title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    hasSolution: !!solved.images.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK (check this)")],
+  }, [...problem, ...solved.images, ...pages])
+  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official'>
 }
 
 export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<CheckRec> {
@@ -69,15 +77,14 @@ export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[],
 /** Asks for the next small step. Works with an empty page too: then the hint is about how to begin. */
 export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<void> {
   const mine = await writtenPages(p, work)
-  const official = solution ? await answerOf(p, solution) : null
-  const problem = await shots(await regionOf(p.file, p.index), 6), solved = official ? await shots(official, 8) : []
+  const problem = await shots(await regionOf(p.file, p.index), 6), solved = await officialShots(p, solution, ' (secret)')
   const pages: string[] = []
   for (const m of mine.slice(-8)) pages.push(await snapshot(m.page, m.strokes))
   const r = await backend.ai({
-    mode: 'hint', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined,
-    hasSolution: !!solved.length, ...(await asText(p)), earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
-    labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.map(() => 'OFFICIAL SOLUTION (secret)'), ...pages.map(() => "STUDENT'S WORK so far")],
-  }, [...problem, ...solved, ...pages])
+    mode: 'hint', lang: course.lang, title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    hasSolution: !!solved.images.length, ...(await asText(p)), earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
+    labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK so far")],
+  }, [...problem, ...solved.images, ...pages])
   const one = { id: newId(), at: Date.now(), text: String(r.text).trim(), model: String(r.model) }
   await db.update('hint', p.key, old => ({ id: p.key, courseId: course.id, list: [...(old?.list ?? []), one] }))
   syncSoon()
@@ -85,7 +92,7 @@ export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], s
 
 export async function writeSolution(course: CourseRec, p: Problem): Promise<AiSolutionRec> {
   const problem = await shots(await regionOf(p.file, p.index), 6)
-  const r = await backend.ai({ mode: 'solve', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
+  const r = await backend.ai({ mode: 'solve', lang: course.lang, title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
   const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.text, model: r.model, at: Date.now() }
   await db.put('aisolution', rec)
   syncSoon()

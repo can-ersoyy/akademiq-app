@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
+import { areaOf } from '../lib/match'
 import { answerOf, pretty, problemsOf, regionOf, wholeFile, type Problem } from '../lib/course'
 import { begin, clockText, drop, elapsed, emptyProblems, fresh, grade, grading, guessMinutes, handIn, left, maxOf, onGrading, PAPER, pause, resume, setOwn, timeUp, totalOf, workKey, workPages, writeOn } from '../lib/exam'
 import type { AttemptRec, ExamMark, FileRec } from '../lib/types'
@@ -91,7 +92,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   const { part, setPart, box, drag } = useSplitPane()
   const extra = useLive(async () => {
     const [t, files] = await Promise.all([db.get('typeset', problem.key), db.list('file', a.courseId)])
-    return { typeset: t?.sha === a.file.sha ? t : undefined, solution: files.find(f => !f.deleted && f.forId === a.file.id && f.category === 'solution' && f.mime === 'application/pdf') }
+    return { typeset: t?.sha === a.file.sha && (!t.area || t.area === areaOf(a.file, problem.index)) ? t : undefined, solution: files.find(f => !f.deleted && f.forId === a.file.id && f.category === 'solution' && f.mime === 'application/pdf') }
   }, ['typeset', 'file'], [problem.key, a.file.sha])
   const covered = !review && (over || a.state === 'up' || a.since === null)
   // The paper is gone from the screen by now, so its last stroke is already saved.

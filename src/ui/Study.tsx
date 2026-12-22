@@ -15,7 +15,8 @@ import { link } from './Course'
 import { Explain } from './Explain'
 import { Content } from './Reader'
 import { useWriter } from './Topics'
-import { preferNow, writeNow } from '../lib/writer'
+import { areaOf } from '../lib/match'
+import { preferNow, repairTexts, writeNow } from '../lib/writer'
 import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
 
@@ -93,7 +94,8 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const ai = useLive(() => db.get('aisolution', problem.key), ['aisolution'], [problem.key])
   const given = useLive(() => db.get('hint', problem.key), ['hint'], [problem.key])
   const [tip, setTip] = useState(false)
-  const typeset = useLive(async () => { const t = await db.get('typeset', problem.key); return t?.sha === file.sha ? t : undefined }, ['typeset'], [problem.key, file.sha])
+  const typeset = useLive(async () => { const t = await db.get('typeset', problem.key); return t?.sha === file.sha && (!t.area || t.area === areaOf(file, problem.index)) ? t : undefined }, ['typeset'], [problem.key, file])
+  useEffect(() => { void repairTexts(course.id).catch(() => {}) }, [course.id])
   const [original, setOriginal] = useState<boolean | null>(null)
   const [size, setSize] = useState(() => Number(localStorage.getItem('akademiq-text')) || 1)
   const writer = useWriter()

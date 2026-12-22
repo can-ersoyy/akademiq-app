@@ -3,6 +3,7 @@ import { isPractice, PRACTICE, problemsOf } from './course'
 import * as db from './db'
 import { newId } from '../pen/ink'
 import { readPractice } from './parse'
+import { BLOCK } from './visuals'
 import { syncSoon } from './sync'
 import type { CourseRec, FileRec, Topic, TypesetRec } from './types'
 
@@ -18,7 +19,7 @@ export async function writePractice(course: CourseRec, topic: Topic, how: Hardne
   const texts = new Map(typeset.map(t => [t.id, t.text])), own = files.filter(f => f.topicId === topic.id && isPractice(f))
   const old = [...topic.problems, ...own.filter(f => !f.deleted).flatMap(f => problemsOf(f).map(p => p.key))].flatMap(k => texts.get(k)?.replace(/\s+/g, ' ').slice(0, 350) ?? []).slice(0, 30)
   const context = [`Number of problems: ${count}`, `Difficulty: ${HOW[how]}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, '',
-    ...(lesson ? ['THE CHAPTER:', lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').slice(0, 40_000)] : []),
+    ...(lesson ? ['THE CHAPTER:', lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(BLOCK, '').slice(0, 40_000)] : []),
     ...(old.length ? ['', 'PROBLEMS THAT ALREADY EXIST:', ...old.map(t => `- ${t}`)] : [])].join('\n')
   const r = await backend.ai({ mode: 'practice', lang: course.lang, title: topic.title, context, labels: [] }, [])
   const made = readPractice(r.text, r.cut)
