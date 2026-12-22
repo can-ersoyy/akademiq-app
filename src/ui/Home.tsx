@@ -10,7 +10,8 @@ import { install, useInstall } from '../lib/install'
 import { syncNow, syncSoon } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
-import { CourseGrid } from './CourseGrid'
+import { CourseGrid, type CourseCard } from './CourseGrid'
+import { archive } from '../lib/archive'
 import { shownOf } from '../lib/translate'
 import { MainTop } from './Main'
 import { go, useLive, useSync } from './hooks'
@@ -25,7 +26,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const [choose, setChoose] = useState(false)
   const how = useInstall()
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
-  const courses = useLive(async () => {
+  const all = useLive(async () => {
     const list = (await db.list('course')).filter(c => !c.deleted).sort(byOrder)
     return Promise.all(list.map(async course => {
       const files = (await db.list('file', course.id)).filter(f => !f.deleted && !f.replacedBy)
@@ -35,6 +36,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       return { title: shown.title(course, plan), course, all: problems.length, done: problems.filter(p => done.get(p.key) === 'done').length, exams: files.filter(f => f.category === 'exam').length, sheets: files.filter(f => f.category === 'exercise' && !isPractice(f)).length, topics: plan?.topics.length ?? 0 }
     }))
   }, ['course', 'file', 'progress', 'plan', 'translation'], [user?.id])
+  const courses = all?.filter(c => !c.course.archived), old = all?.filter(c => c.course.archived).sort((a, b) => b.course.archived! - a.course.archived!) ?? []
   const take = (f?: FileList | null) => { if (f?.length) setZip([...f]) }
   return <main className={'home' + (drop ? ' dropping' : '')}
     onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>
@@ -42,15 +44,16 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
     <div className="home-in">
       {Capacitor.isNativePlatform() && <div className="note">The Android app is no longer developed. {user ? 'Wait until everything is synced, then open' : 'Your courses are only in this app: sign in first to take them with you. Then open'} akademiq.app in Chrome and install it from there. Keep this app until your courses appear.</div>}
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
-      {courses?.length === 0 && <section className="empty">
+      {all?.length === 0 && <section className="empty">
         <h1>Turn your course files, a book or any topic into a course you can write in</h1>
         <p>For a course in Moodle, open it there, choose Download Center and download everything. akademiq finds out what is a lecture, a sheet, a solution or an exam.</p>
         <Options onZip={() => pick.current?.click()} />
         {!user && <p>Works without an account. <button className="text" onClick={onAccount}>Sign in</button> to sync your devices and use the AI check.</p>}
       </section>}
-      {!!courses?.length && <>
+      {!!all?.length && <>
         <div className="title-row"><h1>Courses</h1><button className="main" onClick={() => setChoose(true)}><Icon name="plus" />Add course</button></div>
-        <CourseGrid list={courses} />
+        {courses!.length ? <CourseGrid list={courses!} /> : <p>All your courses are in the archive.</p>}
+        {old.length > 0 && <Archive list={old} />}
       </>}
       {android && how !== 'installed' && <p>Using a tablet? {how === 'ready' ? <button className="text" onClick={() => void install()}>Install akademiq as an app</button> : <button className="text" onClick={() => go('/settings')}>Install akademiq as an app</button>}</p>}
     </div>
@@ -58,6 +61,12 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
     {choose && <Sheet title="Add course" onClose={() => setChoose(false)}><Options onZip={() => { setChoose(false); pick.current?.click() }} /></Sheet>}
     {zip && <ImportDialog files={zip} onClose={() => setZip(null)} />}
   </main>
+}
+
+/** Courses that are finished or not needed now. Closed until someone looks for them. */
+function Archive({ list }: { list: CourseCard[] }) {
+  return <details className="archive"><summary>Archive ({list.length})</summary>
+    <ul>{list.map(({ course, title, all, done }) => <li key={course.id}><a href={`#/c/${course.id}`}><b>{title}</b><span className="fine">{all > 0 ? `${done} of ${all} problems done, archived` : 'Archived'} {new Date(course.archived!).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</span></a><button onClick={() => void archive(course.id, false)} aria-label={`Bring back ${title}`}>Bring back</button></li>)}</ul></details>
 }
 
 export function SyncBadge({ user, onAccount }: { user: User | null; onAccount: () => void }) {

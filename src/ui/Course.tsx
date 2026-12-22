@@ -10,6 +10,7 @@ import { ACCEPT, ImportDialog } from './Home'
 import { go, useLive } from './hooks'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { ExamLink } from './Exam'
+import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
 import { autoStart, repairTexts, separateMissing } from '../lib/writer'
@@ -40,10 +41,11 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
     <header className="bar"><HomeButton /><span className="grow" /><button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
     <div className="course-in">
       <div className="title-row"><h1>{shown.title(course, plan)}</h1>{(plan || live.length > 0) && <LanguageButton course={course} />}</div>
+      {!!course.archived && <section className="note"><span>This course is in the archive.</span><button onClick={() => void archive(courseId, false)}>Bring back</button></section>}
       {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
-      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && <WriterPanel course={course} />}
-      {active === '' && plan && <AllExtras course={course} plan={plan} />}
+      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && !course.archived && <WriterPanel course={course} />}
+      {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
       {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} shown={shown} />}
@@ -128,6 +130,8 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
     <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title, info: info.trim() }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><label>About this course<textarea rows={3} value={info} onChange={e => setInfo(e.target.value)} /></label><button>Save</button></form>
     <label>Language in which AI writes this course<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
     <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
+    <button onClick={() => void archive(course.id, !course.archived).then(() => { onClose(); if (!course.archived) go('/') })}>{course.archived ? 'Bring back from the archive' : 'Move to the archive'}</button>
+    {!course.archived && <p className="fine">Archived courses move out of the way, into a section below your courses. Everything in them stays.</p>}
     {!sure ? <button className="danger" onClick={() => setSure(true)}>Delete course</button>
       : <div className="note">This removes the course and its files from all your devices. If you add the same Moodle course again, your handwriting comes back.<button className="danger" onClick={() => void deleteCourse(course.id).then(() => go('/'), e => alert(e.message))}>Delete {course.title}</button></div>}
   </Sheet>

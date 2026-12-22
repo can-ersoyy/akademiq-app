@@ -41,14 +41,14 @@ export const isOn = async (courseId: string) => (await db.meta<boolean>(`write:$
 export async function autoStart(courseId: string) {
   if (!backend.signedIn() || (await db.meta(`write:${courseId}`)) !== undefined) return
   const c = await db.get('course', courseId)
-  if (!c || c.deleted || c.ai === false || !(await db.list('file', courseId)).length || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
+  if (!c || c.deleted || c.archived || c.ai === false || !(await db.list('file', courseId)).length || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
   await startWriting(courseId)
 }
 export async function startWriting(courseId: string) { await db.setMeta(`write:${courseId}`, true); await db.setMeta(`fails:${courseId}`, {}); wake?.(); go() }
 /** Separates sheets into problems that were not recognised at import, and lets a finished course take them in. */
 export async function separateMissing(courseId: string) {
   const course = await db.get('course', courseId), todo = (await db.list('file', courseId)).filter(f => unsplit(f) && f.splitTried !== f.sha)
-  if (!course || course.deleted || !todo.length || await isOn(courseId)) return
+  if (!course || course.deleted || course.archived || !todo.length || await isOn(courseId)) return
   const p = await progressOf(courseId), finished = p.planned && p.topicsDone + p.problemsDone + p.failed >= p.topics + p.problems, ai = backend.signedIn() && course.ai !== false
   let found = 0
   for (const f of todo) found += await separate(f.id, ai)
@@ -338,7 +338,9 @@ const looked = new Set<string>()
 export async function repairTexts(courseId: string) {
   if (looked.has(courseId) || (await db.meta(`texts:${courseId}`)) === 1) return
   looked.add(courseId)
-  const course = await db.get('course', courseId), old = (await db.list('typeset', courseId)).filter(t => !t.area && t.solutionSha !== 'ai')
+  const course = await db.get('course', courseId)
+  if (course?.archived) { looked.delete(courseId); return }
+  const old = (await db.list('typeset', courseId)).filter(t => !t.area && t.solutionSha !== 'ai')
   if (!course || course.deleted) return
   const before = await progressOf(courseId), finished = before.planned && before.topicsDone + before.problemsDone + before.failed >= before.topics + before.problems
   let bad = 0

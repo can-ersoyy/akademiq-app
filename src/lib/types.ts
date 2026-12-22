@@ -32,6 +32,8 @@ export interface CourseRec {
   extras?: boolean
   /** AI adds practice problems to every topic. */
   practice?: boolean
+  /** When it was put into the archive. 0 or missing: it is not there. */
+  archived?: number
   /** The language in which the course is read. Empty or missing: the original. */
   show?: string
   /** Languages into which it was translated, at least in part. */

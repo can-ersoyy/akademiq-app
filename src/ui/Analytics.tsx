@@ -18,10 +18,12 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
   }, ['course', 'file', 'progress', 'check', 'time', 'plan', 'attempt'], [user?.id])
   const at = data?.courses.some(c => c.id === only) ? only : null
   const s = useMemo(() => (data ? statsOf(data, at) : null), [data, at])
+  // The time and results of archived courses still count, but nobody is asked to go on with them.
+  const again = s?.again.filter(x => at || !data!.courses.find(c => c.id === x.problem.file.courseId)?.archived) ?? []
   return <main className="home">
     <MainTop at="/analytics" user={user} onAccount={onAccount} />
     {data && s && <div className="home-in stats">
-      <div className="title-row"><h1>Analytics</h1>{data.courses.length > 1 && <select aria-label="Course" value={at ?? ''} onChange={e => go('/analytics' + (e.target.value ? '/' + e.target.value : ''), true)}><option value="">All courses</option>{data.courses.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}</div>
+      <div className="title-row"><h1>Analytics</h1>{data.courses.length > 1 && <select aria-label="Course" value={at ?? ''} onChange={e => go('/analytics' + (e.target.value ? '/' + e.target.value : ''), true)}><option value="">All courses</option>{data.courses.map(c => <option key={c.id} value={c.id}>{c.title}{c.archived ? ' (archive)' : ''}</option>)}</select>}</div>
       {!data.courses.length ? <p>Add a course first. Your progress then shows up here. <a href="#/">Go to courses</a></p> : <>
         <dl className="tiles">
           <Tile name="Problems done" value={`${s.done}`} more={`of ${s.all}${s.started ? `, ${s.started} started` : ''}`} />
@@ -34,8 +36,8 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
         {(at || data.courses.length === 1) && s.kinds.length > 1 && <Parts title="Exercises and exams" list={s.kinds} to={p => `#/c/${s.courses[0].id}/${p.id}`} />}
         {at && s.topics.some(t => t.all) && <Parts title="Topics" list={s.topics.filter(t => t.all)} to={p => `#/c/${at}/t/${p.id}`} />}
         {s.exams.length > 0 && <section><h2>Exam mode results</h2><p className="fine">What you wrote in time, newest first.</p><More list={s.exams} first={3} className="part-list">{x => <li key={x.id}><a href={`#/c/${x.courseId}/a/${x.id}`}><b>{x.title}</b><span className="meter" role="img" aria-label={`${x.percent} percent`}><i style={{ width: `${x.percent}%` }} /></span><span className="facts"><span>{x.percent} %</span><span>{score(x.points)} of {score(x.max)} points</span><span>{new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span></a></li>}</More></section>}
-        {s.again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 3 points or less in their newest check.</p>
-          <More list={s.again} first={3} className="again">{({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(n)} of 5</span></a></li>}</More></section>}
+        {again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 3 points or less in their newest check.</p>
+          <More list={again} first={3} className="again">{({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(n)} of 5</span></a></li>}</More></section>}
         {at && <a className="button" href={`#/c/${at}`}>Open course</a>}
       </>}
     </div>}
