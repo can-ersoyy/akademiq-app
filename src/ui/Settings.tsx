@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { APK, backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
+import { install, useInstall } from '../lib/install'
 import { Icon } from './bits'
 import { go, useSync } from './hooks'
 import { syncNow } from '../lib/sync'
@@ -45,6 +46,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       {user?.owner && <section><h2>Admin</h2><p>Choose the AI models, set limits and see usage.</p><div className="row"><button onClick={() => go('/admin')}>Open admin panel</button></div></section>}
       {user?.owner && <Invites />}
       <section><h2>Pen</h2><PenSettings /></section>
+      {!Capacitor.isNativePlatform() && <section><h2>Web app</h2><InstallWeb /></section>}
       {!Capacitor.isNativePlatform() && <section><h2>Android app</h2><GetApp /></section>}
       <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
     </div>
@@ -100,4 +102,11 @@ function Room() {
   if (!r) return null
   const mb = (n: number) => Math.round(n / 1024 ** 2)
   return <p>{r.used.courses}{r.limit.courses < 1000 ? ` of ${r.limit.courses}` : ''} courses and {mb(r.used.bytes)} of {mb(r.limit.bytes)} MB in use.</p>
+}
+
+export function InstallWeb() {
+  const s = useInstall()
+  if (s === 'installed') return <p>The web app is installed on this device. It updates from the website.</p>
+  return <><p>Opens from your home screen in its own window, works offline and updates from the website.</p>
+    {s === 'ready' ? <div className="row"><button className="main" onClick={() => void install()}>Install web app</button></div> : <p>In Chrome, open the menu and choose “Install app” or “Add to home screen”.</p>}</>
 }

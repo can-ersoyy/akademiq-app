@@ -5,6 +5,7 @@ import { backend, type User } from '../lib/backend'
 import { startWriting } from '../lib/writer'
 import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../lib/importer'
 import { problemsOf } from '../lib/course'
+import { install, useInstall } from '../lib/install'
 import { syncNow, syncSoon } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
@@ -18,6 +19,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const pick = useRef<HTMLInputElement>(null)
   const [local, setLocal] = useState(0)
   const [choose, setChoose] = useState(false)
+  const how = useInstall()
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
   const courses = useLive(async () => {
     const list = (await db.list('course')).filter(c => !c.deleted).sort((a, b) => b.importedAt - a.importedAt)
@@ -49,7 +51,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
           <p className="count">{done} of {all} problems done</p>
         </a></li>)}</ul>
       </>}
-      {android && <p>Using a tablet? <button className="text" onClick={() => go('/settings')}>Get the Android app</button></p>}
+      {android && how !== 'installed' && <p>Using a tablet? {how === 'ready' ? <button className="text" onClick={() => void install()}>Install akademiq as an app</button> : <button className="text" onClick={() => go('/settings')}>Install akademiq as an app</button>}</p>}
     </div>
     <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { take(e.target.files); e.target.value = '' }} />
     {choose && <Sheet title="Add course" onClose={() => setChoose(false)}><Options onZip={() => { setChoose(false); pick.current?.click() }} /></Sheet>}

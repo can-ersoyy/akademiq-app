@@ -72,7 +72,16 @@ export function App() {
 }
 
 function Update() {
-  const { needRefresh: [need, setNeed], updateServiceWorker } = useRegisterSW()
+  const { needRefresh: [need, setNeed], updateServiceWorker } = useRegisterSW({
+    // An installed app is rarely loaded anew, so it looks for updates when it comes back to the front.
+    onRegisteredSW(_url, r) {
+      if (!r) return
+      let last = Date.now()
+      const look = () => { if (document.visibilityState === 'visible' && navigator.onLine && Date.now() - last > 5 * 60_000) { last = Date.now(); r.update().catch(() => {}) } }
+      document.addEventListener('visibilitychange', look)
+      setInterval(look, 10 * 60_000)
+    },
+  })
   if (!need) return null
   return <div className="toast" role="status">A new version is ready.<button className="text" onClick={() => void flush().then(() => updateServiceWorker(true))}>Update now</button><button className="text" onClick={() => setNeed(false)}>Later</button></div>
 }

@@ -19,7 +19,7 @@ export default defineConfig({
   plugins: [react(), VitePWA({
     registerType: 'prompt',
     manifest: {
-      name: 'akademiq', short_name: 'akademiq', description: 'Private study courses from Moodle zips', start_url: '/', display: 'standalone', background_color: '#e6ebf2', theme_color: '#e6ebf2',
+      name: 'akademiq', short_name: 'akademiq', description: 'Private study courses from Moodle zips', id: '/', start_url: '/', scope: '/', orientation: 'any', lang: 'en', categories: ['education'], display: 'standalone', background_color: '#e6ebf2', theme_color: '#e6ebf2',
       icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
     },
     workbox: {
