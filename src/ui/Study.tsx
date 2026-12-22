@@ -15,6 +15,7 @@ import { link } from './Course'
 import { Content } from './Reader'
 import { useWriter } from './Topics'
 import { preferNow, writeNow } from '../lib/writer'
+import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
 
 type Hist = { undo: boolean; redo: boolean }
@@ -193,6 +194,7 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
       <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
         {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
         {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Content text={written} images={typeset!.images} /></div>}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
@@ -216,6 +218,13 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
       {reading && <div className="menu-step"><span>Text size</span>{sizes}</div>}
     </Sheet>}
   </main>
+}
+
+/** Shown when a sheet counts as one problem. */
+function Apart({ file }: { file: FileRec }) {
+  const [busy, setBusy] = useState(false), [note, setNote] = useState('')
+  const find = async () => { setBusy(true); setNote(''); try { if (await separate(file.id, backend.signedIn())) go(`/c/${file.courseId}/p/${file.id}`, true); else setNote('No single problems were found.') } catch (e) { setNote(aiError(e)) } setBusy(false) }
+  return <div className="pane-note apart-note"><span>{note || 'This sheet is not separated into problems.'}</span><button disabled={busy} onClick={() => void find()}>{busy ? 'Looking for problems' : 'Separate them'}</button><a href={`#/c/${file.courseId}/split/${file.id}`}>By hand</a></div>
 }
 
 /** The hints for this problem, below it, so that problem, hint and work are visible together. */

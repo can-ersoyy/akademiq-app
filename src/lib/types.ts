@@ -57,6 +57,10 @@ export interface FileRec {
   markers: Marker[]
   bands: PageBand[]
   splitByHand?: boolean
+  /** The version of the file in which AI already looked for problems. */
+  splitTried?: string
+  /** The whole sheet stays as a page of its own, because the person already wrote on it. */
+  whole?: boolean
   /** Sheet text before the first problem, given to the AI as context. */
   intro?: string
   /** Only these pages of the PDF belong to it, for example one chapter of a book. */

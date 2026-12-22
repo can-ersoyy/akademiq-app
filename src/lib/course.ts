@@ -15,8 +15,8 @@ export interface Problem { key: string; file: FileRec; marker: Marker; index: nu
 /** Problems of a sheet. A sheet without recognised problems counts as one. */
 export function problemsOf(file: FileRec): Problem[] {
   const list = file.markers.map((marker, index) => ({ key: `${file.id}/${marker.id}`, file, marker, index })).filter(p => !p.marker.skip)
-  if (list.length) return list
-  return [{ key: `${file.id}/all`, file, index: -1, marker: { id: 'all', label: '', title: 'Whole sheet', points: null, page: 1, y: 0 } }]
+  const whole: Problem = { key: `${file.id}/all`, file, index: -1, marker: { id: 'all', label: '', title: 'Whole sheet', points: null, page: 1, y: 0 } }
+  return !list.length ? [whole] : file.whole ? [...list, whole] : list
 }
 
 export const pageInk = (f: FileRec, page: number) => `p:${f.courseId}:${f.sha}:${page}`

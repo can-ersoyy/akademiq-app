@@ -29,7 +29,7 @@ const change = async (id: string, f: (a: AttemptRec) => Partial<AttemptRec>) => 
 export async function begin(file: FileRec, minutes: number): Promise<string> {
   const id = newId(), now = Date.now()
   // The exam as it is now: later imports or new problem borders never change a written exam.
-  await db.put('attempt', { id, courseId: file.courseId, file: { ...file, intro: undefined }, minutes, startedAt: now, used: 0, since: now, pauses: 0, state: 'running', frozen: false, marks: {}, at: now })
+  await db.put('attempt', { id, courseId: file.courseId, file: { ...file, intro: undefined, whole: undefined }, minutes, startedAt: now, used: 0, since: now, pauses: 0, state: 'running', frozen: false, marks: {}, at: now })
   syncSoon(500)
   return id
 }

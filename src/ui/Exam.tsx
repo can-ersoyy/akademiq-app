@@ -33,7 +33,7 @@ export function ExamStart({ courseId, fileId }: { courseId: string; fileId: stri
   const [minutes, setMinutes] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   if (!file || !list) return null
-  const ps = problemsOf(file), points = ps.reduce((n, p) => n + (p.marker.points ?? 0), 0), open = list.find(a => a.state !== 'done')
+  const ps = problemsOf({ ...file, whole: undefined }), points = ps.reduce((n, p) => n + (p.marker.points ?? 0), 0), open = list.find(a => a.state !== 'done')
   const value = minutes ?? String(guessMinutes(file, list[0])), good = Number(value) >= 1 && Number(value) <= 600
   const start = async () => { setBusy(true); try { const id = await begin(file, Math.round(Number(value))); go(`/c/${courseId}/a/${id}/${encodeURIComponent(ps[0].marker.id)}`, true) } catch { setBusy(false) } }
   return <main className="course">

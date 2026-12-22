@@ -1,4 +1,4 @@
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split'
 export interface Ask { v?: number; mode: Mode; lang: 'de' | 'en'; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper';
@@ -69,6 +69,18 @@ TOPIC | title | one sentence that says what the student can do afterwards
 PAGES | file number | first page-last page
 PROBLEMS | P1, P2, P7
 Use several PAGES lines if a topic has several sources.`
+
+  if (a.mode === 'split') return `You find where each problem starts in an exercise sheet, exam or solution. ${SAFE}
+The material gives the text of the file, each line with a number like L12. Pages without readable text are given as images.
+
+A problem is a main question that a student would work on as one unit, with all its parts a), b), (i) or 1.1, 1.2. Parts are never problems of their own. If a problem continues on the next page or slide under the same heading, it starts only once.
+Ignore the cover page, instructions, tables of points, scratch paper and appendices.
+In a file without numbers, count them 1, 2, 3 in their order.
+
+Answer with one line per problem, in their order, and nothing else:
+P | number as printed, without words like "Problem" | short title of 2 to 7 words in the language of the file | points or - | L12
+Give the line in which the heading or number of the problem stands. If the problem starts on an image, write instead of the line: IMAGE 2 @ 340. That is the number of the image and the height of the heading from 0 at the top to 1000 at the bottom.
+If the file is only one problem, give one line.`
 
   if (a.mode === 'sort') return `You sort files that a student uploaded for a university course. ${SAFE}
 Each file has a number like F1, its name, its length and the beginning of its text. For scans the first page is shown as an image. Sheets that are already in the course are listed as S1, S2 and so on.

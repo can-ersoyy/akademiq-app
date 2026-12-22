@@ -10,6 +10,8 @@ export interface TextLine {
   /** Font of the first real word, to tell headings from running text. */
   font: string
   size: number
+  /** Font and position of what the line begins with, such as a bold number in the margin. */
+  lead?: { font: string; x: number }
 }
 export interface DocText { pages: number; lines: TextLine[]; bodyFont: string; bodySize: number; landscape: boolean }
 
@@ -18,6 +20,7 @@ const HEAD = new RegExp(`^(?:\\d{1,2}\\s+)?(${WORD})\\s*((?:[A-ZÄÖÜ]{1,4}[.\\
 const NUMBERED = /^(\d{1,2})(?:[.)]|\s{1,})\s*([A-ZÄÖÜ].*)$/
 const SCRATCH = /^(Additional space for solutions|Zusätzlicher Platz|Reserveblatt|Reserveblätter|Scratch paper|Schmierblatt|Schmierpapier|Notizblatt|Laplace-Tabelle)/i
 const POINTS = [
+  /[([]\s*(?:maximum|max\.?|total|maximal)\s*(?:marks?|points?|punkte)?\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:marks?|points?|punkte)?\s*[\])]/i,
   /=\s*(\d+(?:[.,]\d+)?)\s*(?:points?|credits?|marks?|pts?\.?|punkte?|pkt\.?)?\s*[\])]/i,
   /[([]\s*(?:ca\.\s*)?(\d+(?:[.,]\d+)?)\s*(?:points?|credits?|marks?|pts?\.?|punkte?n?|pkt\.?|P\.?|BE)\s*[\])]/i,
   /\b(\d+(?:[.,]\d+)?)\s*(?:Punkte|points|credits|marks)\s*$/i,
@@ -86,6 +89,33 @@ function longestRun(cands: Cand[], lines: TextLine[]): Cand[] {
   return out
 }
 
+const LEAD: [string, RegExp][] = [['(1)', /^\((\d{1,2})\)\s*(.*)$/], ['Q1', /^(?:Q|Nr\.?|No\.?|#)\s?(\d{1,3})\b[.):]?\s*(.*)$/i], ['1.', /^(\d{1,3})\.(?!\d)\s*(.*)$/], ['1)', /^(\d{1,3})\)\s*(.*)$/], ['1', /^(\d{1,3})\s+(\D.*)$/]]
+/**
+ * Numbers without a word like "Problem", in any common style. They only count if they rise from 1 in
+ * one column, and if points, bold type or their place in the margin show that they are no ordinary list.
+ */
+function byNumber(lines: TextLine[], doc: DocText): { label: string; rest: string; line: TextLine }[] {
+  const at = (l: TextLine) => l.lead?.x ?? l.x
+  const wide = lines.filter(l => l.text.length > 40).map(at).sort((a, b) => a - b), margin = wide[Math.floor(wide.length / 4)] ?? 0
+  let best: { score: number; run: { label: string; rest: string; line: TextLine }[] } = { score: 0, run: [] }
+  for (const [, re] of LEAD) {
+    const all = lines.flatMap(line => { const m = re.exec(line.text); return m ? [{ label: String(Number(m[1])), rest: m[2], line }] : [] })
+    for (const first of all.filter(c => c.label === '1')) {
+      const run = [first]
+      for (const c of all.slice(all.indexOf(first) + 1)) if (Number(c.label) === run.length + 1 && Math.abs(at(c.line) - at(first.line)) < 0.025) run.push(c)
+      if (run.length < 2) continue
+      const share = (f: (c: (typeof run)[number]) => boolean) => run.filter(f).length / run.length
+      const points = share(c => { const next = lines[lines.indexOf(c.line) + 1]; return readPoints(c.line.text).points !== null || (!!next && next.page === c.line.page && readPoints(next.text).points !== null) })
+      const bold = share(c => (c.line.lead?.font ?? c.line.font) !== doc.bodyFont || c.line.size > doc.bodySize * 1.08)
+      const outside = at(first.line) < margin - 0.015 && run.length > 2
+      if (points < 0.6 && bold < 0.8 && !outside) continue
+      const score = run.length * (1 + points + bold + (outside ? 1 : 0))
+      if (score > best.score) best = { score, run }
+    }
+  }
+  return best.run
+}
+
 /** Splits a sheet or exam into its problems by the headings it prints. Works on text alone, without AI. */
 export function splitProblems(doc: DocText, bands: PageBand[]): Marker[] {
   const lines = doc.lines
@@ -115,7 +145,7 @@ export function splitProblems(doc: DocText, bands: PageBand[]): Marker[] {
       next++
       cands.push({ label: m[1], rest: m[2], line: l, i, styled: true, n: [Number(m[1])], version: '' })
     })
-    if (cands.length < 2) cands = []
+    if (cands.length < 2) cands = byNumber(lines.filter(inBand), doc).map(c => ({ ...c, i: lines.indexOf(c.line), styled: true, n: [Number(c.label)], version: '' }))
   }
 
   const kept = longestRun(cands, lines)
@@ -132,8 +162,12 @@ export function splitProblems(doc: DocText, bands: PageBand[]): Marker[] {
       else if (own.points !== null && !own.rest.replace(/[\d\s]/g, '')) points = own.points
     }
     head = rest.replace(/\(?(?:Version|Variante|Gruppe|Group)\s+\w+\)?/i, '').replace(/\s+\d(\s+\d)*$/, '').replace(/\s+/g, ' ').trim()
+    // A code such as "26M.1A.SL.TZ1.5" says nothing about the problem.
+    if (/^[\dA-Z.\s/_-]*$/.test(head) && /\d/.test(head) && following) head = ''
+    if (points === 0) points = null
     const sentence = !/[a-zäöü]/i.test(head) || head.length > 70 || /[.?!,]$|\$|=|^(Let|You|We|Consider|Assume|Given|Prove|Show|Derive|Load|See|Explain|What|Suppose|Compute|Recall|Es|Gegeben|Betrachte)/.test(head)
-    if (!head && following) head = following.text
+    // The next line with real words: raised exponents often stand on a line of their own.
+    if (!head && following) head = (lines.slice(c.i + 1, c.i + 6).find(l => (l.text.match(/\p{L}{2,}/gu) ?? []).length > 2) ?? following).text.replace(/^\(?[a-z]\)\s+/, '')
     const title = sentence ? snippet(head) : head
     const label = c.version ? `${c.label} ${c.version}` : c.label
     return { id: slug(label), label, title, points, page: c.line.page, y: Math.max(bands[c.line.page - 1].top, c.line.top - 0.008) }

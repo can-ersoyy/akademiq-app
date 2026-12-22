@@ -4,6 +4,7 @@ import { problemsOf, pretty, type Problem } from './course'
 import { pdfOf } from './pdf'
 import { readText } from './pdftext'
 import { cite, coverage, readLesson, readPlan, readTypeset } from './parse'
+import { separate, unsplit } from './separate'
 import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
 import { syncSoon } from './sync'
@@ -37,6 +38,15 @@ export async function autoStart(courseId: string) {
   await startWriting(courseId)
 }
 export async function startWriting(courseId: string) { await db.setMeta(`write:${courseId}`, true); await db.setMeta(`fails:${courseId}`, {}); wake?.(); go() }
+/** Separates sheets into problems that were not recognised at import, and lets a finished course take them in. */
+export async function separateMissing(courseId: string) {
+  const course = await db.get('course', courseId), todo = (await db.list('file', courseId)).filter(f => unsplit(f) && f.splitTried !== f.sha)
+  if (!course || course.deleted || !todo.length || await isOn(courseId)) return
+  const p = await progressOf(courseId), finished = p.planned && p.topicsDone + p.problemsDone + p.failed >= p.topics + p.problems, ai = backend.signedIn() && course.ai !== false
+  let found = 0
+  for (const f of todo) found += await separate(f.id, ai)
+  if (found && finished && ai) await startWriting(courseId)
+}
 export async function stopWriting(courseId: string) { await db.setMeta(`write:${courseId}`, false); if (state.courseId === courseId) set({ note: 'Pausing after this step' }); wake?.() }
 /** Moves the sheet of a problem to the front of the line. */
 export async function writeNow(p: Problem) { first = p.key; await startWriting(p.file.courseId) }
@@ -101,6 +111,9 @@ const current = (t: TypesetRec | undefined, sheet: FileRec, solution: FileRec | 
 async function nextUnit(course: CourseRec): Promise<Unit | null> {
   const s = await shelf(course.id), fails = (await db.meta<Record<string, number>>(`fails:${course.id}`)) ?? {}
   const ok = (id: string) => (fails[id] ?? 0) < 3
+  // First things first: a sheet whose problems were not recognised would be typeset as one.
+  const raw = s.files.find(f => unsplit(f) && f.splitTried !== f.sha && ok(`split:${f.id}`))
+  if (raw) return { id: `split:${raw.id}`, label: `Finding the problems in ${pretty(raw.name)}`, run: async () => { await separate(raw.id, true) } }
   const typeset = new Map((await db.list('typeset', course.id)).map(t => [t.id, t]))
   // The newest exams come first: their names or order usually say how new they are.
   const year = (f: FileRec) => Number(/(?:20)?(\d{2})(?!.*\d{2})/.exec(f.name)?.[1] ?? 0)

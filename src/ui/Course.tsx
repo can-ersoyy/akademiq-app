@@ -10,7 +10,7 @@ import { ACCEPT, ImportDialog } from './Home'
 import { go, useLive } from './hooks'
 import { TopicList, WriterPanel } from './Topics'
 import { ExamLink } from './Exam'
-import { autoStart } from '../lib/writer'
+import { autoStart, separateMissing } from '../lib/writer'
 
 const TABS = [['', 'Topics'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
@@ -26,7 +26,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const [drop, setDrop] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const ready = !!data?.course && !data.course.deleted
-  useEffect(() => { if (ready) void autoStart(courseId) }, [ready, courseId])
+  useEffect(() => { if (ready) void autoStart(courseId).then(() => separateMissing(courseId)).catch(() => {}) }, [ready, courseId])
   if (!data) return null
   if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><p>This course is not on this device.</p><button onClick={() => go('/')}>Back to courses</button></div></main>
   const { course, files, progress, checks, plan, lessons } = data
@@ -71,6 +71,7 @@ function SheetList({ files, kind, progress, checks }: { files: FileRec[]; kind: 
           const st = progress.get(p.key)?.status ?? 'open', c = checks.get(p.key)
           return <a key={p.key} className={'chip ' + st} href={'#' + link(p)} title={`${p.marker.label} ${p.marker.title}`}>{p.marker.label || 'All'}{c && <i>{c.score}</i>}</a>
         })}</div>
+        {ps.length === 1 && ps[0].index < 0 && f.mime === 'application/pdf' && <a className="apart" href={`#/c/${f.courseId}/split/${f.id}`}>Separate the problems</a>}
         {kind === 'exam' && f.mime === 'application/pdf' && <ExamLink file={f} />}
       </li>
     })}</ul>

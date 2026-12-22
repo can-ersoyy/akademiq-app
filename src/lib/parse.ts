@@ -95,9 +95,26 @@ export function readOutline(text: string, files: { pages: number }[] = []): { ti
 }
 
 export interface PracticeProblem { title: string; points: number | null; text: string; solution: string }
+/** Some models number every problem 1. Then the order decides which solution belongs to which problem. */
+function renumber(text: string): string {
+  const heads = [...text.matchAll(/^\W*={2,}\s*PROBLEM\s+(\d+)/gm)].map(m => m[1])
+  if (new Set(heads).size === heads.length) return text
+  let n = 0
+  return text.replace(/^(\W*={2,}\s*)(PROBLEM|SOLUTION)\s+\d+/gm, (_, a, kind) => `${a}${kind} ${kind === 'PROBLEM' ? ++n : n}`)
+}
+export interface Start { label: string; title: string; points: number | null; line?: number; image?: number; at?: number }
+/** Reads where the AI says that problems start. */
+export function readStarts(text: string): Start[] {
+  return text.split('\n').flatMap((line): Start[] => {
+    const [head, label, title, points, where] = line.replace(/^[\s*>#`-]+/, '').split('|').map(x => x.trim().replace(/[*`]/g, ''))
+    if (!/^P$/i.test(head) || !where) return []
+    const l = /^L\s*(\d+)/i.exec(where), i = /^IMAGE\s*(\d+)\s*@\s*(\d+)/i.exec(where)
+    return l || i ? [{ label: label.slice(0, 12), title: title === '-' ? '' : title.slice(0, 120), points: Number(/\d+(?:[.,]\d+)?/.exec(points)?.[0].replace(',', '.')) || null, ...(l ? { line: Number(l[1]) } : { image: Number(i![1]), at: Math.min(1000, Number(i![2])) }) }] : []
+  })
+}
 /** Only problems that have a solution count. */
 export function readPractice(text: string, cut: boolean): PracticeProblem[] {
-  return [...readTypeset(text, cut).values()].filter(p => p.solution).flatMap(p => {
+  return [...readTypeset(renumber(text), cut).values()].filter(p => p.solution).flatMap(p => {
     let title = '', points: number | null = null
     const body = p.text.split('\n').filter(l => {
       const m = /^\W*(TITLE|POINTS)\W*:\W*(.*)$/.exec(l)

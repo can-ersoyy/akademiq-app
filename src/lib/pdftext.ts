@@ -45,7 +45,7 @@ export async function readText(pdf: any, maxPages = 400, from = 1): Promise<DocT
       const h = Math.max(...row.map(r => r.h))
       lines.push({
         page: p, x: first.x / vp.width, top: (first.y - h * 0.85) / vp.height, bottom: (first.y + h * 0.25) / vp.height,
-        text: text.replace(/¨\s?([aouAOU])/g, '$1\u0308').normalize('NFC').replace(/\s+/g, ' ').trim(), font: first.font, size: Math.round(first.h * 2) / 2,
+        text: text.replace(/¨\s?([aouAOU])/g, '$1\u0308').normalize('NFC').replace(/\s+/g, ' ').trim(), font: first.font, size: Math.round(first.h * 2) / 2, lead: { font: row[0].font, x: row[0].x / vp.width },
       })
     }
     page.cleanup?.()

@@ -146,3 +146,20 @@ describe('courses from topics, books and papers', () => {
     expect(p({ base: 'web' })).toContain('[S1]'); expect(p({ base: 'book', labels: ['page 1'] })).toContain('never copy whole sentences'); expect(p({ labels: ['page 1'] })).toContain('terms as the lecturer'); expect(prompt({ mode: 'hint', lang: 'en', title: '', labels: [], textual: true, hasSolution: true })).toContain('cannot see the model solution')
   })
 })
+import { readStarts } from '../src/lib/parse'
+describe('separating problems', () => {
+  const L = (page: number, top: number, text: string, o: any = {}) => ({ page, x: 0.17, top, bottom: top + 0.02, text, font: 'R', size: 12, lead: { font: 'R', x: 0.17 }, ...o }), D = (lines: any[], pages = 3) => ({ pages, lines, bodyFont: 'R', bodySize: 12, landscape: false }), B = (n = 3) => Array.from({ length: n }, () => ({ top: 0, bottom: 1 }))
+  const go = (l: any[]) => splitProblems(D(l), B()).filter(m => !m.skip).map(m => [m.label, m.title, m.points, m.page])
+  const bold = { lead: { font: 'B', x: 0.11 } }
+  it('numbers in the margin with points behind them', () => {
+    expect(go([L(1, .1, 'Energy [3 marks]', { size: 20 }), L(1, .2, '1. [Maximum mark: 1] 26M.1A.SL.TZ1.5', bold), L(1, .22, 'A car moves up a hill.'), L(1, .5, '2. [Maximum mark: 2] 25M.1', bold), L(1, .515, '−1'), L(1, .52, 'A ball falls from rest here.'), L(2, .3, '3. [Maximum mark: 0] 24N.2', bold), L(2, .32, '(a) Show that it holds.')])).toEqual([['1', 'A car moves up a hill.', 1, 1], ['2', 'A ball falls from rest here.', 2, 1], ['3', 'Show that it holds.', null, 2]])
+  })
+  it('titles in brackets on slides, repeated on the next slide', () => {
+    const t = { size: 28 }; expect(go([L(1, .1, '(1) Language Models', t), L(1, .3, '(1.1) Give an expression.'), L(2, .1, '(1) Language Models', t), L(2, .3, '(1.2) What else?'), L(3, .1, '(2) Parsing', t)]).map(x => [x[0], x[1], x[3]])).toEqual([['1', 'Language Models', 1], ['2', 'Parsing', 3]])
+  })
+  it('leaves ordinary lists alone', () => { expect(go([L(1, .1, 'Please read the following rules before you begin the work.'), L(1, .2, '1. no phones are allowed'), L(1, .3, '2. write with a pen'), L(1, .4, '3. use your own paper')])).toEqual([]) })
+  it('reads the answer of the AI, and practice sets where every number is 1', () => {
+    expect(readStarts('P | 1 | Bayes | 6 | L12\nP | 2 | - | - | IMAGE 2 @ 340\nnonsense\nP | 3 | x | 1 |')).toEqual([{ label: '1', title: 'Bayes', points: 6, line: 12 }, { label: '2', title: '', points: null, image: 2, at: 340 }])
+    const p = (n: number) => `=== PROBLEM 1 ===\nTITLE: T${n}\ntext ${n}\n=== SOLUTION 1 ===\nsolution ${n}\n`; expect(readPractice(p(1) + p(2) + p(3) + '=== END ===', false).map(x => [x.title, x.text, x.solution])).toEqual([1, 2, 3].map(n => [`T${n}`, `text ${n}`, `solution ${n}`]))
+  })
+})

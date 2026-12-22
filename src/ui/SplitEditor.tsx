@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import * as db from '../lib/db'
+import { aiError } from '../lib/check'
+import { backend } from '../lib/backend'
 import { pretty } from '../lib/course'
+import { readText } from '../lib/pdftext'
+import { askWhere, usedWhole } from '../lib/separate'
 import { pdfOf } from '../lib/pdf'
 import { slug } from '../lib/split'
 import { syncSoon } from '../lib/sync'
@@ -14,7 +18,7 @@ export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: st
   const file = useLive(() => db.get('file', fileId), ['file'], [fileId])
   const [marks, setMarks] = useState<Marker[] | null>(null)
   const [sel, setSel] = useState<string | null>(null)
-  const [n, setN] = useState(0)
+  const [n, setN] = useState(0), [busy, setBusy] = useState(false), [note, setNote] = useState('')
   useEffect(() => { if (file && !marks) { setMarks(file.markers); void pdfOf(file.sha).then(d => setN(d.numPages)) } }, [file, marks])
   if (!file || !marks) return null
   const sorted = [...marks].sort((a, b) => a.page - b.page || a.y - b.y)
@@ -26,14 +30,24 @@ export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: st
     let id = slug(label); while (marks.some(m => m.id === id)) id += 'x'
     setMarks([...marks, { id, label, title: '', points: null, page, y }]); setSel(id)
   }
+  const find = async () => {
+    setBusy(true); setNote('AI is looking for the problems'); setSel(null)
+    try {
+      const lang = (await db.get('course', courseId))?.lang ?? 'en', found = await askWhere(file, lang, await readText(await pdfOf(file.sha)))
+      if (found.length) setMarks(found)
+      setNote(found.length ? `AI found ${found.length} ${found.length === 1 ? 'problem' : 'problems'}. Check the lines, then save.` : 'AI found no problems. Tap where each one starts.')
+    } catch (e) { setNote(aiError(e)) }
+    setBusy(false)
+  }
   const save = async () => {
     // The id of a problem never changes, so handwriting stays with it even if it is renamed.
     const f = (await db.get('file', fileId)) as FileRec
-    await db.put('file', { ...f, markers: sorted, bands: f.bands.length ? f.bands : Array.from({ length: n }, () => ({ top: 0, bottom: 1 })), splitByHand: true })
+    await db.put('file', { ...f, markers: sorted, bands: f.bands.length ? f.bands : Array.from({ length: n }, () => ({ top: 0, bottom: 1 })), splitByHand: true, ...(!f.markers.length && sorted.length && await usedWhole(f) ? { whole: true } : {}) })
     syncSoon(); history.back()
   }
   return <main className="study split">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back without saving" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>Tap a page to start a problem there. Drag a line to move it.</span></div><button className="main" onClick={() => void save()}>Save problems</button></header>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back without saving" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>Tap a page to start a problem there. Drag a line to move it.</span></div>{backend.signedIn() && !marks.some(m => m.id !== 'all' && file.markers.some(x => x.id === m.id)) && <button disabled={busy} onClick={() => void find()}>Find with AI</button>}<button className="main" disabled={busy} onClick={() => void save()}>Save problems</button></header>
+    {note && <p className="pane-note" role="status">{note}</p>}
     {cur && <div className="split-edit">
       {cur.skip ? <span>Nothing counts from here to the next line.</span> : <>
         <label>Number<input value={cur.label} onChange={e => set(cur.id, { label: e.target.value })} /></label>
