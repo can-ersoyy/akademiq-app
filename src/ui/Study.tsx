@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as db from '../lib/db'
+import { answerOf, pretty, problemsOf, regionOf, wholeFile, workInk, type Problem } from '../lib/course'
+import { aiError, checkWork, writeSolution, writtenPages } from '../lib/check'
+import { syncSoon } from '../lib/sync'
+import { Surface, type PageSpec } from '../pen/surface'
+import type { AiSolutionRec, CheckRec, FileRec } from '../lib/types'
+import { Icon, Rich, ScoreStrip } from './bits'
+import { Toolbar } from './Toolbar'
+import { OtherFile } from './Viewer'
+import { go, useLive } from './hooks'
+import { link } from './Course'
+
+type Hist = { undo: boolean; redo: boolean }
+const PAPER = { w: 1000, h: 1414 }
+
+/** Puts a writing surface on the page and hands it to the parent. */
+export function Board({ pages, courseId, resetKey, onReady, onHistory, onWrote, onFocus }: { pages: PageSpec[] | null; courseId: string; resetKey: string; onReady?: (s: Surface | null) => void; onHistory?: (h: Hist) => void; onWrote?: (key: string) => void; onFocus?: () => void }) {
+  const host = useRef<HTMLDivElement>(null)
+  const surface = useRef<Surface | null>(null)
+  const cbs = useRef({ onHistory, onWrote, onFocus }); cbs.current = { onHistory, onWrote, onFocus }
+  const shown = useRef('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const el = host.current!
+    const s = new Surface(el, courseId, { history: (undo, redo) => cbs.current.onHistory?.({ undo, redo }), wrote: k => cbs.current.onWrote?.(k), focus: () => cbs.current.onFocus?.() })
+    surface.current = s; shown.current = ''
+    const bad = (e: Event) => setError(((e as CustomEvent).detail as Error)?.message ?? 'This page could not be shown.')
+    el.addEventListener('surface-error', bad)
+    onReady?.(s)
+    return () => { el.removeEventListener('surface-error', bad); s.destroy(); onReady?.(null) }
+    // eslint-disable-next-line
+  }, [courseId])
+  useEffect(() => { if (!pages) return; setError(''); surface.current?.setPages(pages, shown.current === resetKey); shown.current = resetKey }, [pages, resetKey])
+  return <div className="board"><div ref={host} className="board-host" />{error && <p className="board-error bad">{error}</p>}</div>
+}
+
+export function Study({ courseId, fileId, markerId, onAccount }: { courseId: string; fileId: string; markerId?: string; onAccount: () => void }) {
+  const data = useLive(async () => {
+    const [course, files] = await Promise.all([db.get('course', courseId), db.list('file', courseId)])
+    return { course, files: files.filter(f => !f.deleted) }
+  }, ['course', 'file'], [courseId])
+  const file = data?.files.find(f => f.id === fileId)
+  const problems = useMemo(() => (file ? problemsOf(file) : []), [file])
+  const problem = problems.find(p => p.marker.id === markerId) ?? problems[0]
+  if (!data) return null
+  if (!data.course || !file || !problem) return <main className="home"><div className="home-in"><p>This sheet is no longer in the course.</p><button onClick={() => go(`/c/${courseId}`)}>Back to the course</button></div></main>
+  return <Desk key={problem.key} course={data.course} files={data.files} problems={problems} problem={problem} onAccount={onAccount} />
+}
+
+function useSplitPane() {
+  const [part, setPart] = useState(() => Number(localStorage.getItem('akademiq-split')) || 46)
+  const box = useRef<HTMLDivElement>(null)
+  const drag = (e: React.PointerEvent) => {
+    const r = box.current!.getBoundingClientRect(), tall = getComputedStyle(box.current!).flexDirection === 'column'
+    const move = (m: PointerEvent) => setPart(Math.round(Math.min(80, Math.max(20, tall ? ((m.clientY - r.top) / r.height) * 100 : ((m.clientX - r.left) / r.width) * 100)) * 10) / 10)
+    const el = e.currentTarget as HTMLElement
+    el.setPointerCapture(e.pointerId)
+    const end = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end) }
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end)
+  }
+  useEffect(() => { localStorage.setItem('akademiq-split', String(part)) }, [part])
+  return { part, setPart, box, drag }
+}
+
+function Desk({ course, files, problems, problem, onAccount }: { course: NonNullable<Awaited<ReturnType<typeof db.get<'course'>>>>; files: FileRec[]; problems: Problem[]; problem: Problem; onAccount: () => void }) {
+  const { file, marker } = problem
+  const linked = files.filter(f => f.forId === file.id)
+  const solutions = linked.filter(f => f.category === 'solution'), hints = linked.filter(f => f.category === 'hint'), extras = linked.filter(f => f.category === 'supplement')
+  const solution = solutions.find(f => f.mime === 'application/pdf') ?? null
+  const [tab, setTab] = useState('problem')
+  const [left, setLeft] = useState<Surface | null>(null)
+  const [right, setRight] = useState<Surface | null>(null)
+  const [focus, setFocus] = useState<'left' | 'right'>('right')
+  const [hist, setHist] = useState<Record<'left' | 'right', Hist>>({ left: { undo: false, redo: false }, right: { undo: false, redo: false } })
+  const [ref, setRef] = useState<{ key: string; pages: PageSpec[] | null; note?: string }>({ key: '', pages: null })
+  const [count, setCount] = useState(1)
+  const [busy, setBusy] = useState<'' | 'check' | 'solve'>('')
+  const [error, setError] = useState('')
+  const progress = useLive(() => db.get('progress', problem.key), ['progress'], [problem.key])
+  const checks = useLive(async () => (await db.list('check', course.id)).filter(c => c.problemId === problem.key).sort((a, b) => b.at - a.at), ['check'], [problem.key])
+  const ai = useLive(() => db.get('aisolution', problem.key), ['aisolution'], [problem.key])
+  const { part, setPart, box, drag } = useSplitPane()
+
+  const extra = extras.find(f => tab === 'x' + f.id)
+  const answer = tab === 'solution' ? solution : tab === 'hint' ? hints[0] : null
+  useEffect(() => {
+    let live = true
+    const key = `${problem.key}|${tab}|${file.sha}|${JSON.stringify(marker)}|${answer?.id}`
+    const load = async (): Promise<{ pages: PageSpec[] | null; note?: string }> => {
+      if (tab === 'problem') return { pages: await regionOf(file, problem.index) }
+      if (tab === 'sheet') return { pages: await wholeFile(file) }
+      if (extra) return { pages: extra.mime === 'application/pdf' ? await wholeFile(extra) : null }
+      if (answer) {
+        const own = await answerOf(problem, answer)
+        return own ? { pages: own } : { pages: await wholeFile(answer), note: tab === 'hint' ? 'The hints skip this problem. Here is the whole file.' : 'This problem was not found in the solution. Here is the whole file.' }
+      }
+      return { pages: null }
+    }
+    load().then(r => { if (live) setRef({ key, ...r }) }, e => { if (live) setRef({ key, pages: null, note: e.message }) })
+    return () => { live = false }
+  }, [tab, file, problem, marker, answer, extra])
+
+  // Writing pages: as many as were used, plus an empty one to continue on.
+  const last = useRef(0)
+  const recount = useCallback(async () => {
+    let n = 0
+    for (const i of await db.list('ink', course.id)) if (i.strokes.length && i.id.startsWith(`w:${problem.key}:`)) n = Math.max(n, Number(i.id.split(':').pop()) + 1)
+    last.current = Math.max(last.current, n)
+    setCount(c => Math.max(c, last.current + 1))
+  }, [course.id, problem.key])
+  useEffect(() => { void recount(); return db.onChange((k, id) => { if (k === 'ink' && id.startsWith(`w:${problem.key}:`)) void recount() }) }, [recount, problem.key])
+  const work = useMemo<PageSpec[]>(() => Array.from({ length: count }, (_, i) => ({ ...PAPER, key: workInk(problem.key, i) })), [count, problem.key])
+  const note = useCallback((key: string) => {
+    if (key.startsWith('w:')) { const n = Number(key.split(':').pop()) + 1; if (n > last.current) { last.current = n; setCount(c => Math.max(c, n + 1)) } }
+    void db.get('progress', problem.key).then(p => { if (!p || p.status === 'open' || p.pages < last.current) void db.put('progress', { id: problem.key, courseId: course.id, status: p?.status === 'done' ? 'done' : 'started', pages: Math.max(1, last.current), at: Date.now() }) })
+  }, [course.id, problem.key])
+
+  const target = focus === 'left' && left ? left : right
+  const h = hist[focus === 'left' && left ? 'left' : 'right']
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || /input|select|textarea/i.test((e.target as HTMLElement).tagName)) return
+      if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); target?.undo() } else if (e.key === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); target?.redo() }
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [target])
+
+  async function check() {
+    setBusy('check'); setError('')
+    try { await checkWork(course, problem, work, solution); setTab('check') } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
+    setBusy('')
+  }
+  async function solve() {
+    setBusy('solve'); setError('')
+    try { await writeSolution(course, problem) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
+    setBusy('')
+  }
+  const [written, setWritten] = useState(0)
+  useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) setWritten(w.length) }, () => {}); run(); const off = db.onChange(k => { if (k === 'ink') run() }); return () => { live = false; off() } }, [problem, work])
+
+  const at = problems.indexOf(problem), done = progress?.status === 'done'
+  const tabs: [string, string][] = [['problem', 'Problem'], ['sheet', file.category === 'exam' ? 'Whole exam' : 'Whole sheet'], ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
+  const text = tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
+  return <main className="study">
+    <header className="bar">
+      <button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${course.id}${file.category === 'exam' ? '/exams' : ''}`)}><Icon name="back" /></button>
+      <div className="where"><b>{marker.label} {marker.title}</b><span>{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
+      <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>
+      <span className="pos">{at + 1} / {problems.length}</span>
+      <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}><Icon name="next" /></button>
+      <button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={() => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
+      <button className="main" disabled={!!busy || !written} title={written ? `Sends ${written} written ${written === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button>
+    </header>
+    <Toolbar canUndo={h.undo} canRedo={h.redo} onUndo={() => target?.undo()} onRedo={() => target?.redo()} onFit={() => { left?.fit(); right?.fit() }} />
+    {error && <div className="note error" role="alert">{error}<button className="text" onClick={() => setError('')}>Close</button></div>}
+    <div className="panes" ref={box}>
+      <section className="pane" style={{ flexBasis: `${part}%` }}>
+        <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
+        {ref.note && !text && <p className="pane-note">{ref.note}</p>}
+        {!text && <Board pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
+        {tab === 'check' && <Checks list={checks ?? []} />}
+        {tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
+        {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
+      </section>
+      <div className="grip" role="separator" aria-label="Resize" onPointerDown={drag} onDoubleClick={() => setPart(46)} />
+      <section className="pane work"><Board pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} /></section>
+    </div>
+  </main>
+}
+
+function Checks({ list }: { list: CheckRec[] }) {
+  const [i, setI] = useState(0)
+  useEffect(() => setI(0), [list.length])
+  const c = list[i]
+  if (!c) return null
+  return <div className="read">
+    <div className="verdict"><ScoreStrip score={c.score} big /><div><p className="score">{c.score} of 5 points</p><Rich text={c.summary} /></div></div>
+    {c.good.length > 0 && <section><h3>What is good</h3><ul className="goods">{c.good.map((g, n) => <li key={n}><Rich inline text={g} /></li>)}</ul></section>}
+    {c.wrong.length > 0 && <section><h3>What to fix</h3><ol className="wrongs">{c.wrong.map((w, n) => <li key={n}><Rich text={w.what} />{w.fix && <div className="fix"><Rich text={w.fix} /></div>}</li>)}</ol></section>}
+    <p className="fine">{c.official ? 'Compared with the official solution.' : 'There is no official solution, so the AI judged on its own.'} AI feedback can be wrong. Model: {c.model}</p>
+    {list.length > 1 && <section><h3>Earlier checks</h3><div className="chips">{list.map((x, n) => <button key={x.id} className="chip" aria-pressed={n === i} onClick={() => setI(n)}>{new Date(x.at).toLocaleDateString()} <i>{x.score}</i></button>)}</div></section>}
+  </div>
+}
+
+function NoSolution({ ai, busy, blocked, onAsk }: { ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {
+  if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Rich text={ai.text} /><p className="fine">Model: {ai.model}</p><button disabled={blocked} onClick={onAsk}>{busy ? 'Writing' : 'Write it again'}</button></div>
+  return <div className="read"><h3>No official solution</h3><p>This course has none for this problem. The AI can write one for you, and it will be marked as unofficial.</p><button className="main" disabled={blocked} onClick={onAsk}>{busy ? 'Writing the solution' : 'Write a solution with AI'}</button></div>
+}

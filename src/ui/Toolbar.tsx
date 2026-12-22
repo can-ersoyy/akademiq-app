@@ -1,0 +1,29 @@
+import { useState } from 'react'
+import { setTools, useTools } from '../pen/tools'
+import { Icon } from './bits'
+import { PenSettings } from './Settings'
+import { Sheet } from './bits'
+
+const INKS = ['#1b2a6b', '#14171f', '#c4162a', '#0a7a4b', '#7a3db8']
+const MARKS = ['#ffd500', '#7be07b', '#ff9ec4', '#8fd3ff']
+
+export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onFit: () => void }) {
+  const t = useTools()
+  const [settings, setSettings] = useState(false)
+  const pen = t.tool === 'pen', mark = t.tool === 'marker'
+  return <div className="toolbar" role="toolbar" aria-label="Writing tools">
+    <div className="group">
+      {([['pen', 'Pen'], ['marker', 'Highlighter'], ['eraser', 'Eraser']] as const).map(([k, name]) => <button key={k} className="icon" aria-label={name} title={name} aria-pressed={t.tool === k} onClick={() => setTools({ tool: k })}><Icon name={k} /></button>)}
+    </div>
+    {(pen || mark) && <div className="group">{(pen ? INKS : MARKS).map(c => <button key={c} className="dot" aria-label={`Colour ${c}`} aria-pressed={(pen ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => setTools(pen ? { color: c } : { markerColor: c })} />)}</div>}
+    <label className="size" title="Size"><input type="range" aria-label="Size" min={pen ? 1 : mark ? 8 : 6} max={pen ? 8 : mark ? 40 : 44} step={pen ? 0.2 : 1} value={pen ? t.width : mark ? t.markerWidth : t.eraserSize} onChange={e => { const v = Number(e.target.value); setTools(pen ? { width: v } : mark ? { markerWidth: v } : { eraserSize: v }) }} /></label>
+    <span className="grow" />
+    <div className="group">
+      <button className="icon" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><Icon name="undo" /></button>
+      <button className="icon" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><Icon name="redo" /></button>
+      <button className="icon" aria-label="Fit to width" title="Fit to width" onClick={onFit}><Icon name="fit" /></button>
+      <button className="icon" aria-label="Pen settings" title="Pen settings" onClick={() => setSettings(true)}><Icon name="gear" /></button>
+    </div>
+    {settings && <Sheet title="Pen settings" onClose={() => setSettings(false)}><PenSettings /></Sheet>}
+  </div>
+}

@@ -1,0 +1,66 @@
+import { Capacitor } from '@capacitor/core'
+import type { Kind } from './types'
+
+/** Everything the app needs from a server. Swap this file to move to another provider. */
+export interface RemoteRow { kind: Kind; id: string; rev: number; data: any }
+export interface PushItem { kind: Kind; id: string; base: number; data: any }
+export interface PushResult { kind: Kind; id: string; rev: number; conflict?: boolean; data?: any }
+export interface User { id: string; email: string; owner?: boolean }
+export class ApiError extends Error { constructor(message: string, public status: number) { super(message) } }
+
+const ROOT = (Capacitor.isNativePlatform() ? 'https://akademiq.app' : '') + '/api/'
+const TOKEN = 'akademiq-token'
+const PART = 20 * 1024 * 1024
+let token = ''
+try { token = localStorage.getItem(TOKEN) ?? '' } catch { /* private mode */ }
+let expired = () => {}
+
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const sent = token
+  const res = await fetch(ROOT + path, { ...init, headers: { ...(sent ? { Authorization: `Bearer ${sent}` } : {}), ...init.headers } })
+  if (res.ok) return res
+  const { error } = (await res.json().catch(() => ({}))) as { error?: string }
+  if (error === 'signin' && sent && sent === token) { keep(''); expired() }
+  throw new ApiError(error ?? 'server', res.status)
+}
+const post = async (path: string, body: unknown, method = 'POST') => (await call(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })).json()
+function keep(t: string) { token = t; try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } }
+
+/** The password itself never leaves the device: only this slow, one-way result of it does. */
+async function stretch(email: string, password: string): Promise<string> {
+  const enc = new TextEncoder()
+  const base = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(`akademiq.app|${email.trim().toLowerCase()}`), iterations: 600_000 }, base, 256)
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+export const backend = {
+  signedIn: () => !!token,
+  onExpired(fn: () => void) { expired = fn },
+  async signIn(email: string, password: string): Promise<User> { const r = await post('login', { email, key: await stretch(email, password) }); keep(r.token); return r.user },
+  async signUp(email: string, password: string, invite: string): Promise<{ user: User; recovery: string }> { const r = await post('signup', { email, invite, key: await stretch(email, password) }); keep(r.token); return r },
+  async recover(email: string, recovery: string, password: string): Promise<{ user: User; recovery: string }> { const r = await post('recover', { email, recovery, key: await stretch(email, password) }); keep(r.token); return r },
+  async changePassword(email: string, old: string, next: string): Promise<string> { return (await post('password', { old: await stretch(email, old), key: await stretch(email, next) })).recovery },
+  async deleteAccount(email: string, password: string) { await post('account', { key: await stretch(email, password) }, 'DELETE'); keep('') },
+  async invite(): Promise<string> { return `https://akademiq.app/#/invite/${(await post('invites', {})).code}` },
+  async signOut() { await post('logout', {}).catch(() => {}); keep('') },
+
+  async pull(since: number): Promise<RemoteRow[]> { return (await call(`records?since=${since}`)).json() },
+  async push(batch: PushItem[]): Promise<PushResult[]> { return post('records', batch) },
+  /** Large files travel in parts, so that a dropped connection costs little. */
+  async upload(sha: string, blob: Blob): Promise<number> {
+    const parts = Math.max(1, Math.ceil(blob.size / PART))
+    for (let i = 0; i < parts; i++) await call(`files/${sha}/${i}`, { method: 'PUT', body: blob.slice(i * PART, (i + 1) * PART), headers: { 'Content-Type': 'application/octet-stream' } })
+    return parts
+  },
+  async download(sha: string, parts: number, mime: string): Promise<Blob> {
+    const out: Blob[] = []
+    for (let i = 0; i < parts; i++) out.push(await (await call(`files/${sha}/${i}`)).blob())
+    return new Blob(out, { type: mime })
+  },
+  async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
+  async ai(ask: object, images: string[]): Promise<any> {
+    if (!token) throw new ApiError('signin', 401)
+    return (await call('ai', { method: 'POST', body: [JSON.stringify(ask), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } })).json()
+  },
+}

@@ -1,0 +1,118 @@
+import { useMemo, useRef, useState } from 'react'
+import * as db from '../lib/db'
+import { pretty, problemsOf, type Problem } from '../lib/course'
+import { deleteCourse, keepOffline, syncSoon } from '../lib/sync'
+import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
+import { matchAll, splitFile } from '../lib/importer'
+import { Icon, Sheet } from './bits'
+import { ImportDialog } from './Home'
+import { go, useLive } from './hooks'
+
+const TABS = [['', 'Exercises'], ['exams', 'Past exams'], ['lectures', 'Lectures'], ['files', 'Other files'], ['sort', 'Sorting']] as const
+
+export function Course({ courseId, tab }: { courseId: string; tab: string }) {
+  const data = useLive(async () => {
+    const [course, files, progress, checks] = await Promise.all([db.get('course', courseId), db.list('file', courseId), db.list('progress', courseId), db.list('check', courseId)])
+    const best = new Map<string, CheckRec>()
+    for (const c of checks) if ((best.get(c.problemId)?.at ?? 0) < c.at) best.set(c.problemId, c)
+    return { course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best }
+  }, ['course', 'file', 'progress', 'check'], [courseId])
+  const [menu, setMenu] = useState(false)
+  const [zip, setZip] = useState<File | null>(null)
+  const pick = useRef<HTMLInputElement>(null)
+  if (!data) return null
+  if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><p>This course is not on this device.</p><button onClick={() => go('/')}>Back to courses</button></div></main>
+  const { course, files, progress, checks } = data
+  const live = files.filter(f => !f.replacedBy)
+  const has = (t: string) => t === '' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'lectures' ? live.some(f => f.category === 'lecture') : t === 'files' ? live.some(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)) : true
+  const active = tab === '' && !has('') ? (has('exams') ? 'exams' : 'sort') : tab
+  return <main className="course">
+    <header className="bar"><button className="icon" aria-label="All courses" onClick={() => go('/')}><Icon name="back" /></button><span className="grow" /><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
+    <div className="course-in">
+      <h1>{course.title}</h1>
+      <nav className="tabs">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
+      {(active === '' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} />}
+      {active === 'lectures' && <FileList files={live.filter(f => f.category === 'lecture')} />}
+      {active === 'files' && <FileList files={live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId))} />}
+      {active === 'sort' && <Sorting files={live} />}
+    </div>
+    <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { setZip(e.target.files?.[0] ?? null); setMenu(false); e.target.value = '' }} />
+    {menu && <Options course={course} onClose={() => setMenu(false)} onZip={() => pick.current?.click()} />}
+    {zip && <ImportDialog file={zip} into={course} onClose={() => setZip(null)} />}
+  </main>
+}
+
+export const link = (p: Problem) => `/c/${p.file.courseId}/p/${p.file.id}/${encodeURIComponent(p.marker.id)}`
+
+function SheetList({ files, kind, progress, checks }: { files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {
+  const sheets = files.filter(f => f.category === kind && !f.replacedBy)
+  const groups = useMemo(() => { const m = new Map<string, FileRec[]>(); for (const f of sheets) { const g = f.folder.split('/')[0] || 'Course'; m.set(g, [...(m.get(g) ?? []), f]) } return [...m] }, [sheets])
+  return <>{groups.map(([group, list]) => <section key={group}>
+    {groups.length > 1 && <h2>{group}</h2>}
+    <ul className="sheets">{list.map(f => {
+      const ps = problemsOf(f), solved = files.some(x => x.forId === f.id && x.category === 'solution')
+      const total = ps.reduce((n, p) => n + (p.marker.points ?? 0), 0)
+      const done = ps.filter(p => progress.get(p.key)?.status === 'done').length
+      const last = ps.find(p => progress.get(p.key)?.status !== 'done') ?? ps[0]
+      return <li key={f.id}>
+        <a className="sheet-name" href={'#' + link(last)}><b>{pretty(f.name)}</b><span>{done} of {ps.length} done{total ? `, ${total} points` : ''}{solved ? '' : ', no official solution'}</span></a>
+        <div className="chips">{ps.map(p => {
+          const st = progress.get(p.key)?.status ?? 'open', c = checks.get(p.key)
+          return <a key={p.key} className={'chip ' + st} href={'#' + link(p)} title={`${p.marker.label} ${p.marker.title}`}>{p.marker.label || 'All'}{c && <i>{c.score}</i>}</a>
+        })}</div>
+      </li>
+    })}</ul>
+  </section>)}</>
+}
+
+function FileList({ files }: { files: FileRec[] }) {
+  const groups = new Map<string, FileRec[]>()
+  for (const f of files) groups.set(f.folder, [...(groups.get(f.folder) ?? []), f])
+  return <>{[...groups].map(([g, list]) => <section key={g}>{groups.size > 1 && <h2>{g.replace(/\//g, ' / ') || 'Course'}</h2>}
+    <ul className="files">{list.map(f => <li key={f.id}><a href={`#/c/${f.courseId}/f/${f.id}`}><Icon name="file" />{pretty(f.name)}<span>{/\.([a-z0-9]+)$/i.exec(f.name)?.[1].toLowerCase()}</span></a></li>)}</ul></section>)}</>
+}
+
+const NAMES: Record<Category, string> = { lecture: 'Lecture', exercise: 'Exercise sheet', exam: 'Past exam', solution: 'Solution', hint: 'Solution hints', supplement: 'Handout', other: 'Other' }
+const LINKED: Category[] = ['solution', 'hint', 'supplement']
+
+function Sorting({ files }: { files: FileRec[] }) {
+  const [find, setFind] = useState('')
+  const [only, setOnly] = useState(false)
+  const sheets = files.filter(f => f.category === 'exercise' || f.category === 'exam')
+  const loose = (f: FileRec) => (f.category === 'solution' || f.category === 'hint') && !sheets.some(s => s.id === f.forId)
+  const shown = files.filter(f => (!only || loose(f)) && f.path.toLowerCase().includes(find.toLowerCase()))
+  const missing = files.filter(loose).length
+  async function setCategory(f: FileRec, category: Category) {
+    let next: FileRec = { ...f, category, sortedByHand: true, forId: LINKED.includes(category) ? f.forId : null }
+    if (['exercise', 'exam', 'solution', 'hint'].includes(category) && !f.markers.length && f.mime === 'application/pdf') {
+      try { const { openFile } = await import('../lib/sync'); const s = await splitFile(await openFile(f.sha)); next = { ...next, markers: s.markers, bands: s.bands, intro: s.intro } } catch { /* stays whole */ }
+    }
+    if (LINKED.includes(category) && !next.forId) { const probe = files.map(x => (x.id === f.id ? { ...next, sortedByHand: false } : { ...x })); matchAll(probe); next.forId = probe.find(x => x.id === f.id)!.forId }
+    await db.put('file', next); syncSoon()
+  }
+  return <section className="sorting">
+    <p>{missing ? `${missing} ${missing === 1 ? 'solution has' : 'solutions have'} no sheet yet.` : 'Every solution belongs to a sheet.'} Anything you change here stays when you add a newer zip.</p>
+    <div className="row"><input type="search" placeholder="Find a file" aria-label="Find a file" value={find} onChange={e => setFind(e.target.value)} />{missing > 0 && <label className="tick"><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} />Only without a sheet</label>}</div>
+    <ul>{shown.map(f => <li key={f.id} className={loose(f) ? 'loose' : ''}>
+      <div className="sort-name"><a href={`#/c/${f.courseId}/f/${f.id}`}>{f.name}</a><span>{f.folder}</span></div>
+      <select aria-label={`Type of ${f.name}`} value={f.category} onChange={e => void setCategory(f, e.target.value as Category)}>{Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      {LINKED.includes(f.category)
+        ? <select aria-label={`Sheet for ${f.name}`} value={f.forId ?? ''} onChange={e => { void db.put('file', { ...f, forId: e.target.value || null, sortedByHand: true }); syncSoon() }}><option value="">Belongs to no sheet</option>{sheets.map(s => <option key={s.id} value={s.id}>{pretty(s.name)}</option>)}</select>
+        : f.category === 'exercise' || f.category === 'exam' ? <button onClick={() => go(`/c/${f.courseId}/split/${f.id}`)}>{f.markers.filter(m => !m.skip).length || 'No'} problems, edit</button> : <span />}
+    </li>)}</ul>
+  </section>
+}
+
+function Options({ course, onClose, onZip }: { course: CourseRec; onClose: () => void; onZip: () => void }) {
+  const [title, setTitle] = useState(course.title)
+  const [sure, setSure] = useState(false)
+  const [keep, setKeep] = useState('')
+  return <Sheet title="Course options" onClose={onClose}>
+    <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><button>Save name</button></form>
+    <label>Language of the AI feedback<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
+    <button onClick={onZip}>Add a newer zip</button>
+    <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
+    {!sure ? <button className="danger" onClick={() => setSure(true)}>Delete course</button>
+      : <div className="note">This removes the course and its files from all your devices. If you add the same Moodle course again, your handwriting comes back.<button className="danger" onClick={() => void deleteCourse(course.id).then(() => go('/'), e => alert(e.message))}>Delete {course.title}</button></div>}
+  </Sheet>
+}
