@@ -11,6 +11,7 @@ import { Account } from './Account'
 import { Analytics } from './Analytics'
 import { ExamPage, ExamStart } from './Exam'
 import { Course } from './Course'
+import { Aka } from './Chat'
 import { Admin } from './Admin'
 import { Home } from './Home'
 import { BookCourse, PaperCourse, TopicCourse } from './Create'
@@ -87,7 +88,7 @@ export function App() {
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <>{page}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /></>
+  return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /></>
 }
 
 function Update() {

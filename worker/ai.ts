@@ -7,7 +7,7 @@ import { readSettings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'extras', 'draw', 'translate']
+const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'extras', 'draw', 'translate', 'chat']
 const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'extras', 'translate'])
 type Part = { text: string } | { image: Uint8Array }
 interface Answer { text: string; model: string; cut: boolean; tin: number; tout: number }
@@ -101,6 +101,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   }
   if (!MODES.includes(a.mode) || typeof a.title !== 'string' || !Array.isArray(a.labels) || a.labels.length !== images.length || images.length > 64 || images.some(i => i.includes(34) || i.includes(92))) throw new HttpError(400, 'request')
   if (a.exam && !(Number(a.points) > 0 && Number(a.points) <= 1000)) throw new HttpError(400, 'request')
+  if (a.mode === 'chat' && (typeof a.question !== 'string' || !a.question.trim())) throw new HttpError(400, 'request')
   if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l))) throw new HttpError(400, 'empty')
   if (!env.GEMINI_API_KEY && !env.OPENROUTER_API_KEY) throw new HttpError(503, 'nokey')
 
@@ -121,9 +122,10 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if ((used?.n ?? 0) > most) return json({ error: 'daily', retryAt: Date.parse(new Date(now + 86_400_000).toISOString().slice(0, 10)) + 60_000 }, 429)
 
   const p: Part[] = [{ text: prompt(a) }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
-  if (a.context) p.push({ text: `MATERIAL:\n"""\n${String(a.context).slice(0, writing ? 160_000 : 20_000)}\n"""` })
+  if (a.context) p.push({ text: `MATERIAL:\n"""\n${String(a.context).slice(0, writing ? 160_000 : a.mode === 'chat' ? 90_000 : 20_000)}\n"""` })
   if (a.mode === 'hint' && Array.isArray(a.earlier) && a.earlier.length) p.push({ text: `MATERIAL: hints the student already has, oldest first:\n${a.earlier.slice(-6).map((h, i) => `${i + 1}. ${String(h).slice(0, 800)}`).join('\n')}` })
   images.forEach((image, i) => p.push({ text: `IMAGE ${i + 1}: ${String(a.labels[i]).slice(0, 80)}` }, { image }))
+  if (a.mode === 'chat') p.push({ text: `THE QUESTION OF THE STUDENT, answer this:\n${String(a.question ?? '').slice(0, 5000)}` })
 
   const work = async (): Promise<object> => {
     const until = Date.now() + (writing ? 420_000 : 150_000), log: D1PreparedStatement[] = []

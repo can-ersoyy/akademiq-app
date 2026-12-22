@@ -12,6 +12,7 @@
 - **Written by AI:** topics with explanations, examples, tips, exact plots and diagrams, and all problems as clean text.
 - **Room to write:** a pen area next to every problem, with zoom, palm rejection and a pressure eraser.
 - **Feedback:** hints, checked handwriting with points, solutions where no official one exists, and AI practice problems.
+- **aka, the helper of every course:** a chat that knows the course, the progress and what is on the screen. It answers directly, guides in small steps or only asks questions, and remembers what helps with learning.
 - **Looks:** light, dark, sepia and grayscale, also for PDF pages and paper.
 - **Archive:** finished courses move out of the way and can come back at any time.
 - **Languages:** any course can be translated into 15 languages, with a language menu for each course.
@@ -36,6 +37,7 @@
 | Drawing test: which small AI can draw on this device | `src/lib/drawing.ts` (tasks and checks), `lab.ts`, `src/ui/Lab.tsx`; model descriptions in `public/models/` come from bitgpu (MIT), same version as the package |
 | Courses written on the device: small steps, from Wikipedia | `src/lib/small.ts` |
 | Courses in other languages | `src/lib/translate.ts`, `languages.ts`, `src/ui/Languages.tsx`. Kept beside the originals, which never change |
+| aka, the chat of a course | `src/lib/tutor.ts` (what it knows), `chat.ts`, `src/ui/Chat.tsx`, mode `chat` in `worker/prompts.ts` |
 | Tips, plots and diagrams in topics | `src/lib/visuals.ts`, `src/ui/Visual.tsx` |
 | AI practice problems | `src/lib/practice.ts` |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |
@@ -77,7 +79,8 @@ Ideas, not promises. The order inside each group is roughly by value for studyin
 - [ ] Spaced repetition: questions and explained terms come back shortly before they are forgotten
 - [ ] Study plan: enter the exam date and get a plan for each day, adjusted to what is done
 - [ ] Weak spots: find the topics where checks and mock exams lost points, and practise exactly those
-- [ ] Ask the course: questions answered from the own lecture pages, with links to them
+- [ ] aka reads all lecture pages, not only the topics written from them, and names the page
+- [ ] Talk to aka by voice
 - [ ] Mock exams put together from past exams and practice problems, in the style of the course
 - [ ] Formula sheet: collect all formulas of a course on pages that can be printed
 - [ ] Search through a course: topics, problems, terms and files

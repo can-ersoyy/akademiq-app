@@ -51,14 +51,14 @@ async function asText(p: Problem) {
   return { textual: true, hasSolution: true, context: `PROBLEM STATEMENT:\n${t.text}\n\nMODEL SOLUTION:\n${t.solution}` }
 }
 /** The official solution of a problem as images. A file that is not separated is sent as a whole, and says so. */
-async function officialShots(p: Problem, solution: FileRec | null, secret = '') {
+export async function officialShots(p: Problem, solution: FileRec | null, secret = '') {
   const pages = solution ? await answerOf(p, solution) : null, whole = !!pages && p.index >= 0 && !solution!.markers.length
   const images = pages ? await shots(pages, whole ? 16 : 8) : []
   return { images, labels: images.map(() => `OFFICIAL SOLUTION${secret}${whole ? ' of the WHOLE sheet, find this problem' : ''}`) }
 }
 /** Names the problem as it is printed, so that the AI cannot mix it up with a neighbour. */
 const nameOf = (p: Problem) => (p.index < 0 ? 'the whole sheet' : `${p.marker.label} ${p.marker.title}`.trim())
-async function shots(pages: PageSpec[], max: number) { const out: string[] = []; for (const p of pages.slice(0, max)) out.push(await snapshot(p, [])); return out }
+export async function shots(pages: PageSpec[], max: number) { const out: string[] = []; for (const p of pages.slice(0, max)) out.push(await snapshot(p, [])); return out }
 
 /** Sends written pages to the AI. With `exam`, the score is in points of the exam and missing parts count. */
 export async function askCheck(course: CourseRec, p: Problem, mine: { page: PageSpec; strokes: Stroke[] }[], solution: FileRec | null, exam?: number) {

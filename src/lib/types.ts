@@ -173,6 +173,12 @@ export interface TranslationRec { id: string; courseId: string; lang: string; wh
   /** The pieces in order. null: could not be translated, so the original is shown. */
   texts: (string | null)[]; model: string; at: number }
 
+export interface ChatMessage { id: string; role: 'user' | 'ai'; text: string; at: number; /** The text of the course that a question is about. */ quote?: string; model?: string; /** What the tutor looked at. */ saw?: string[] }
+/** A conversation with the tutor of a course. */
+export interface ChatRec { id: string; courseId: string; at: number; messages: ChatMessage[]; deleted?: boolean }
+/** What the tutor remembers about the person in one course. The id is that of the course. */
+export interface NotesRec { id: string; courseId: string; notes: { id: string; text: string; at: number }[]; /** So that a forgotten note does not come back from another device. */ removed: string[]; off?: boolean; /** How the helper answers in this course. */ mode?: 'direct' | 'guided' | 'socratic' }
+
 export interface BlobRec { id: string; size: number; parts: number; mime: string }
 
 /** Where a picture in AI-written text comes from. "fig:3" means the third entry. */
@@ -227,5 +233,7 @@ export interface Kinds {
   attempt: AttemptRec
   term: TermRec
   translation: TranslationRec
+  chat: ChatRec
+  notes: NotesRec
 }
 export type Kind = keyof Kinds

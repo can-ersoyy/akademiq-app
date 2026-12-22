@@ -1,0 +1,106 @@
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { backend } from '../lib/backend'
+import { addNote, askTutor, chatsOf, chatState, closeChat, deleteChat, dropQuote, forgetNote, MODES, onChat, openChat, remember, seen, setMode, type Mode } from '../lib/chat'
+import * as db from '../lib/db'
+import { localState, MODELS, onLocal, route as routeOf, type By } from '../lib/local'
+import { allowed, spotOf, type Spot } from '../lib/tutor'
+import type { ChatMessage } from '../lib/types'
+import { newId } from '../pen/ink'
+import { Icon } from './bits'
+import { useLive } from './hooks'
+import { useSwipeDown } from './Phone'
+import { Left } from './Quota'
+import { Content } from './Reader'
+import { modelName } from './Which'
+
+const IDEAS: Record<Spot['kind'], string[]> = {
+  course: ['What should I do next?', 'Where am I weak in this course?', 'Quiz me on what I have done so far'],
+  topic: ['Explain this more simply', 'Give me another example', 'Why does this matter for the exam?', 'Quiz me on this topic'],
+  problem: ['How do I start?', 'Is what I wrote right so far?', 'What does the problem ask for?', 'Which topic do I need for this?'],
+  file: ['Explain this page', 'What is important here?', 'Summarise this in 3 points'],
+  exam: ['Where did I lose the most points?', 'What should I practise now?'],
+}
+interface Seat { right: boolean; /** From 0, top, to 1, bottom. */ y: number }
+const seatKey = (spot: Spot) => `akademiq-aka-${['problem', 'file', 'exam'].includes(spot.kind) ? 'desk' : 'page'}`
+/** On the desk it starts on the left, because most hands write on the right. */
+const seatOf = (spot: Spot): Seat => { try { const s = JSON.parse(localStorage.getItem(seatKey(spot)) ?? '') as Seat; if (typeof s.y === 'number') return s } catch { /* not moved yet */ } return seatKey(spot).endsWith('desk') ? { right: false, y: 0.8 } : { right: true, y: 0.94 } }
+
+/** aka, the helper of a course: a bubble that can be moved, and the chat behind it. */
+export function Aka({ route }: { route: string }) {
+  const at = spotOf(route), courseId = at?.courseId ?? '', spot = at?.spot ?? { kind: 'course' as const }
+  const s = useSyncExternalStore(onChat, chatState)
+  const ok = useLive(async () => { const c = courseId ? await db.get('course', courseId) : undefined; return !!c && !c.deleted && allowed(spot, spot.kind === 'exam' ? await db.get('attempt', spot.attemptId) : undefined) ? route : '' }, ['course', 'attempt'], [route])
+  const [seat, setSeat] = useState(() => seatOf(spot)), [drag, setDrag] = useState<{ x: number; y: number } | null>(null), from = useRef<{ x: number; y: number; moved: boolean } | null>(null), moved = useRef(false), key = seatKey(spot)
+  useEffect(() => setSeat(seatOf(spot)), [key])
+  useEffect(() => { if (s.open && courseId) seen(courseId) }, [s.open, courseId])
+  // Waits for the answer to this address, so that it never shows up for a moment in an exam.
+  if (!at || ok !== route) return null
+  const move = (e: React.PointerEvent) => { const f = from.current; if (!f) return; if (!f.moved && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 8) return; f.moved = true; setDrag({ x: e.clientX, y: e.clientY }) }
+  const place = (n: Seat) => { setSeat(n); try { localStorage.setItem(key, JSON.stringify(n)) } catch { /* private mode */ } }
+  const end = (e: React.PointerEvent) => { const f = from.current; from.current = null; setDrag(null); moved.current = !!f?.moved; if (f?.moved) place({ right: e.clientX > innerWidth / 2, y: Math.min(0.96, Math.max(0.1, e.clientY / innerHeight)) }) }
+  const busy = s.busy.includes(courseId), fresh = s.fresh.includes(courseId)
+  if (s.open) return <Panel key={courseId} courseId={courseId} spot={spot} right={seat.right} />
+  return <button className={'aka' + (busy ? ' busy' : '') + (fresh ? ' fresh' : '') + (drag ? ' held' : '')} aria-label={`Ask aka, your helper for this course${busy ? '. It is thinking' : fresh ? '. There is an answer' : ''}`} title="Ask aka. Drag to move."
+    style={drag ? { left: drag.x - 29, top: drag.y - 29 } : { [seat.right ? 'right' : 'left']: 14, top: `clamp(64px, calc(${seat.y * 100}dvh - 29px), calc(100dvh - 72px))` }}
+    onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); from.current = { x: e.clientX, y: e.clientY, moved: false } }} onPointerMove={move} onPointerUp={end} onPointerCancel={() => { from.current = null; setDrag(null) }}
+    onClick={() => { if (moved.current) moved.current = false; else openChat() }}
+    onKeyDown={e => { const d = e.key === 'ArrowUp' ? -0.08 : e.key === 'ArrowDown' ? 0.08 : 0; if (d) { e.preventDefault(); place({ ...seat, y: Math.min(0.96, Math.max(0.1, seat.y + d)) }) } else if (/^Arrow(Left|Right)$/.test(e.key)) place({ ...seat, right: e.key === 'ArrowRight' }) }}><span>aka</span></button>
+}
+
+function Panel({ courseId, spot, right }: { courseId: string; spot: Spot; right: boolean }) {
+  const s = useSyncExternalStore(onChat, chatState), here = useSyncExternalStore(onLocal, localState)
+  const d = useLive(async () => ({ chats: await chatsOf(courseId), notes: await db.get('notes', courseId) }), ['chat', 'notes'], [courseId])
+  const [id, setId] = useState(''), [text, setText] = useState(''), [screen, setScreen] = useState(() => localStorage.getItem('akademiq-aka-screen') !== 'off'), [side, setSide] = useState<'' | 'memory'>('')
+  const [by, setBy] = useState<By>(() => (routeOf() === 'device' ? 'device' : 'cloud')), who: By = here.size ? by : 'cloud'
+  const list = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null), box = useRef<HTMLElement>(null), swipe = useSwipeDown(closeChat)
+  // The newest conversation goes on until a new one is started.
+  useEffect(() => { if (d && !id) setId(d.chats[0]?.id ?? newId()) }, [d, id])
+  const chat = d?.chats.find(c => c.id === id), messages = chat?.messages ?? [], busy = s.busy.includes(courseId), error = s.error?.courseId === courseId ? s.error.text : '', mode: Mode = d?.notes?.mode ?? 'direct'
+  const last = messages[messages.length - 1], open = !busy && last?.role === 'user' ? last.id : '', [stuck, setStuck] = useState('')
+  // An answer needs a moment from the database to the screen. Only a question that stays without one can be asked again.
+  useEffect(() => { if (!open) return; const t = setTimeout(() => setStuck(open), 900); return () => clearTimeout(t) }, [open])
+  useLayoutEffect(() => { const l = list.current; if (l) { const m = l.querySelector('.msg:last-of-type'); if (last?.role === 'ai' && m && !busy) l.scrollTop = (m as HTMLElement).offsetTop - 12; else l.scrollTop = l.scrollHeight } }, [id, last?.id, busy, error, side])
+  useEffect(() => { if (matchMedia('(pointer:fine)').matches || s.quote) input.current?.focus() }, [s.quote])
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeChat() }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc) }, [])
+  // The keyboard of a phone covers what is at the bottom, so the chat stays above it.
+  useEffect(() => { const v = visualViewport; if (!v) return; const fit = () => { box.current?.style.setProperty('--keys', `${Math.max(0, innerHeight - v.height - v.offsetTop)}px`) }; fit(); v.addEventListener('resize', fit); v.addEventListener('scroll', fit); return () => { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit) } }, [])
+  const ask = (t: string) => { if (busy || !id || !t.trim()) return; setText(''); void askTutor({ courseId, chatId: id, text: t.trim(), quote: s.quote, spot, screen, by: who }) }
+  const can = backend.signedIn() || who === 'device', phone = innerWidth <= 600
+  return <aside ref={box} className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
+    <header {...swipe}><b className="aka-name">aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
+      {!side && messages.length > 0 && <button className="icon" aria-label="New chat" title="New chat" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }}><Icon name="plus" /></button>}
+      <button className="icon" aria-label="Memory and earlier chats" aria-pressed={!!side} title="Memory and earlier chats" onClick={() => setSide(side ? '' : 'memory')}><Icon name="more" /></button><button className="icon" aria-label="Close" onClick={closeChat}><Icon name="close" /></button></header>
+    {side ? <Memory courseId={courseId} notes={d?.notes} chats={d?.chats ?? []} onOpen={c => { setId(c); setSide('') }} onGone={c => { if (c === id) setId('') }} /> : <>
+      <div className="aka-list" ref={list} aria-live="polite">
+        {!messages.length && <div className="aka-start"><p>Ask me anything about this course. I know its topics and problems, how far you are, and {screen ? 'what is on your screen.' : 'nothing about your screen, because that is off.'}</p><div className="aka-ideas">{IDEAS[spot.kind].map(t => <button key={t} disabled={!can || busy} onClick={() => ask(t)}>{t}</button>)}</div></div>}
+        {messages.map(m => <Message key={m.id} m={m} />)}
+        {busy && <p className="aka-wait" role="status">{here.state === 'loading' && who === 'device' ? 'Starting the AI on this device' : 'aka is thinking'}<i /><i /><i /></p>}
+        {error && <p className="bad" role="alert">{error}</p>}
+        {open && (error || stuck === open) && <button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: who })}>Try again</button>}
+      </div>
+      <footer>
+        <div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(MODES) as Mode[]).map(m => <button key={m} role="radio" aria-checked={mode === m} title={MODES[m].about} onClick={() => void setMode(courseId, m)}>{MODES[m].name}</button>)}</div>
+        {mode !== 'direct' && <p className="fine">{MODES[mode].about}</p>}
+        {s.quote && <div className="aka-quote"><span>{s.quote}</span><button className="icon" aria-label="Remove the quoted text" onClick={dropQuote}><Icon name="close" size={16} /></button></div>}
+        {can ? <form onSubmit={e => { e.preventDefault(); ask(text) }}><textarea ref={input} rows={1} maxLength={4000} aria-label="Your question" placeholder={s.quote ? 'What about it?' : 'Ask aka'} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !phone) { e.preventDefault(); ask(text) } }} /><button className="main icon" aria-label="Send" disabled={busy || !text.trim()}><Icon name="up" /></button></form> : <p>Sign in to talk to aka.</p>}
+        <div className="aka-set"><button className="aka-eye" aria-pressed={screen} title={screen ? 'aka sees the text, page and handwriting on your screen when you ask' : 'aka does not see your screen'} onClick={() => { setScreen(!screen); try { localStorage.setItem('akademiq-aka-screen', screen ? 'off' : 'on') } catch { /* private mode */ } }}><Icon name={screen ? 'eye' : 'eyeoff'} size={18} />{screen ? 'Sees your screen' : 'Screen is off'}</button>
+          {here.size && <select aria-label="Which AI answers" value={by} onChange={e => setBy(e.target.value as By)}><option value="cloud">Cloud</option><option value="device">This device ({MODELS[here.size].name})</option></select>}
+          <span className="fine">{who === 'cloud' ? <Left /> : 'Knows less, cannot see images'}</span></div>
+      </footer></>}
+  </aside>
+}
+function Message({ m }: { m: ChatMessage }) {
+  if (m.role === 'user') return <div className="msg mine">{m.quote && <blockquote>{m.quote}</blockquote>}<p>{m.text}</p></div>
+  return <div className="msg"><Content text={m.text} images={[]} /><p className="fine">{m.saw?.length ? `Looked at: ${m.saw.join(', ')}. ` : ''}Can be wrong. {modelName(m.model ?? '')}</p></div>
+}
+type Notes = Awaited<ReturnType<typeof db.get<'notes'>>>
+function Memory({ courseId, notes, chats, onOpen, onGone }: { courseId: string; notes: Notes; chats: Awaited<ReturnType<typeof chatsOf>>; onOpen: (id: string) => void; onGone: (id: string) => void }) {
+  const [text, setText] = useState(''), [sure, setSure] = useState(''), on = !notes?.off
+  return <div className="aka-list aka-memory">
+    <section><h3>What aka remembers</h3><label className="tick"><input type="checkbox" checked={on} onChange={e => { if (e.target.checked || !notes?.notes.length || confirm('Turn it off and delete what aka remembers about you in this course?')) void remember(courseId, e.target.checked) }} /><span>Remember how I learn in this course</span></label>
+      {on && <>{notes?.notes.length ? <ul>{notes.notes.map(n => <li key={n.id}><span>{n.text}</span><button className="icon" aria-label={`Forget: ${n.text}`} onClick={() => void forgetNote(courseId, n.id)}><Icon name="close" size={16} /></button></li>)}</ul> : <p className="fine">Nothing yet. aka notes only what helps with this course, for example what you find hard or when your exam is.</p>}
+        <form onSubmit={e => { e.preventDefault(); if (text.trim()) { void addNote(courseId, text); setText('') } }}><input aria-label="Tell aka something to remember" placeholder="My exam is on 12 February" maxLength={220} value={text} onChange={e => setText(e.target.value)} /><button disabled={!text.trim()}>Add</button></form></>}</section>
+    <section><h3>Earlier chats</h3>{chats.length ? <ul>{chats.map(c => <li key={c.id}><button className="text" onClick={() => onOpen(c.id)}>{c.messages[0].text.slice(0, 70)}<small>{new Date(c.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</small></button>{sure === c.id ? <button className="danger" onClick={() => { onGone(c.id); void deleteChat(c) }}>Delete</button> : <button className="icon" aria-label="Delete this chat" onClick={() => setSure(c.id)}><Icon name="close" size={16} /></button>}</li>)}</ul> : <p className="fine">None yet.</p>}</section>
+    <p className="fine">In the app, only you can open your chats and this memory. When you ask something, your question, the memory, fitting parts of the course, your progress and, if it is on, your screen go to the AI provider. Free providers may use what they receive to improve their products.</p>
+  </div>
+}

@@ -258,3 +258,22 @@ describe('courses in other languages', () => {
   it('puts small texts into one request', () => { const p = (n: number) => ({ what: '', sig: '', texts: ['x'.repeat(n)] }); expect(batches([p(4000), p(4000), p(4000), p(20000), p(10)]).map(b => b.length)).toEqual([2, 1, 1, 1]) })
   it('has headings and prompts for every language', () => { expect(Object.keys(HEADINGS)).toEqual(Object.keys(LANGUAGES)); expect(prompt({ mode: 'translate', lang: 'tr', title: 'x', labels: [] })).toContain('into Turkish'); expect(prompt({ mode: 'hint', lang: 'tr', title: 'x', labels: [] })).toContain('Turkish'); expect(prompt({ mode: 'hint', lang: 'xx', title: 'x', labels: [] })).toContain('English') })
 })
+
+import { allowed, linked, noted, rank, readAnswer, spotOf, wordsOf } from '../src/lib/tutor'
+describe('aka', () => {
+  it('knows the place, and stays away from exams', () => {
+    expect(spotOf('/c/c1/p/f1/2')).toEqual({ courseId: 'c1', spot: { kind: 'problem', fileId: 'f1', markerId: '2' } }); expect(spotOf('/c/c1/t/t3')!.spot).toEqual({ kind: 'topic', topicId: 't3' }); expect(spotOf('/c/c1/exams')!.spot.kind).toBe('course'); expect(spotOf('/')).toBeNull(); expect(spotOf('/c/c1/split/f')).toBeNull()
+    const e = spotOf('/c/c1/a/a1/2')!.spot; for (const state of ['running', 'up', 'late']) expect(allowed(e, { state } as any)).toBe(false); expect(allowed(e)).toBe(false); expect(allowed(e, { state: 'done' } as any)).toBe(true)
+  })
+  it('takes the memory out of an answer', () => {
+    const r = readAnswer('Because of $x$.\n\n=== MEMORY ===\nADD: Exam is on 12 February\nADD: **Likes** examples\nDROP: 2, 3'); expect(r).toEqual({ text: 'Because of $x$.', add: ['Exam is on 12 February', 'Likes examples'], drop: [2, 3] }); expect(readAnswer('Only text')).toEqual({ text: 'Only text', add: [], drop: [] })
+  })
+  it('links only to what exists', () => { expect(linked('See [Kernels](T2), [x](T9), [web](https://a.b).', new Map([['T2', '#/c/c/t/t2']]))).toBe('See [Kernels](#/c/c/t/t2), x, [web](https://a.b).') })
+  it('finds what fits a question', () => { const l = [{ t: 'Convexity', x: 'minimum functions' }, { t: 'Kernels', x: 'feature maps and functions' }, { t: 'Trees', x: 'splits' }]; expect(rank(l, wordsOf('Why is a kernel function useful?'), i => ({ title: i.t, text: i.x })).map(i => i.t)).toEqual(['Kernels', 'Convexity']); expect(rank(l, wordsOf('what is this'), i => ({ title: i.t, text: i.x }))).toEqual([]) })
+  it('remembers once, forgets for good, on every device', () => {
+    let n = noted(undefined, 'c', [{ id: 'a', text: 'Exam in May' }, { id: 'b', text: 'Likes examples' }], [], 1); n = noted(n, 'c', [{ id: 'x', text: 'exam in may.' }], [2], 2); expect(n.notes.map(x => x.text)).toEqual(['Exam in May']); expect(n.removed).toEqual(['b'])
+    const old = { id: 'c', courseId: 'c', removed: [], notes: [{ id: 'b', text: 'Likes examples', at: 1 }, { id: 'z', text: 'New', at: 3 }] }; expect(merge('notes', { ...n, mode: 'guided' }, old).data).toMatchObject({ mode: 'guided', notes: [{ id: 'a' }, { id: 'z' }] }); expect(merge('notes', { ...n, off: true }, old).data.notes).toEqual([])
+    const m = (id: string, at: number) => ({ id, at, role: 'user', text: id }); expect(merge('chat', { id: 'k', at: 3, messages: [m('1', 1), m('3', 3)] }, { id: 'k', at: 2, messages: [m('1', 1), m('2', 2)] }).data.messages.map((x: any) => x.id)).toEqual(['1', '2', '3']); expect(merge('chat', { id: 'k', at: 3, messages: [m('1', 1)] }, { id: 'k', at: 2, messages: [], deleted: true }).data).toMatchObject({ deleted: true, messages: [] })
+  })
+  it('has a way of helping for each mode', () => { const p = (style: string, memory = true) => prompt({ mode: 'chat', lang: 'en', title: 'ML', labels: [], style, memory }); expect(p('guided')).toContain('GUIDED LEARNING IS ON'); expect(p('socratic')).toContain('SOCRATIC MODE IS ON'); expect(p('direct')).toContain('give it completely'); expect(p('nonsense')).toBe(p('direct')); expect(p('direct', false)).not.toContain('MEMORY ==='); expect(p('direct')).toContain('You are aka') })
+})
