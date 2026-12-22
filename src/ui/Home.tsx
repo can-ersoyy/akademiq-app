@@ -9,6 +9,7 @@ import { install, useInstall } from '../lib/install'
 import { syncNow, syncSoon } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
+import { PullToSync } from './PullToSync'
 import { go, useLive, useSync } from './hooks'
 
 const android = /Android/.test(navigator.userAgent) && !Capacitor.isNativePlatform()
@@ -34,6 +35,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   return <main className={'home' + (drop ? ' dropping' : '')}
     onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>
     <header className="bar"><span className="logo">akademiq</span><span className="grow" /><SyncBadge user={user} onAccount={onAccount} /><button className="icon" aria-label="Settings" onClick={() => go('/settings')}><Icon name="gear" /></button></header>
+    <PullToSync signedIn={!!user} />
     <div className="home-in">
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
       {courses?.length === 0 && <section className="empty">

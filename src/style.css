@@ -53,6 +53,7 @@ dialog { border:0; padding:0; width:min(460px,calc(100vw - 2rem)); max-height:ca
 .split-edit { display:flex; flex-wrap:wrap; gap:.6rem; align-items:end; padding:.6rem 1rem; background:var(--paper); border-block:1.5px solid var(--rule) } .split-edit label { width:90px } .split-edit .wide-field { flex:1; min-width:180px }
 @media (max-width:760px),(orientation:portrait) { .panes { flex-direction:column } .grip { cursor:row-resize; border:0; border-block:1.5px solid var(--rule) } .grip::after { width:44px; height:4px } }
 @media (max-width:760px) { .sheets li,.sorting li { grid-template-columns:1fr } .study>.bar { flex-wrap:wrap } .where { flex-basis:70% } .done { font-size:0; gap:0; width:44px; padding:0 } h1 { font-size:1.6rem } }
+.pull { overflow:hidden; display:grid; place-items:center; color:var(--soft); transition:height .2s } .pull.held { transition:none } .pull span { display:inline-flex; align-items:center; gap:.45rem; font-weight:600 }
 @media (prefers-reduced-motion:reduce) { * { transition:none!important; animation:none!important } }
 .stack { display:grid; gap:1rem; justify-items:stretch }
 .code { font-size:1.25rem; font-weight:650; letter-spacing:.04em; padding:.8rem 1rem; background:var(--mark); overflow-wrap:anywhere; user-select:all }
