@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { backend } from './backend'
+import { dropFiles, hasFiles } from './store'
 
 /*
  * Experiment: a small AI that runs on this device, without internet and without using up requests. It explains
@@ -7,10 +8,14 @@ import { backend } from './backend'
  * The choice belongs to the device and is never synced.
  */
 export const MODELS = {
-  // Chosen by the memory they need while running (0.5, 1.0 and 2.2 GB), not by the size of the download.
-  tiny: { name: 'Tiny', id: 'LFM2.5-350M', gb: 0.2, about: 'Runs on most phones, but its answers are often weak.' },
-  light: { name: 'Light', id: 'LFM2.5-1.2B-Instruct', gb: 0.7, about: 'Better answers. For newer phones and tablets.' },
-  larger: { name: 'Larger', id: 'Qwen3.5-2B', gb: 1.1, about: 'For laptops and computers. Closes the browser on most phones.' },
+  // Ordered by the memory they need while running. "bit": weights of 1 or 2 bits, run by bit.worker.ts.
+  // All of these but Light and Larger ran on an iPhone 16 Pro (December 2026). Light closed Safari there.
+  bonsai: { name: 'Bonsai 1.7B', id: 'bonsai-1.7b', kind: 'bit', gb: 0.25, about: 'Needs the least memory. A good start on phones.' },
+  tiny: { name: 'Tiny', id: 'LFM2.5-350M', kind: 'mlc', gb: 0.2, about: 'The smallest, but its answers are often weak.' },
+  ternary: { name: 'Ternary Bonsai 2 2B', id: 'ternary-bonsai-2-2b', kind: 'bit', gb: 0.43, about: 'Newer, and stores its knowledge a little finer.' },
+  bonsai4: { name: 'Bonsai 4B', id: 'bonsai-4b', kind: 'bit', gb: 0.57, about: 'Knows more, but is slower.' },
+  light: { name: 'Light', id: 'LFM2.5-1.2B-Instruct', kind: 'mlc', gb: 0.7, about: 'For tablets and computers. Has closed Safari on an iPhone.' },
+  larger: { name: 'Larger', id: 'Qwen3.5-2B', kind: 'mlc', gb: 1.1, about: 'For laptops and computers. Closes the browser on most phones.' },
 } as const
 export type Size = keyof typeof MODELS
 export interface Local { size: Size | null; state: 'off' | 'loading' | 'ready' | 'asleep'; /** From 0 to 1, of the download or then of the start. */ progress: number; /** Megabytes, while downloading. */ got: number; of: number; note: string; choice: Choice }
@@ -42,7 +47,13 @@ export async function precision(): Promise<'f16' | 'f32' | null> {
   const a = await gpu.requestAdapter().catch(() => null)
   return a ? (a.features.has('shader-f16') ? 'f16' : 'f32') : null
 }
+const dropModels = (but?: Size) => dropFiles((Object.keys(MODELS) as Size[]).filter(k => k !== but).map(k => MODELS[k].id))
+export const hasModel = (size: Size) => hasFiles(MODELS[size].id)
 export const canRun = async () => (await precision()) !== null
+
+/** The two kinds of models need different programs, which speak the same language. */
+export const open = (size: Size) => (MODELS[size].kind === 'bit' ? new Worker(new URL('./bit.worker.ts', import.meta.url), { type: 'module', name: 'bit' }) : new Worker(new URL('./local.worker.ts', import.meta.url), { type: 'module', name: 'local' }))
+export const loadName = (size: Size, p: 'f16' | 'f32') => (MODELS[size].kind === 'bit' ? MODELS[size].id : `${MODELS[size].id}-q4${p}_1-MLC`)
 
 let active = ''
 let worker: Worker | null = null, loading: Promise<void> | null = null, n = 0, idle = 0
@@ -59,7 +70,7 @@ function wake(size: Size): Promise<void> {
     const p = await precision()
     if (!p) throw new Error('unsupported')
     active = `${MODELS[size].id} ${p}`
-    const w = worker = new Worker(new URL('./local.worker.ts', import.meta.url), { type: 'module', name: 'local' })
+    const w = worker = open(size)
     await new Promise<void>((ok, no) => {
       w.onerror = () => no(new Error('worker'))
       w.onmessage = (e: MessageEvent<{ ready?: boolean; got?: number; of?: number; starting?: number; ask?: number; answer?: string; error?: string }>) => {
@@ -70,7 +81,7 @@ function wake(size: Size): Promise<void> {
         else if (m.ask !== undefined) { const x = waiting.get(m.ask); waiting.delete(m.ask); if (m.error !== undefined) x?.no(new Error(m.error)); else x?.ok(m.answer ?? '') }
         else no(new Error(m.error))
       }
-      w.postMessage({ load: `${MODELS[size].id}-q4${p}_1-MLC` })
+      w.postMessage({ load: loadName(size, p) })
     })
     unmark()
     set({ state: 'ready', progress: 1 })
@@ -82,12 +93,12 @@ export async function turnOn(size: Size): Promise<void> {
   sleep()
   set({ state: 'loading', progress: 0, got: 0, of: 0, note: '' })
   // Another model, or parts of one, would only take up room.
-  for (const c of await mine()) { const cache = await caches.open(c); for (const r of await cache.keys()) if (!r.url.includes(MODELS[size].id)) await cache.delete(r) }
+  await dropModels(size)
   // Asked first, because some browsers give more room to a site that may keep its data.
   await navigator.storage?.persist?.().catch(() => false)
   const room = await navigator.storage?.estimate?.().catch(() => null), free = room?.quota ? room.quota - (room.usage ?? 0) : Infinity
   // Courses and handwriting live in the same storage, so a model may never fill it up. Parts of an earlier download count as used.
-  if (free < (MODELS[size].gb + 0.3) * 1e9 && !(await parts())) { set({ state: 'off', note: `The browser gives this website only ${(free / 1e9).toFixed(1)} GB more, and ${(MODELS[size].gb + 0.3).toFixed(1)} GB are needed. This is a limit of the browser, not the free space of your device. A private window has the least.` }); return }
+  if (free < (MODELS[size].gb + 0.3) * 1e9 && !(await hasModel(size))) { set({ state: 'off', note: `The browser gives this website only ${(free / 1e9).toFixed(1)} GB more, and ${(MODELS[size].gb + 0.3).toFixed(1)} GB are needed. This is a limit of the browser, not the free space of your device. A private window has the least.` }); return }
   // A phone that switches its screen off would interrupt the download.
   const awake = await (navigator as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen').catch(() => null)
   // Answers once right away: if this device is too weak, that shows here and not in the middle of studying.
@@ -95,33 +106,30 @@ export async function turnOn(size: Size): Promise<void> {
     const why = (e as Error).message
     if (why === 'stopped') return
     const full = /quota/i.test(why)
-    if (full) await clear()
+    if (full) await dropModels()
     set({ note: why === 'unsupported' ? 'The browser on this device cannot run it.' : full ? 'The browser ran out of room for this website. The download was removed again, your courses are untouched.' : !navigator.onLine ? 'You are offline. The download needs the internet once.' : /exceeds limit|f16|GPU|WebGPU|adapter|device/i.test(why) ? `The graphics chip of this device cannot run it. Details: ${why.slice(0, 220)}` : `It could not be started. Try again: finished parts are kept. Details: ${why.slice(0, 220)}` })
   } finally { void awake?.release().catch(() => {}) }
 }
 /** Removes the model. The library keeps it in caches of its own, apart from the courses. */
 export async function turnOff(note = '') {
   localStorage.removeItem(KEY); unmark(); set({ size: null, note }); sleep()
-  await clear()
+  await dropModels()
 }
-const mine = async () => (await caches.keys()).filter(c => c.startsWith('webllm/'))
-async function clear() { for (const c of await mine()) await caches.delete(c) }
-const parts = async () => { for (const c of await mine()) if ((await (await caches.open(c)).keys()).length) return true; return false }
 // Frees the memory when nothing was asked for a while.
 function rest() { clearTimeout(idle); idle = window.setTimeout(sleep, 180_000) }
 
-function put(system: string, user: string, max = 400): Promise<string> {
+function put(system: string, user: string, max = 400, schema?: object): Promise<string> {
   mark(`${active} answering`)
-  return new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user, max }) }).finally(unmark)
+  return new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user, max, schema }) }).finally(unmark)
 }
 /** Asks the model on this device. It never passes a task on to the cloud by itself: that was the person's choice. */
-export async function askLocal(system: string, user: string, max = 400): Promise<{ text: string; model: string }> {
+export async function askLocal(system: string, user: string, max = 400, schema?: object): Promise<{ text: string; model: string }> {
   const size = now.size
   if (!size) throw new Error('local')
   let late = 0
   try {
     const text = await Promise.race([
-      wake(size).then(() => put(system, user, max)),
+      wake(size).then(() => put(system, user, max, schema)),
       new Promise<string>((_, no) => { late = window.setTimeout(() => no(new Error('slow')), 60_000 + max * 200) }),
     ])
     rest()

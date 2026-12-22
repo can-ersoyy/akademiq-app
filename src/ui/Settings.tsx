@@ -58,15 +58,15 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
 }
 
 function OnDevice() {
-  const s = useSyncExternalStore(onLocal, localState), [can, setCan] = useState<boolean | null>(null), [pick, setPick] = useState<Size>('light')
+  const s = useSyncExternalStore(onLocal, localState), [can, setCan] = useState<boolean | null>(null), [pick, setPick] = useState<Size>('bonsai')
   useEffect(() => { canRun().then(setCan, () => setCan(false)) }, [])
   if (can === null) return null
   if (!can && !s.size) return <p>This browser cannot run an AI by itself. It works in current versions of Chrome and Edge on most newer devices.</p>
   return <div className="stack">
-    <p>A small AI that runs on this device can explain terms, give hints and write solutions. It works offline, uses none of your AI requests and sends the text to no AI provider. It knows much less than the cloud AI and cannot see images, so checking your handwriting, exams and writing courses always use the cloud.</p>
+    <p>A small AI that runs on this device can explain terms, draw them, give hints and write solutions. It works offline, uses none of your AI requests and sends the text to no AI provider. It knows much less than the cloud AI and cannot see images, so checking your handwriting, exams and writing courses always use the cloud.</p>
     {s.state === 'loading' && !s.size ? <><progress max={1} value={s.progress} aria-label="Progress" /><p role="status">{s.of ? `${s.got} of ${s.of} MB` : s.progress > 0 ? `Downloaded. Starting and trying it out: ${Math.round(s.progress * 100)} %` : 'Getting ready'}. Keep this page open. If it is interrupted, finished parts are kept. If the browser closes, the model is too large for this device.</p><div className="row"><button onClick={() => void turnOff()}>Cancel</button></div></>
       : s.size ? <><p className="good">On: {MODELS[s.size].name}, {MODELS[s.size].id}.</p>
-        <fieldset className="choice"><legend>For terms, hints and solutions</legend>{([['ask', 'Ask me each time'], ['cloud', 'Always the cloud'], ['device', 'Always this device']] as [Choice, string][]).map(([k, name]) => <label key={k} className="tick"><input type="radio" name="choice" checked={s.choice === k} onChange={() => choose(k)} />{name}</label>)}<p className="fine">Offline, this device always answers.</p></fieldset><div className="row"><button onClick={() => void turnOff()}>Turn off and delete the download</button></div></>
+        <fieldset className="choice"><legend>For terms, drawings, hints and solutions</legend>{([['ask', 'Ask me each time'], ['cloud', 'Always the cloud'], ['device', 'Always this device']] as [Choice, string][]).map(([k, name]) => <label key={k} className="tick"><input type="radio" name="choice" checked={s.choice === k} onChange={() => choose(k)} />{name}</label>)}<p className="fine">Offline, this device always answers.</p></fieldset><div className="row"><button onClick={() => void turnOff()}>Turn off and delete the download</button></div></>
       : <>{(Object.keys(MODELS) as Size[]).map(k => <label key={k} className="tick"><input type="radio" name="local" checked={pick === k} onChange={() => setPick(k)} /><span><b>{MODELS[k].name}</b>, downloads about {MODELS[k].gb} GB once. {MODELS[k].about}</span></label>)}
         <div className="row"><button onClick={() => void turnOn(pick)}>Download and turn on</button></div><p><small>Use Wi-Fi. The model comes from Hugging Face.</small></p></>}
     {s.note && <p className="bad" role="alert">{s.note}</p>}

@@ -1,4 +1,4 @@
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'extras'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'extras' | 'draw'
 export interface Ask { v?: number; mode: Mode; lang: 'de' | 'en'; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper';
@@ -6,6 +6,8 @@ export interface Ask { v?: number; mode: Mode; lang: 'de' | 'en'; title: string;
   textual?: boolean;
   /** The selected text belongs to a problem that the student is working on. */
   problem?: boolean;
+  /** What to draw. */
+  kind?: 'plot' | 'diagram';
   /** A mock exam: the score is given in points of the exam. */
   exam?: boolean;
   /** Hints that the student already has for this problem, oldest first. */
@@ -106,6 +108,13 @@ The material gives the course, the chapter or problem, the selected text and the
 - If a whole sentence or formula is selected, explain it step by step in plain words.
 ${a.problem ? '- The text is a problem that the student still has to solve. Explain only the words. Do not say how to solve it, and give no result.\n' : ''}- If there is an earlier explanation that did not help, explain it in another way, for example with a comparison or an example.
 Write in ${language}, in Markdown, without a heading and without a preamble. ${MATHS}`
+
+  if (a.mode === 'draw') return `A university student selected a term in a course and wants to see it drawn as a ${a.kind === 'diagram' ? 'diagram' : 'plot'}. ${SAFE}
+The material gives the course, the chapter, the selected text, its explanation and the text around it.
+
+${EXTRAS}
+
+Answer with exactly one \`\`\`${a.kind === 'diagram' ? 'diagram' : 'plot'} block about the selected text and nothing else: no tip, no other text. Show the one thing that helps most to understand it. Titles and labels are in ${language}. If it cannot be shown correctly in this form, answer only NONE.`
 
   if (a.mode === 'extras') return `You improve a finished chapter of a self-study course with tips and visuals: "${a.title}". ${SAFE}
 The material is the chapter. Every paragraph has a number like [7]. Do not change or repeat its text: only say what to add, and after which paragraph.

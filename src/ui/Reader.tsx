@@ -1,10 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { pdfOf } from '../lib/pdf'
 import type { Source } from '../lib/types'
 import { BLOCK, readVisual, type Visual as Drawn } from '../lib/visuals'
 import { Icon, Rich } from './bits'
-
-const Visual = lazy(() => import('./Visual'))
+import Visual from './Visual'
 
 const FIG = /!\[([^\]]*)\]\(fig:\s*(\d+)\s*:\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/g
 
@@ -22,7 +21,7 @@ function pieces(text: string): Piece[] {
 /** Text written by the AI, with tips, drawn visuals, and figures cut out of the original PDF pages. */
 export function Content({ text, images }: { text: string; images: Source[] }) {
   const parts = useMemo(() => pieces(text), [text])
-  return <div className="content">{parts.map((p, i) => 'tip' in p ? <aside key={i} className="tip"><Icon name="bulb" size={20} /><Rich text={p.tip} /></aside> : 'visual' in p ? <Suspense key={i} fallback={<div className="visual-wait" />}><Visual v={p.visual} /></Suspense> : p.text.trim() ? <Pages key={i} text={p.text} images={images} /> : null)}</div>
+  return <div className="content">{parts.map((p, i) => 'tip' in p ? <aside key={i} className="tip"><Icon name="bulb" size={20} /><Rich text={p.tip} /></aside> : 'visual' in p ? <Visual key={i} v={p.visual} /> : p.text.trim() ? <Pages key={i} text={p.text} images={images} /> : null)}</div>
 }
 function Pages({ text, images }: { text: string; images: Source[] }) {
   const parts = useMemo(() => {

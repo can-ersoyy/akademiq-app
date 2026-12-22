@@ -134,3 +134,4 @@ textarea { resize:vertical; line-height:1.45 }
 @media (max-width:760px) { .study .quota span { display:none } .study .quota { padding:0 .3rem } }
 @media (max-width:640px) { .main-bar .quota { padding:0 .35rem } .main-bar .logo { margin-right:0 } .main-bar .sync { padding-inline:.35rem } } @media (max-width:420px) { .main-bar .quota span { display:none } }
 .lab .result { display:block; font-weight:600 } .drawing { background:var(--paper); padding:.8rem 1rem; display:grid; gap:.4rem; min-width:0 } .drawing p { margin:0 } .drawing pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8rem }
+.explain-card.drawn { width:min(460px,calc(100vw - 16px)); max-height:min(480px,78dvh) } .draw { display:grid; gap:.5rem; padding:.3rem 0 .5rem } .draw p { margin:0 } @media (max-width:600px) { .explain-card.drawn { width:auto; max-height:78dvh } }

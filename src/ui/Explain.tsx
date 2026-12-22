@@ -4,10 +4,13 @@ import { Which } from './Which'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
-import { explain, forget, knownTerm, locate, MOST, wholeWords, type Picked, type Where } from '../lib/terms'
+import { drawTerm, explain, forget, knownTerm, locate, MOST, wholeWords, type Picked, type Where } from '../lib/terms'
 import type { TermRec } from '../lib/types'
 import { Icon, Rich } from './bits'
 import { useLive } from './hooks'
+import { Content } from './Reader'
+import { BLOCK } from '../lib/visuals'
+import type { Kind } from '../lib/drawing'
 
 type Box = { left: number; right: number; top: number; bottom: number }
 type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string; /** The device failed: the cloud can still do it. */ retry?: Picked } | { ask: Picked; term: string }
@@ -126,20 +129,30 @@ export function Explain({ place, where, children }: { place: string; where: Wher
   }
   const tap = (t: EventTarget) => { const m = (t as Element).closest?.<HTMLElement>('[data-term]'), r = m && terms?.find(x => x.id === m.dataset.term); if (!m || !r || !getSelection()?.isCollapsed) return false; setBox(boxOf(m)); setOpen({ id: r.id, term: r.term }); return true }
 
+  // Drawing: first what kind, then which AI, then the result inside the explanation.
+  const [draw, setDraw] = useState<{ id: string; kind?: Kind; busy?: boolean; error?: string; by?: By } | null>(null)
+  const mineDraw = shown && draw?.id === shown.id ? draw : null
+  async function sketch(t: TermRec, kind: Kind, by?: By) {
+    const who = by ?? route()
+    if (who === 'ask') { setDraw({ id: t.id, kind }); return }
+    setDraw({ id: t.id, kind, busy: true })
+    try { await drawTerm(t, where, kind, who); if (live.current) setDraw(null) } catch (e) { if (live.current) setDraw({ id: t.id, kind, by: who, error: (e as Error).message === 'nodrawing' ? 'The AI found no correct way to draw this. Try the other kind.' : (e as Error).message === 'signin' ? 'Sign in to have terms drawn.' : aiError(e) }) }
+  }
+  const drawing = shown && shown.text.search(BLOCK) >= 0
   const long = !!pick && pick.p.quote.length > MOST
   return <div className="explain" ref={el} onClick={e => { tap(e.target) }} onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && tap(e.target)) e.preventDefault() }}>
     {children}
     {pick && !open && <button className="explain-button" disabled={long} style={under(pick.box, 130, 60)} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button>}
-    {open && box && <div ref={card} className="explain-card" role="dialog" aria-label={`Explanation of ${open.term}`} style={under(box, 360, 300)} onClick={e => e.stopPropagation()}>
+    {open && box && <div ref={card} className={'explain-card' + (drawing ? ' drawn' : '')} role="dialog" aria-label={`Explanation of ${open.term}`} style={under(box, drawing ? 460 : 360, drawing ? 480 : 300)} onClick={e => e.stopPropagation()}>
       <header><b><Rich inline text={open.term.length > 90 ? open.term.slice(0, 88) + '…' : open.term} /></b><button className="icon" aria-label="Close" onClick={() => setOpen(null)}><Icon name="close" size={18} /></button></header>
-      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'ask' in open ? <Which device="Works offline. Knows less." onPick={by => void run(open.ask, undefined, by)} /> : 'error' in open ? <><p className="bad">{open.error}</p>{open.retry && <button onClick={() => void run(open.retry!, undefined, 'cloud')}>Ask the cloud AI</button>}</> : shown && <Rich text={shown.text} />}</div>
-      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Explain differently'}</button><button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer>}
+      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'ask' in open ? <Which device="Works offline. Knows less." onPick={by => void run(open.ask, undefined, by)} /> : 'error' in open ? <><p className="bad">{open.error}</p>{open.retry && <button onClick={() => void run(open.retry!, undefined, 'cloud')}>Ask the cloud AI</button>}</> : shown && <><Content text={shown.text} images={[]} />{mineDraw && <div className="draw">{mineDraw.busy ? <p><Looking what="Drawing it" /></p> : mineDraw.error ? <><p className="bad">{mineDraw.error}</p><div className="row"><button onClick={() => setDraw({ id: shown.id })}>Try again</button>{mineDraw.by === 'device' && backend.signedIn() && <button onClick={() => void sketch(shown, mineDraw.kind!, 'cloud')}>Ask the cloud AI</button>}</div></> : mineDraw.kind ? <Which device="Works offline. Often wrong." onPick={by => void sketch(shown, mineDraw.kind!, by)} /> : <div className="row"><button onClick={() => void sketch(shown, 'plot')}>Plot of a function</button><button onClick={() => void sketch(shown, 'diagram')}>Diagram</button></div>}</div>}</>}</div>
+      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Explain differently'}</button>{!where.problem && !mineDraw && <button className="text" onClick={() => setDraw({ id: shown.id })}>{drawing ? 'Draw it again' : 'Draw it'}</button>}<button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer>}
     </div>}
   </div>
 }
 
 /** Starting the model on this device takes a moment the first time. */
-function Looking() { const s = useSyncExternalStore(onLocal, localState); return <>{s.state === 'loading' ? 'Starting the AI on this device' : 'Looking it up'}</> }
+function Looking({ what = 'Looking it up' }: { what?: string }) { const s = useSyncExternalStore(onLocal, localState); return <>{s.state === 'loading' ? 'Starting the AI on this device' : what}</> }
 /** The text before and after the term, enough to know what is meant. */
 function around(text: string, term: string) { const i = Math.max(0, text.indexOf(term)); return text.slice(Math.max(0, i - 700), i + term.length + 700) }
 /** Below the text, or above it where there is no room. Phones get it at the bottom of the screen by CSS. */

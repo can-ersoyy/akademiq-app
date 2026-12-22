@@ -191,14 +191,14 @@ describe('visuals', () => {
   })
 })
 
-import { FORMS, read, right, TASKS } from '../src/lib/drawing'
+import { block, FORMS, read, right, TASKS } from '../src/lib/drawing'
 describe('drawing test', () => {
   const plot = (...f: string[]) => JSON.stringify({ title: 't', x: [-6, 6], xlabel: 'x', ylabel: 'y', curves: f.map(f => ({ name: 'c', f })) })
   const diagram = (labels: string[], ...edges: string[]) => JSON.stringify({ title: 't', nodes: labels.map((label, i) => ({ id: 'abcdefg'[i], label })), edges: edges.map(e => ({ from: e[0], to: e[1], label: '' })) })
   const ok = (i: number, a: string) => { const v = read(TASKS[i].kind, a); return !!v && right(TASKS[i], v) }
   it('knows a right plot from a wrong one', () => {
     expect(ok(0, plot('1/(1+exp(-x))'))).toBe(true); expect(ok(0, 'Here it is: ' + plot('1/(1+Math.exp(-x))') + ' Done.')).toBe(true); expect(ok(0, plot('1/(1+exp(x))'))).toBe(false); expect(ok(0, plot('tanh(x)', '1/(1+exp(-x))'))).toBe(false)
-    expect(ok(2, plot('x^2', 'abs(x)'))).toBe(true); expect(ok(2, plot('x^2', 'x'))).toBe(false); expect(ok(4, plot('exp(-x^2/2)/sqrt(2*pi)'))).toBe(true); expect(ok(4, plot('exp(-x^2/2)'))).toBe(false)
+    expect(ok(2, plot('x^2', 'abs(x)'))).toBe(true); expect(ok(2, plot('x^2', 'x'))).toBe(false); expect(ok(4, plot('exp(-(x-1)^2/(2*2^2))/(2*sqrt(2*pi))').replace('[-6,6]', '[-5,7]'))).toBe(true); expect(ok(4, plot('exp(-x^2/2)/sqrt(2*pi)'))).toBe(false)
     expect(ok(6, plot('-ln(x)').replace('[-6,6]', '[0.01,1]'))).toBe(true); expect(read('plot', '{"title":"cut')).toBeNull()
   })
   it('knows a right diagram from a wrong one', () => {
@@ -207,6 +207,13 @@ describe('drawing test', () => {
     expect(ok(3, diagram(['Compute gradient', 'Update weights', 'Check convergence'], 'ab', 'bc', 'ca'))).toBe(true); expect(ok(3, diagram(['Compute gradient', 'Update weights', 'Check convergence'], 'ab', 'bc'))).toBe(false)
     expect(ok(5, diagram(['Data set', 'Training data', 'Validation data', 'Test data'], 'ab', 'ac', 'ad'))).toBe(true); expect(ok(5, diagram(['Training data', 'Validation data', 'Test data'], 'ab', 'bc'))).toBe(false)
     expect(ok(7, diagram(ml, 'ab', 'ac', 'bd', 'be'))).toBe(true); expect(ok(7, diagram(ml, 'ab', 'ac', 'bd', 'be', 'cd'))).toBe(false)
+  })
+  it('reads what small models write', () => {
+    // Real answers from an iPhone: another name for x, and an answer that broke off.
+    expect(ok(6, plot('-ln(p)').replace('[-6,6]', '[0.01,1.0]'))).toBe(true); expect(ok(2, '{"title":"Losses", "x":[-2, 2],"curves":[{"name":"Absolute Loss","f":"abs(error)"}, {"name":"Squared Loss","f":"error*error"}] ,  ')).toBe(true)
+    expect(read('plot', plot('a*x+b'))).toBeNull(); expect(read('plot', plot('a+b'))).toBeNull(); expect(read('plot', plot('a*x'))).toBeNull()
+    const b = block('plot', plot('-ln(p)').replace('[-6,6]', '[0.01,1]'))!; expect(b).toContain('-ln(x)'); expect(cleanVisuals(b)).toBe(b); expect(block('plot', 'nothing')).toBeNull()
+    expect(prompt({ mode: 'draw', kind: 'diagram', lang: 'de', title: 'x', labels: [] })).toContain('exactly one ```diagram block')
   })
   it('has a form for each kind', () => { for (const t of TASKS) expect(FORMS[t.kind]).toBeTruthy() })
 })

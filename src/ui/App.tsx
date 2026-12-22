@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { App as Native } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { backend, type User } from '../lib/backend'
@@ -14,6 +14,7 @@ import { Course } from './Course'
 import { Admin } from './Admin'
 import { Home } from './Home'
 import { BookCourse, PaperCourse, TopicCourse } from './Create'
+import { Lab } from './Lab'
 import { NewCourse } from './NewCourse'
 import { Settings } from './Settings'
 import { SplitEditor } from './SplitEditor'
@@ -23,7 +24,6 @@ import { Viewer } from './Viewer'
 import { notNow, updateNow, useVersion } from '../lib/version'
 import { go, useRoute } from './hooks'
 
-const Lab = lazy(() => import('./Lab').then(m => ({ default: m.Lab })))
 const LAST = 'akademiq-user'
 const remembered = (): User | null => { try { return JSON.parse(localStorage.getItem(LAST) ?? 'null') } catch { return null } }
 
@@ -75,7 +75,7 @@ export function App() {
   if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
   if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'papers' ? PaperCourse : NewCourse; page = <New key={key + id} onAccount={() => setDialog('account')} /> }
-  if (a === 'lab') page = <Suspense fallback={null}><Lab /></Suspense>
+  if (a === 'lab') page = <Lab />
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
     if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} onAccount={() => setDialog('account')} />
