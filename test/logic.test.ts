@@ -217,3 +217,20 @@ describe('drawing test', () => {
   })
   it('has a form for each kind', () => { for (const t of TASKS) expect(FORMS[t.kind]).toBeTruthy() })
 })
+
+import { excerpt, readCards, readTopics, tidy } from '../src/lib/small'
+describe('courses from a small model', () => {
+  it('reads topics, also when the answer broke off or repeats itself', () => {
+    const r = readTopics('{"title":"Kalman filters","topics":[{"title":"State space","summary":"What a state is.","article":"State-space representation"},{"title":"State space","summary":"","article":""},{"title":"Prediction","summary":"One step ahead.","article":"Kalman filter"},{"title":"Upd', 'x')
+    expect(r.title).toBe('Kalman filters'); expect(r.topics.map(t => [t.title, t.look])).toEqual([['State space', 'State-space representation'], ['Prediction', 'Kalman filter']]); expect(() => readTopics('no', 'x')).toThrow('no topics')
+  })
+  it('tidies a text', () => {
+    expect(tidy("Sure, here is the text:\n\n## Idea\n\nA filter estimates.\n\nA filter estimates.\n\nIt has two steps. The first is")).toBe('A filter estimates.\n\nIt has two steps.')
+    expect(tidy('The rule is $x^2$.\n\n$$\na+b\n$$\n\n$$\nbroken')).toBe('The rule is $x^2$.\n\n$$\na+b\n$$'); expect(tidy('- **One:** a is b.\n- **Two:** c is d.')).toContain('**Two:**')
+  })
+  it('takes the fitting parts of an article', () => {
+    const long = (s: string) => s + ' and so on'.repeat(12), a = [long('A Kalman filter is an algorithm'), '== History ==', long('Rudolf was born somewhere'), long('The prediction step uses the model')].join('\n'), x = excerpt(a, 'Prediction step', 400)
+    expect(x).toContain('algorithm'); expect(x).toContain('prediction step'); expect(x).not.toContain('born')
+  })
+  it('reads questions', () => { expect(readCards('{"cards":[{"q":"What?","a":"That."},{"q":"What?","a":"Again."},{"q":"","a":"x"}]}')).toEqual([{ q: 'What?', a: 'That.' }]) })
+})

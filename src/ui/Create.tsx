@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { canRun, localState, MODELS, onLocal } from '../lib/local'
 import { backend } from '../lib/backend'
 import { chaptersFromText, outlineOf, toChapters, topicsOf, type Chapter } from '../lib/book'
 import { aiError } from '../lib/check'
 import { guessLang } from '../lib/classify'
-import { addChapters, chapterExercises, createCourse, LEVELS, suggestForPapers, suggestTopics, type Level, type PaperFile, type Room, type SIZES } from '../lib/create'
+import { addChapters, chapterExercises, createCourse, LEVELS, suggestForPapers, suggestHere, suggestTopics, type Level, type PaperFile, type Room, type SIZES } from '../lib/create'
 import * as db from '../lib/db'
 import type { DraftTopic } from '../lib/parse'
 import { loadPdf, type Pdf } from '../lib/pdf'
@@ -51,11 +52,11 @@ function Outline({ topics, onChange, places }: { topics: DraftTopic[]; onChange:
     {!places && <button type="button" onClick={() => onChange([...topics, { title: '', summary: '', pages: [] }])}><Icon name="plus" size={18} />Add topic</button>}
   </section>
 }
-function Finish({ topics, practice, onPractice, extra = 0, blocked, error, label = 'Create course', onGo }: { topics: number; practice: boolean; onPractice?: (v: boolean) => void; extra?: number; blocked: boolean; error: string; label?: string; onGo: () => void }) {
+function Finish({ device, topics, practice, onPractice, extra = 0, blocked, error, label = 'Create course', onGo }: { topics: number; practice: boolean; onPractice?: (v: boolean) => void; device?: boolean; extra?: number; blocked: boolean; error: string; label?: string; onGo: () => void }) {
   const n = topics * (practice ? 2 : 1) + extra
   return <>
     {onPractice && <label className="tick"><input type="checkbox" checked={practice} onChange={e => onPractice(e.target.checked)} /><span>Add 5 practice problems with solutions to every topic. AI makes them, and they are marked as such.</span></label>}
-    <p className="fine">Needs about {n} AI {n === 1 ? 'request' : 'requests'}. AI writes while akademiq is open, and you can start with the first topic as soon as it is there.</p>
+    <p className="fine">{device ? 'Uses none of your AI requests. The AI on this device writes while akademiq is open and the screen is on, one topic after the other.' : <>Needs about {n} AI {n === 1 ? 'request' : 'requests'}. AI writes while akademiq is open, and you can start with the first topic as soon as it is there.</>}</p>
     {error && <p className="bad" role="alert">{error}</p>}
     <button className="main" disabled={blocked || !topics} onClick={onGo}>{label}</button>
   </>
@@ -66,19 +67,22 @@ const named = (t: DraftTopic[]) => t.filter(x => x.title.trim()).map(x => ({ ...
 export function TopicCourse({ onAccount }: { onAccount: () => void }) {
   const [what, setWhat] = useState(''), [syllabus, setSyllabus] = useState(''), [level, setLevel] = useState<Level>('Bachelor'), [size, setSize] = useState<keyof typeof SIZES>('normal'), [lang, setLang] = useState<Lang>('en')
   const [plan, setPlan] = useState<{ title: string; topics: DraftTopic[] } | null>(null), [practice, setPractice] = useState(true), [busy, setBusy] = useState(''), [error, setError] = useState('')
-  const { room, full } = useRoom()
-  const suggest = async () => { setBusy('AI is planning the topics'); setError(''); try { setPlan(await suggestTopics(what, syllabus, level, size, lang)) } catch (e) { setError(problemOf(e)) } setBusy('') }
-  const create = async () => { setBusy('Creating the course'); try { go(`/c/${await createCourse({ title: plan!.title, lang, level, notes: syllabus.trim().slice(0, 4000), from: 'topic', practice, topics: named(plan!.topics), files: [] })}`, true) } catch (e) { setError(problemOf(e)); setBusy('') } }
+  const { room, full } = useRoom(), here = useSyncExternalStore(onLocal, localState), [device, setDevice] = useState(false), [can, setCan] = useState(false), by = device && !!here.size
+  useEffect(() => { canRun().then(setCan, () => {}) }, [])
+  const suggest = async () => { setBusy(by ? 'The AI on this device is planning the topics' : 'AI is planning the topics'); setError(''); try { setPlan(await (by ? suggestHere : suggestTopics)(what, syllabus, level, size, lang)) } catch (e) { setError(problemOf(e)) } setBusy('') }
+  const create = async () => { setBusy('Creating the course'); try { go(`/c/${await createCourse({ title: plan!.title, lang, level, notes: syllabus.trim().slice(0, 4000), from: 'topic', practice: practice && !by, ...(by ? { by: 'device' as const } : {}), topics: named(plan!.topics), files: [] })}`, true) } catch (e) { setError(problemOf(e)); setBusy('') } }
   return <Page title="Course from a topic" busy={busy}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full ? <Full room={room} /> : !plan ? <form className="stack" onSubmit={e => { e.preventDefault(); void suggest() }}>
     <label>What do you want to learn?<input autoFocus required={!syllabus.trim()} maxLength={200} value={what} onChange={e => setWhat(e.target.value)} placeholder="For example Kalman filters" /></label>
     <label>Syllabus or list of topics<textarea rows={5} value={syllabus} onChange={e => setSyllabus(e.target.value)} placeholder="Optional: paste a module description or what the exam covers" /><small>If you paste one, the course covers exactly that.</small></label>
     <LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} />
-    {!syllabus.trim() && <label>Length<select value={size} onChange={e => setSize(e.target.value as keyof typeof SIZES)}><option value="short">Short, about 4 topics</option><option value="normal">Normal, about 8 topics</option><option value="deep">In depth, about 14 topics</option></select></label>}
-    <p className="fine">The text is based on Wikipedia and arXiv where they fit, with links to check. You see the topics before anything is written.</p>
+    {!syllabus.trim() && <label>Length<select value={size} onChange={e => setSize(e.target.value as keyof typeof SIZES)}><option value="short">Short, about 4 topics</option><option value="normal">Normal, about 8 topics</option>{!by && <option value="deep">In depth, about 14 topics</option>}</select></label>}
+    {here.size ? <fieldset className="choice"><legend>Who writes it?</legend><label className="tick"><input type="radio" name="by" checked={!device} onChange={() => setDevice(false)} /><span><b>Cloud</b>, more reliable and with practice problems.</span></label><label className="tick"><input type="radio" name="by" checked={device} onChange={() => { setDevice(true); if (size === 'deep') setSize('normal') }} /><span><b>This device ({MODELS[here.size].name})</b>, an experiment. Uses no AI requests. Shorter, and makes more mistakes.</span></label></fieldset>
+      : can && <p className="fine">A small AI on this device can write courses too, without using your requests. <a href="#/settings">Turn one on in the settings</a></p>}
+    <p className="fine">The text is based on Wikipedia{by ? '' : ' and arXiv'} where {by ? 'it fits' : 'they fit'}, with links to check. You see the topics before anything is written.</p>
     {error && <p className="bad" role="alert">{error}</p>}
     <button className="main">Suggest topics</button></form>
     : <><label>Course name<input value={plan.title} onChange={e => setPlan({ ...plan, title: e.target.value })} /></label><Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} />
-      <Finish topics={named(plan.topics).length} practice={practice} onPractice={setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Change what I entered</button></>}</Page>
+      <Finish device={by} topics={named(plan.topics).length} practice={practice && !by} onPractice={by ? undefined : setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Change what I entered</button></>}</Page>
 }
 
 const ARXIV = /(?:arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d{1,2})?)/i

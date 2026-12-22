@@ -3,11 +3,13 @@ import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec, SectionKind } from '../lib/types'
-import { addExtras, isOn, onWriter, progressOf, startWriting, stopWriting, writerState } from '../lib/writer'
+import { addExtras, isOn, onWriter, progressOf, startWriting, stopWriting, writeBy, writerState } from '../lib/writer'
 import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, type Hardness } from '../lib/practice'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
+import { modelName } from './Which'
+import { localState, onLocal } from '../lib/local'
 import { Explain } from './Explain'
 import { Content } from './Reader'
 import { link } from './Course'
@@ -21,7 +23,7 @@ const NAMES: Record<'de' | 'en', Record<SectionKind | 'cards' | 'practise', stri
 
 /** Shows how far the AI is with writing the course, and starts or pauses it. */
 export function WriterPanel({ course }: { course: CourseRec }) {
-  const w = useWriter()
+  const w = useWriter(), here = useSyncExternalStore(onLocal, localState), device = course.by === 'device'
   const p = useLive(async () => ({ ...(await progressOf(course.id)), on: await isOn(course.id) }), ['plan', 'lesson', 'typeset', 'file'], [course.id, w.label, w.note, w.until])
   if (!p) return null
   const all = p.topics + p.problems + p.sets + p.extras, done = p.topicsDone + p.problemsDone + p.setsDone + p.extrasDone
@@ -30,14 +32,16 @@ export function WriterPanel({ course }: { course: CourseRec }) {
   const started = p.planned || p.problemsDone > 0
   const error = !p.on && AI_ERRORS[w.note]
   return <section className="writer">
-    <div><h2>{p.on ? 'AI is writing this course' : started ? 'This course is not finished yet' : 'Turn this into a full course'}</h2>
+    <div><h2>{p.on ? device ? 'The AI on this device is writing' : 'AI is writing this course' : started ? 'This course is not finished yet' : 'Turn this into a full course'}</h2>
       {p.on ? <p className="clip">{mine ? w.until ? `${w.note}. Continues at ${new Date(w.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : w.note || w.label : 'Waiting for its turn'}</p>
         : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `AI could not write ${p.failed} ${p.failed === 1 ? 'part' : 'parts'}, so you see the original pages there. ` : ''}The rest can be written now.</p>
         : <p>AI explains every topic from your lectures and typesets all problems and solutions as clean text. Your files are sent to the free AI models for this.</p>}
       {error && <p className="bad">{error}</p>}
-      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}{p.extras ? `, tips and visuals in ${p.extrasDone} of ${p.extras}` : ''}.{p.on && ' You can study meanwhile. It goes on while akademiq is open.'}</p></>}
+      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}{p.extras ? `, tips and visuals in ${p.extrasDone} of ${p.extras}` : ''}.{p.on && ' You can study meanwhile. It goes on while akademiq is open' + (device ? ' and the screen is on.' : '.')}</p></>}
     </div>
-    {backend.signedIn() ? p.on ? <button onClick={() => void stopWriting(course.id)}>Pause</button> : <button className="main" onClick={() => void startWriting(course.id)}>{started ? 'Continue' : 'Write the course with AI'}</button> : <p>Sign in to use this.</p>}
+    {backend.signedIn() ? p.on ? <button onClick={() => void stopWriting(course.id)}>Pause</button> 
+      : device ? <div className="row">{here.size && <button className="main" onClick={() => void startWriting(course.id)}>Continue on this device</button>}<button onClick={() => void writeBy(course.id, 'cloud')}>Let the cloud AI write the rest</button></div>
+      : <button className="main" onClick={() => void startWriting(course.id)}>{started ? 'Continue' : 'Write the course with AI'}</button> : <p>Sign in to use this.</p>}
   </section>
 }
 
@@ -73,7 +77,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0])}><b>{pretty(ps[0].file.name)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p)} title={p.marker.title}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
       {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topic} first={!problems.length} />}
       {!!d.lesson?.web?.length && <section className="part web"><h2>{d.course.lang === 'de' ? 'Quellen' : 'Sources'}</h2><ol>{d.lesson.web.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol></section>}
-      {d.lesson && <p className="fine">Written by AI ({d.lesson.model}){topic.sources.length ? ` from your ${d.course.from === 'book' ? 'book' : d.course.from === 'paper' ? 'papers' : 'lecture files'}: ` : d.lesson.web?.length ? ', partly from the sources above' : ' from general knowledge, without sources'}{[...new Set(topic.sources.map(s => { const f = d.files.find(x => x.id === s.fileId); return f && `${pretty(f.name)}, pages ${s.from} to ${s.to}` }))].filter(Boolean).join('; ')}. It can contain mistakes. <button className="text" onClick={() => void rewrite(courseId, d.lesson!)}>Write this topic again</button></p>}
+      {d.lesson && <p className="fine">Written by AI ({modelName(d.lesson.model)}){topic.sources.length ? ` from your ${d.course.from === 'book' ? 'book' : d.course.from === 'paper' ? 'papers' : 'lecture files'}: ` : d.lesson.web?.length ? ', partly from the sources above' : ' from general knowledge, without sources'}{[...new Set(topic.sources.map(s => { const f = d.files.find(x => x.id === s.fileId); return f && `${pretty(f.name)}, pages ${s.from} to ${s.to}` }))].filter(Boolean).join('; ')}. {d.lesson.model.startsWith('device:') ? 'A small AI makes mistakes more often, so check what matters.' : 'It can contain mistakes.'} <button className="text" onClick={() => void rewrite(courseId, d.lesson!)}>Write this topic again</button>{d.lesson.model.startsWith('device:') && backend.signedIn() && <> <button className="text" onClick={() => void rewrite(courseId, d.lesson!, true)}>Write it with the cloud AI</button></>}</p>}
       {next && <a className="button main-link" href={`#/c/${courseId}/t/${next.id}`}>Next: {next.title}</a>}
     </article>
   </main>
@@ -102,7 +106,7 @@ function DropSet({ file }: { file: FileRec }) {
 }
 
 /** Clears the lesson, which puts it back in line. */
-async function rewrite(courseId: string, l: LessonRec) { await db.remove('lesson', l.id); await startWriting(courseId) }
+async function rewrite(courseId: string, l: LessonRec, cloud = false) { await db.remove('lesson', l.id); if (cloud) await writeBy(courseId, 'cloud'); else await startWriting(courseId) }
 
 function Cards({ lesson }: { lesson: LessonRec }) {
   const [i, setI] = useState(0), [open, setOpen] = useState(false)

@@ -9,6 +9,8 @@ import { insertAfter, paragraphs } from './visuals'
 import { separate, unsplit } from './separate'
 import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
+import { lessonHere } from './small'
+import { hasLocal } from './local'
 import { syncSoon } from './sync'
 import type { CourseRec, FileRec, PlanRec, Source, Topic, TypesetRec } from './types'
 
@@ -49,6 +51,8 @@ export async function separateMissing(courseId: string) {
   for (const f of todo) found += await separate(f.id, ai)
   if (found && finished && ai) await startWriting(courseId)
 }
+/** Leaves the rest of a course to the cloud, or gives it to the AI on this device. */
+export async function writeBy(courseId: string, by: 'cloud' | 'device') { await db.update('course', courseId, c => { const { by: _, ...rest } = c!; return by === 'device' ? { ...rest, by } : rest }); await startWriting(courseId) }
 export async function stopWriting(courseId: string) { await db.setMeta(`write:${courseId}`, false); if (state.courseId === courseId) set({ note: 'Pausing after this step' }); wake?.() }
 /** Moves the sheet of a problem to the front of the line. */
 export async function writeNow(p: Problem) { first = p.key; await startWriting(p.file.courseId) }
@@ -73,6 +77,8 @@ async function work() {
     let course: CourseRec | undefined
     for (const c of await db.list('course')) if (!c.deleted && (await isOn(c.id))) { course = c; break }
     if (!course) return
+    // After a crash the model is turned off, so this also keeps a course from closing the app again and again.
+    if (course.by === 'device' && !hasLocal()) { await db.setMeta(`write:${course.id}`, false); set({ note: 'nomodel' }); return }
     const unit = await nextUnit(course)
     if (!unit) { await db.setMeta(`write:${course.id}`, false); continue }
     set({ courseId: course.id, label: unit.label, until: 0, note: '' })
@@ -249,6 +255,11 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
 }
 
 async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[]) {
+  if (course.by === 'device') {
+    const l = await lessonHere(course, topic, label => set({ label }))
+    await db.put('lesson', { id: `${course.id}/${topic.id}`, courseId: course.id, ...l, images: [], extras: true, from: pagesKey(topic), at: Date.now() })
+    return
+  }
   const pages: Source[] = [], text: string[] = []
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)

@@ -32,6 +32,8 @@ export interface CourseRec {
   extras?: boolean
   /** AI adds practice problems to every topic. */
   practice?: boolean
+  /** Written by the AI on a device, not by the cloud. */
+  by?: 'device'
   /** What the person says about the course. The AI takes it into account. */
   info?: string
   /** False if the person does not want AI to write this course. */

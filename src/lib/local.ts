@@ -49,6 +49,7 @@ export async function precision(): Promise<'f16' | 'f32' | null> {
 }
 const dropModels = (but?: Size) => dropFiles((Object.keys(MODELS) as Size[]).filter(k => k !== but).map(k => MODELS[k].id))
 export const hasModel = (size: Size) => hasFiles(MODELS[size].id)
+export const hasLocal = () => !!now.size
 export const canRun = async () => (await precision()) !== null
 
 /** The two kinds of models need different programs, which speak the same language. */
@@ -118,7 +119,14 @@ export async function turnOff(note = '') {
 // Frees the memory when nothing was asked for a while.
 function rest() { clearTimeout(idle); idle = window.setTimeout(sleep, 180_000) }
 
+// The models can only do one thing at a time, for example when a term is explained while a course is being written.
+let line: Promise<unknown> = Promise.resolve()
 function put(system: string, user: string, max = 400, schema?: object): Promise<string> {
+  const mine = worker, next = line.then(() => { if (worker !== mine) throw new Error('stopped'); return send(system, user, max, schema) })
+  line = next.catch(() => {})
+  return next
+}
+function send(system: string, user: string, max: number, schema?: object): Promise<string> {
   mark(`${active} answering`)
   return new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user, max, schema }) }).finally(unmark)
 }
@@ -130,7 +138,7 @@ export async function askLocal(system: string, user: string, max = 400, schema?:
   try {
     const text = await Promise.race([
       wake(size).then(() => put(system, user, max, schema)),
-      new Promise<string>((_, no) => { late = window.setTimeout(() => no(new Error('slow')), 60_000 + max * 200) }),
+      new Promise<string>((_, no) => { late = window.setTimeout(() => no(new Error('slow')), 120_000 + max * 200) }),
     ])
     rest()
     const t = text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()

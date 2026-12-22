@@ -16,6 +16,7 @@ Turns a Moodle course zip, or any PDFs and photos, into a private study course w
 | Explaining selected terms | `src/ui/Explain.tsx`, `src/lib/terms.ts` |
 | AI on the device (experiment) | `src/lib/local.ts`, `local.worker.ts`, `bit.worker.ts` (models with 1 or 2 bits per weight), `store.ts` (their downloads) |
 | Drawing test: which small AI can draw on this device | `src/lib/drawing.ts` (tasks and checks), `lab.ts`, `src/ui/Lab.tsx`; model descriptions in `public/models/` come from bitgpu (MIT), same version as the package |
+| Courses written on the device: small steps, from Wikipedia | `src/lib/small.ts` |
 | Tips, plots and diagrams in topics | `src/lib/visuals.ts`, `src/ui/Visual.tsx` |
 | AI practice problems | `src/lib/practice.ts` |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |

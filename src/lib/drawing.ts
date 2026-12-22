@@ -47,7 +47,7 @@ export const TASKS: Task[] = [
 ]
 
 /** Closes an answer that broke off after a complete part. */
-function whole(a: string): string {
+export function whole(a: string): string {
   const open: string[] = []
   let quoted = false, best = ''
   for (let i = 0; i < a.length; i++) {

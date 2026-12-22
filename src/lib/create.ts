@@ -4,6 +4,7 @@ import * as db from './db'
 import { sha256, shortId } from './importer'
 import { problemsOf } from './course'
 import { readOutline, type DraftTopic } from './parse'
+import { outlineHere } from './small'
 import { syncSoon } from './sync'
 import { startWriting } from './writer'
 import type { DocText } from './split'
@@ -23,6 +24,9 @@ export async function suggestTopics(what: string, syllabus: string, level: Level
   if (!r.topics.length) throw new Error('no topics')
   return { title: r.title || what.trim(), topics: r.topics }
 }
+
+/** The same, by the AI on this device. */
+export const suggestHere = (what: string, syllabus: string, level: Level, size: keyof typeof SIZES, lang: 'de' | 'en') => outlineHere(what, syllabus, level, SIZES[size], lang)
 
 export interface PaperFile { name: string; blob: Blob; doc: DocText }
 export async function suggestForPapers(papers: PaperFile[], level: Level, lang: 'de' | 'en') {
@@ -58,7 +62,7 @@ function assign(topics: Topic[], book: FileRec, files: FileRec[]) {
   }
 }
 
-export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; topics: DraftTopic[]; files: { name: string; blob: Blob }[]; exercises?: Exercises }
+export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; topics: DraftTopic[]; files: { name: string; blob: Blob }[]; exercises?: Exercises }
 export async function createCourse(s: NewCourseSpec): Promise<string> {
   const id = 'c' + (await shortId(crypto.randomUUID())), now = Date.now(), files: FileRec[] = []
   for (const [i, f] of s.files.entries()) {
@@ -71,7 +75,7 @@ export async function createCourse(s: NewCourseSpec): Promise<string> {
   if (extra.length) assign(topics, files[0], extra)
   if (files.length) await db.put('file', ...files, ...extra)
   await db.put('plan', { id, courseId: id, topics, known: [...files, ...extra].map(f => f.id), model: '', at: now })
-  await db.put('course', { id, title: s.title.trim() || 'New course', lang: s.lang, moodleKey: null, createdAt: now, importedAt: now, ai: true, from: s.from, practice: s.practice, info: notes(s.level, s.notes ?? '') })
+  await db.put('course', { id, title: s.title.trim() || 'New course', lang: s.lang, moodleKey: null, createdAt: now, importedAt: now, ai: true, from: s.from, practice: s.practice, ...(s.by ? { by: s.by } : {}), info: notes(s.level, s.notes ?? '') })
   await startWriting(id)
   syncSoon(200)
   return id
