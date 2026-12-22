@@ -6,7 +6,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "akademiq.app", "custom_domain": true }],
-  "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/download/*"] },
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/download/*"] },
   "d1_databases": [{ "binding": "DB", "database_name": "akademiq", "database_id": "221b826c-0777-4484-ad8b-ef54f0ad886b", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "akademiq-files" }],
   // Secrets, set in the Cloudflare dashboard and never here: GEMINI_API_KEY, OPENROUTER_API_KEY

@@ -6,5 +6,9 @@
 /update/*
   Access-Control-Allow-Origin: https://localhost
   Cache-Control: no-cache
-/assets/*
+/boot.js
+  Cache-Control: no-cache
+/heal.js
+  Cache-Control: no-cache
+/static/*
   Cache-Control: public, max-age=31536000, immutable

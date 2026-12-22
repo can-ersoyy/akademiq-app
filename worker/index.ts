@@ -3,7 +3,7 @@ import { admin } from './admin'
 import { app, download } from './app'
 import { ai } from './ai'
 import { files } from './files'
-import { HttpError, json } from './http'
+import { HttpError, json, readText } from './http'
 import { limitsOf, usageOf } from './limits'
 import { records } from './records'
 
@@ -14,7 +14,12 @@ export default {
   async fetch(req, env, ctx): Promise<Response> {
     const url = new URL(req.url)
     if (url.pathname === '/download/akademiq.apk') return download(env)
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
+    if (!url.pathname.startsWith('/api/')) {
+      // Only pages fall back to the app. A missing file must be an error: a page in its place would be
+      // stored as if it were the program, and the device then shows nothing.
+      const page = req.method === 'GET' && !/\.[a-z0-9]{1,12}$/i.test(url.pathname) && !url.pathname.startsWith('/static/')
+      return page ? env.ASSETS.fetch(new URL('/', url)) : new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    }
     const origin = req.headers.get('Origin')
     const cors: Record<string, string> = origin && ORIGINS.has(origin)
       ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {}
@@ -35,6 +40,11 @@ export default {
 } satisfies ExportedHandler<Env>
 
 async function route(req: Request, env: Env, path: string[], url: URL, ctx: ExecutionContext): Promise<Response> {
+  if (path[0] === 'oops' && req.method === 'POST') {
+    const text = (await readText(req, 4000)).slice(0, 1000)
+    await env.DB.batch([env.DB.prepare('INSERT INTO oops (at, text, agent) VALUES (?, ?, ?)').bind(Date.now(), text, (req.headers.get('User-Agent') ?? '').slice(0, 200)), env.DB.prepare('DELETE FROM oops WHERE id <= (SELECT max(id) FROM oops) - 200')])
+    return json({})
+  }
   if (path[0] === 'app') return app(req, env)
   const open = await account(req, env, path[0])
   if (open) return open
