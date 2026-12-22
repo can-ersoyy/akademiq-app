@@ -1,12 +1,17 @@
-import type { LessonRec, SectionKind, Topic } from './types'
+import type { Category, LessonRec, SectionKind, Topic } from './types'
 
 /** Reads the topic list the AI returns. Every problem ends up in exactly one topic. */
-export function readPlan(text: string, files: { id: string; pages: number }[], problems: string[]): Topic[] {
-  const topics: Topic[] = [], taken = new Set<string>()
+export function readPlan(text: string, files: { id: string; pages: number }[], problems: string[], existing: Topic[] = []): Topic[] {
+  const topics: Topic[] = existing.map(t => ({ ...t, sources: [...t.sources], problems: [...t.problems] })), taken = new Set<string>()
+  let cur: Topic | undefined
   for (const line of text.split('\n')) {
     const [head, ...rest] = line.replace(/^[\s*>#`-]+/, '').split('|').map(x => x.trim().replace(/\*\*/g, ''))
-    if (/^TOPIC$/i.test(head) && rest[0]) topics.push({ id: `t${topics.length + 1}`, title: rest[0].slice(0, 140), summary: (rest[1] ?? '').slice(0, 400), sources: [], problems: [] })
-    const t = topics[topics.length - 1]
+    if (/^TOPIC$/i.test(head) && rest[0]) {
+      const old = /^T(\d+)\b/.exec(rest[0]), is = existing.length && old ? topics[Number(old[1]) - 1] : undefined
+      if (is) cur = is
+      else { let n = topics.length + 1; while (topics.some(x => x.id === `t${n}`)) n++; cur = { id: `t${n}`, title: rest[0].slice(0, 140), summary: (rest[1] ?? '').slice(0, 400), sources: [], problems: [] }; topics.push(cur) }
+    }
+    const t = cur
     if (!t) continue
     if (/^PAGES$/i.test(head)) {
       const f = files[Number(/\d+/.exec(rest[0] ?? '')?.[0]) - 1], [a, b] = (rest[1]?.match(/\d+/g) ?? []).map(Number)
@@ -15,6 +20,21 @@ export function readPlan(text: string, files: { id: string; pages: number }[], p
     if (/^PROBLEMS$/i.test(head)) for (const m of (rest.join(',')).matchAll(/P?(\d+)(?:\s*[-–]\s*P?(\d+))?/g)) for (let n = Number(m[1]); n <= Math.min(Number(m[2] ?? m[1]), problems.length); n++) { const k = problems[n - 1]; if (k && !taken.has(k)) { taken.add(k); t.problems.push(k) } }
   }
   return topics.filter(t => t.sources.length || t.problems.length)
+}
+
+export interface Sorted { category: Category; to: string | null; title: string }
+const CATS = new Set<string>(['lecture', 'exercise', 'exam', 'solution', 'hint', 'supplement', 'other'])
+/** Reads how the AI sorted uploaded files: number of the file to its type, sheet and title. */
+export function readSorting(text: string): { course: string; files: Map<number, Sorted> } {
+  const files = new Map<number, Sorted>()
+  let course = ''
+  for (const line of text.split('\n')) {
+    const [head, ...r] = line.replace(/^[\s*>#`-]+/, '').split('|').map(x => x.trim().replace(/[*`"]/g, ''))
+    if (/^COURSE$/i.test(head)) course = (r[0] ?? '').slice(0, 120)
+    const n = /^F(\d+)$/i.exec(head), c = r[0]?.toLowerCase()
+    if (n && CATS.has(c)) files.set(Number(n[1]), { category: c as Category, to: /^[FS]\d+$/i.test(r[1] ?? '') ? r[1].toUpperCase() : null, title: (r[2] ?? '').replace(/[/\\:*?<>|]/g, ' ').replace(/\s+/g, ' ').slice(0, 90).trim() })
+  }
+  return { course, files }
 }
 
 const KINDS: Record<string, SectionKind> = { IDEA: 'idea', EXPLANATION: 'explanation', FORMULAS: 'formulas', EXAMPLE: 'example', MISTAKES: 'mistakes' }

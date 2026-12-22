@@ -12,7 +12,7 @@ import { go, useLive } from './hooks'
 import { link } from './Course'
 import { Content } from './Reader'
 import { useWriter } from './Topics'
-import { writeNow } from '../lib/writer'
+import { preferNow, writeNow } from '../lib/writer'
 import { backend } from '../lib/backend'
 
 type Hist = { undo: boolean; redo: boolean }
@@ -149,6 +149,7 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) setInked(w.length) }, () => {}); run(); const off = db.onChange(k => { if (k === 'ink') run() }); return () => { live = false; off() } }, [problem, work])
 
   const [wait, setWait] = useState(false)
+  useEffect(() => { if (typeset === undefined && backend.signedIn() && course.ai !== false) { const t = setTimeout(() => void preferNow(problem).then(on => { if (on) setWait(true) }), 900); return () => clearTimeout(t) } }, [typeset, problem, course.ai])
   const resize = (d: number) => { const n = Math.round((size + d) * 10) / 10; setSize(n); localStorage.setItem('akademiq-text', String(n)) }
   const at = problems.indexOf(problem), done = progress?.status === 'done'
   const tabs: [string, string][] = [['problem', 'Problem'], ['sheet', file.category === 'exam' ? 'Whole exam' : 'Whole sheet'], ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]

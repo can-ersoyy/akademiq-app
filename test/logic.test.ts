@@ -51,13 +51,19 @@ it('accepts an Android upload only from this repo', async () => {
   for (const bad of [{ repository: 'evil/akademiq-app' }, { ref: 'refs/heads/x' }, { aud: 'x' }, { exp: 1 }, { iss: 'x' }]) expect(await verifyBuild(await sign({ ...good, ...bad }), keys)).toBe(false)
   const t = (await sign(good)).split('.'); t[1] = b64(JSON.stringify({ ...good, x: 1 })); expect(await verifyBuild(t.join('.'), keys)).toBe(false)
 })
-import { coverage, readLesson, readPlan, readTypeset } from '../src/lib/parse'
+import { coverage, readLesson, readPlan, readSorting, readTypeset } from '../src/lib/parse'
 import { restAfter } from '../worker/ai'
 describe('AI answers', () => {
   it('reads a topic plan and gives each problem to one topic', () => {
     const t = readPlan('Sure!\n**TOPIC** | Linear models | Fit a line\nPAGES | File 2 | 3-900\nPROBLEMS | P1, P2-P4, P99\nTOPIC | Trees | x\nPROBLEMS | P4, 5\nTOPIC | Empty | y', [{ id: 'a', pages: 9 }, { id: 'b', pages: 40 }], ['k1', 'k2', 'k3', 'k4', 'k5'])
     expect(t.map(x => [x.title, x.sources, x.problems])).toEqual([['Linear models', [{ fileId: 'b', from: 3, to: 40 }], ['k1', 'k2', 'k3', 'k4']], ['Trees', [], ['k5']]])
   })
+  it('adds new material to existing topics', () => {
+    const old = [{ id: 't1', title: 'A', summary: '', sources: [{ fileId: 'a', from: 1, to: 2 }], problems: ['x'] }]
+    const t = readPlan('TOPIC | T1 | \nPROBLEMS | P1\nTOPIC | New one | y\nPAGES | 1 | 1-5', [{ id: 'b', pages: 5 }], ['k1'], old)
+    expect(t.map(x => [x.id, x.title, x.problems, x.sources.length])).toEqual([['t1', 'A', ['x', 'k1'], 1], ['t2', 'New one', [], 1]]); expect(old[0].problems).toEqual(['x'])
+  })
+  it('reads how files were sorted', () => { const s = readSorting('COURSE | Lineare Algebra\nF1 | exam | - | Klausur SS23\n- **F2** | solution | f1 | Lösung: SS23\nF3 | nonsense | - | x'); expect(s.course).toBe('Lineare Algebra'); expect([...s.files]).toEqual([[1, { category: 'exam', to: null, title: 'Klausur SS23' }], [2, { category: 'solution', to: 'F1', title: 'Lösung SS23' }]]) })
   it('reads lessons and cards', () => { const l = readLesson('=== IDEA ===\nI\n=== EXPLANATION ===\n### A\ntext $a=b$\n=== CARDS ===\nQ: What?\nA: This,\nand that.\n\nQ: Why $x$?\nA: Because.\n=== END ===')!; expect(l.sections.map(s => s.kind)).toEqual(['idea', 'explanation']); expect(l.cards).toEqual([{ q: 'What?', a: 'This,\nand that.' }, { q: 'Why $x$?', a: 'Because.' }]); expect(readLesson('no markers')).toBeNull() })
   it('drops a problem that was cut off', () => { const s = '=== PROBLEM 1 ===\none\n=== SOLUTION 1 ===\nnone\n=== PROBLEM 2 ===\ntw'; expect([...readTypeset(s, true)]).toEqual([[1, { text: 'one', solution: '' }]]); expect(readTypeset(s, false).size).toBe(2) })
   it('notices missing text', () => { const pdf = 'Bestimmen Sie die Differentialgleichung zur Beschreibung des Motors. Eingangsgröße sei die Eingangsspannung, Ausgangs-\ngröße sei das Drehmoment'; expect(coverage(pdf, '**a)** Bestimmen Sie die Differentialgleichung zur Beschreibung des Motors. Eingangsgröße sei die Eingangsspannung, Ausgangsgröße sei das Drehmoment')).toBe(1); expect(coverage(pdf, 'Bestimmen Sie die Gleichung')).toBeLessThan(0.3) })

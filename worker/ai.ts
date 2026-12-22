@@ -7,8 +7,8 @@ import { readSettings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-const MODES: Mode[] = ['check', 'solve', 'plan', 'lesson', 'typeset']
-const WRITING = new Set<Mode>(['plan', 'lesson', 'typeset'])
+const MODES: Mode[] = ['check', 'solve', 'plan', 'sort', 'lesson', 'typeset']
+const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset'])
 type Part = { text: string } | { image: Uint8Array }
 interface Answer { text: string; model: string; cut: boolean; tin: number; tout: number }
 class Failed extends Error { constructor(message: string, public rest = 0) { super(message) } }
@@ -106,7 +106,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   const now = Date.now(), writing = WRITING.has(a.mode)
   const [set, limits, resting] = await Promise.all([
     readSettings(env),
-    env.DB.prepare('SELECT checks_limit c, writes_limit w FROM users WHERE id = ?').bind(user.id).first<{ c: number | null; w: number | null }>(),
+    env.DB.prepare('SELECT owner, checks_limit c, writes_limit w FROM users WHERE id = ?').bind(user.id).first<{ owner: number; c: number | null; w: number | null }>(),
     env.DB.prepare('SELECT model, until FROM ai_rest WHERE until > ?').bind(now).all<{ model: string; until: number }>(),
   ])
   const models = writing ? set.write : set.check
@@ -116,7 +116,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
 
   const column = writing ? 'writes' : 'used'
   const used = await env.DB.prepare(`INSERT INTO ai_usage (user_id, day, used, writes) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET ${column} = ${column} + 1 RETURNING ${column} n`).bind(user.id, new Date(now).toISOString().slice(0, 10), writing ? 0 : 1, writing ? 1 : 0).first<{ n: number }>()
-  if ((used?.n ?? 0) > ((writing ? limits?.w : limits?.c) ?? (writing ? set.writesPerDay : set.checksPerDay))) return json({ error: 'daily', retryAt: Date.parse(new Date(now + 86_400_000).toISOString().slice(0, 10)) + 60_000 }, 429)
+  if ((used?.n ?? 0) > ((writing ? limits?.w : limits?.c) ?? (limits?.owner ? Infinity : writing ? set.writesPerDay : set.checksPerDay))) return json({ error: 'daily', retryAt: Date.parse(new Date(now + 86_400_000).toISOString().slice(0, 10)) + 60_000 }, 429)
 
   const p: Part[] = [{ text: prompt(a) }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
   if (a.context) p.push({ text: `MATERIAL:\n"""\n${String(a.context).slice(0, writing ? 160_000 : 4000)}\n"""` })

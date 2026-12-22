@@ -3,11 +3,11 @@ import { backend } from '../lib/backend'
 import { Icon } from './bits'
 import { go } from './hooks'
 
-interface AiSettings { check: string[]; write: string[]; checksPerDay: number; writesPerDay: number; storageMb: number }
-interface UserRow { id: string; email: string; owner: number; created: number; blocked: number; checks_limit: number | null; writes_limit: number | null; storage_mb: number | null; seen: number | null; bytes: number; courses: number; checks_today: number; writes_today: number; month: number }
+interface AiSettings { check: string[]; write: string[]; checksPerDay: number; writesPerDay: number; storageMb: number; courses: number }
+interface UserRow { id: string; email: string; owner: number; created: number; blocked: number; checks_limit: number | null; writes_limit: number | null; storage_mb: number | null; courses_limit: number | null; seen: number | null; bytes: number; courses: number; checks_today: number; writes_today: number; month: number }
 interface Data { settings: AiSettings; users: UserRow[]; models: { model: string; ok: number; failed: number; ok_day: number; failed_day: number; tin: number; tout: number; ms: number | null }[]; errors: { at: number; model: string; mode: string; note: string }[]; rest: { model: string; until: number; note: string }[]; bytes: number; keys: { gemini: boolean; openrouter: boolean } }
 
-const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`)
+const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`)
 const short = (m: string) => m.slice(m.indexOf(':') + 1)
 const time = (t: number) => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -32,10 +32,11 @@ export function Admin() {
           <div className="two"><Models title="Checking work and solutions" list={draft.check} offer={offer} data={d} onChange={check => set({ check })} /><Models title="Writing courses" list={draft.write} offer={offer} data={d} onChange={write => set({ write })} /></div>
           {router?.limit !== undefined && <p className="fine">OpenRouter free requests today: {router.used ?? 0} of {router.limit}. Gemini does not report what is left, so a model shows its limit once it is reached.</p>}
         </section>
-        <section><h2>Limits per user</h2><div className="limits">
+        <section><h2>Limits per user</h2><p>They apply to everyone except you. You can set other limits for single users below.</p><div className="limits">
+          <label>Courses<input type="number" min="0" value={draft.courses} onChange={e => set({ courses: Number(e.target.value) })} /></label>
+          <label>Storage in MB, all courses together<input type="number" min="0" max="9000" value={draft.storageMb} onChange={e => set({ storageMb: Number(e.target.value) })} /></label>
           <label>Checks per day<input type="number" min="0" value={draft.checksPerDay} onChange={e => set({ checksPerDay: Number(e.target.value) })} /></label>
-          <label>Course-writing requests per day<input type="number" min="0" value={draft.writesPerDay} onChange={e => set({ writesPerDay: Number(e.target.value) })} /></label>
-          <label>Storage in MB<input type="number" min="0" max="9000" value={draft.storageMb} onChange={e => set({ storageMb: Number(e.target.value) })} /></label></div>
+          <label>Course-writing requests per day<small>A whole course needs about 35 to 80.</small><input type="number" min="0" value={draft.writesPerDay} onChange={e => set({ writesPerDay: Number(e.target.value) })} /></label></div>
           <div className="row"><button className="main" onClick={() => void save()}>Save models and limits</button>{saved && <span className={saved === 'Saved.' ? 'good' : 'bad'} role="status">{saved}</span>}</div>
         </section>
         <section><h2>Users</h2><p>{mb(d.bytes)} of 9 GB storage used by everyone.</p>
@@ -59,9 +60,9 @@ function Models({ title, list, offer, data, onChange }: { title: string; list: s
 }
 
 function User({ u, s, onSaved }: { u: UserRow; s: AiSettings; onSaved: () => void }) {
-  const [edit, setEdit] = useState(false), [v, setV] = useState({ checks_limit: u.checks_limit ?? '', writes_limit: u.writes_limit ?? '', storage_mb: u.storage_mb ?? '' } as Record<string, string | number>), [bad, setBad] = useState(false)
+  const [edit, setEdit] = useState(false), [v, setV] = useState({ checks_limit: u.checks_limit ?? '', writes_limit: u.writes_limit ?? '', storage_mb: u.storage_mb ?? '', courses_limit: u.courses_limit ?? '' } as Record<string, string | number>), [bad, setBad] = useState(false)
   const send = async (blocked: number) => { try { await backend.adminSet('user', { id: u.id, blocked, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === '' ? null : Number(x)])) }); setEdit(false); onSaved() } catch { setBad(true) } }
-  const field = (k: string, label: string, usual: number) => <label>{label}<input type="number" min="0" placeholder={`${usual} (standard)`} value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} /></label>
-  return <><tr className={u.blocked ? 'off' : ''}><td>{u.email}{u.owner ? <small> Owner</small> : ''}{u.blocked ? <small className="bad"> Paused</small> : ''}</td><td>{u.courses}</td><td>{mb(u.bytes)}</td><td>{u.checks_today} of {u.checks_limit ?? s.checksPerDay}</td><td>{u.writes_today} of {u.writes_limit ?? s.writesPerDay}</td><td>{u.month}</td><td>{u.seen ? new Date(u.seen).toLocaleDateString() : 'Never'}</td><td><button className="text" onClick={() => setEdit(!edit)}>{edit ? 'Close' : 'Change'}</button></td></tr>
-    {edit && <tr><td colSpan={8}><div className="limits">{field('checks_limit', 'Checks per day', s.checksPerDay)}{field('writes_limit', 'Writing per day', s.writesPerDay)}{field('storage_mb', 'Storage in MB', s.storageMb)}</div><div className="row"><button className="main" onClick={() => void send(u.blocked)}>Save limits</button>{!u.owner && <button className={u.blocked ? '' : 'danger'} onClick={() => void send(u.blocked ? 0 : 1)}>{u.blocked ? 'Allow again' : 'Pause account'}</button>}{bad && <span className="bad">Not saved.</span>}</div></td></tr>}</>
+  const field = (k: string, label: string, usual: number) => <label>{label}<input type="number" min="0" placeholder={u.owner ? 'No limit' : `${usual} (standard)`} value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} /></label>
+  return <><tr className={u.blocked ? 'off' : ''}><td>{u.email}{u.owner ? <small> Owner</small> : ''}{u.blocked ? <small className="bad"> Paused</small> : ''}</td><td>{u.courses}{u.owner && u.courses_limit === null ? '' : ` of ${u.courses_limit ?? s.courses}`}</td><td>{mb(u.bytes)}{u.owner && u.storage_mb === null ? '' : ` of ${u.storage_mb ?? s.storageMb} MB`}</td><td>{u.checks_today}{u.owner && u.checks_limit === null ? '' : ` of ${u.checks_limit ?? s.checksPerDay}`}</td><td>{u.writes_today}{u.owner && u.writes_limit === null ? '' : ` of ${u.writes_limit ?? s.writesPerDay}`}</td><td>{u.month}</td><td>{u.seen ? new Date(u.seen).toLocaleDateString() : 'Never'}</td><td><button className="text" onClick={() => setEdit(!edit)}>{edit ? 'Close' : 'Change'}</button></td></tr>
+    {edit && <tr><td colSpan={8}><div className="limits">{field('courses_limit', 'Courses', s.courses)}{field('storage_mb', 'Storage in MB', s.storageMb)}{field('checks_limit', 'Checks per day', s.checksPerDay)}{field('writes_limit', 'Writing per day', s.writesPerDay)}</div><div className="row"><button className="main" onClick={() => void send(u.blocked)}>Save limits</button>{!u.owner && <button className={u.blocked ? '' : 'danger'} onClick={() => void send(u.blocked ? 0 : 1)}>{u.blocked ? 'Allow again' : 'Pause account'}</button>}{bad && <span className="bad">Not saved.</span>}</div></td></tr>}</>
 }

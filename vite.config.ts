@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { bundle } from './bundle'
+import { bundle } from './bundle.ts'
 
 const git = (f: string) => { try { return execSync(`git log -1 --format=${f}`).toString().trim() } catch { return '' } }
 const build = {

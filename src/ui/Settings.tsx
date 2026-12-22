@@ -35,6 +35,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <h1>Settings</h1>
       <section><h2>Account</h2>
         {user ? <><p>Signed in as {user.email}. Only you can open your courses.</p>
+          <Room />
           {s.state === 'error' && <p className="bad">{s.note}</p>}
           <div className="row"><button onClick={() => void syncNow()}>{s.state === 'busy' ? s.note : 'Sync now'}</button>{s.state === 'off' && <button onClick={onAccount}>Sign in again</button>}<button onClick={onSignOut}>Sign out</button></div>
           <Danger user={user} onGone={onSignOut} />
@@ -91,4 +92,12 @@ export function GetApp() {
   useEffect(() => { backend.androidApp().then(setApp, () => {}) }, [])
   if (!app?.build) return <p>The download is not available right now.</p>
   return <><p>For tablets and phones with Android. It opens without a browser and works offline.</p><div className="row"><a className="button" href={APK}>Download for Android ({(app.size / 1e6).toFixed(0)} MB)</a></div><p><small>Android asks you once to allow installing apps from your browser. Sign in with the same account and your courses appear. After that, the app updates itself.</small></p></>
+}
+
+function Room() {
+  const [r, setR] = useState<Awaited<ReturnType<typeof backend.limits>> | null>(null)
+  useEffect(() => { backend.limits().then(setR, () => {}) }, [])
+  if (!r) return null
+  const mb = (n: number) => Math.round(n / 1024 ** 2)
+  return <p>{r.used.courses}{r.limit.courses < 1000 ? ` of ${r.limit.courses}` : ''} courses and {mb(r.used.bytes)} of {mb(r.limit.bytes)} MB in use.</p>
 }

@@ -24,6 +24,8 @@ export interface CourseRec {
   moodleKey: string | null
   createdAt: number
   importedAt: number
+  /** False if the person does not want AI to write this course. */
+  ai?: boolean
   deleted?: boolean
 }
 
@@ -42,6 +44,8 @@ export interface FileRec {
   forId: string | null
   /** Set once the person corrects the sorting: imports then leave it alone. */
   sortedByHand?: boolean
+  /** Sorted by the AI from its content: file names then no longer decide. */
+  sortedByAi?: boolean
   markers: Marker[]
   bands: PageBand[]
   splitByHand?: boolean
@@ -104,9 +108,13 @@ export interface Source { sha: string; page: number }
 
 export interface Topic { id: string; title: string; summary: string; sources: { fileId: string; from: number; to: number }[]; problems: string[] }
 /** The table of contents that the AI made for a course. */
-export interface PlanRec { id: string; courseId: string; topics: Topic[]; model: string; at: number }
+export interface PlanRec { id: string; courseId: string; topics: Topic[];
+  /** Files that were considered. Others are new and still have to find their topic. */
+  known?: string[]; model: string; at: number }
 export type SectionKind = 'idea' | 'explanation' | 'formulas' | 'example' | 'mistakes'
-export interface LessonRec { id: string; courseId: string; sections: { kind: SectionKind; text: string }[]; cards: { q: string; a: string }[]; images: Source[]; model: string; at: number }
+export interface LessonRec { id: string; courseId: string; sections: { kind: SectionKind; text: string }[]; cards: { q: string; a: string }[]; images: Source[];
+  /** The lecture pages it was written from. */
+  from?: string; model: string; at: number }
 /** A problem and its official solution as real text. */
 export interface TypesetRec {
   id: string

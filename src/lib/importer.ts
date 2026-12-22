@@ -1,13 +1,16 @@
 import { BlobReader, BlobWriter, ZipReader, type Entry } from '@zip.js/zip.js'
 import { bestSheet, classify, guessLang, lectureFolder, sheetByFolder, type Sheet } from './classify'
+import { backend } from './backend'
 import * as db from './db'
 import { loadPdf } from './pdf'
+import { photoToPdf } from './photo'
+import { sortWithAi, type Draft } from './sorter'
 import { readText } from './pdftext'
 import { findBands, introOf, splitProblems, type DocText } from './split'
 import type { CourseRec, FileRec, InkRec } from './types'
 
-export interface ZipInfo { title: string; moodleKey: string | null; stamp: string }
-export interface ImportResult { courseId: string; added: number; changed: number; same: number; moved: number }
+export interface ZipInfo { title: string; moodleKey: string | null; stamp: string; size: number; files: { path: string; size: number }[] }
+export interface ImportResult { courseId: string; added: number; changed: number; same: number; moved: number; /** Files the AI did not look at. */ byName?: number }
 
 const SKIP = /(^|\/)(__MACOSX\/|\._|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/
 const MIME: Record<string, string> = {
@@ -27,6 +30,22 @@ async function entriesOf(blob: Blob): Promise<FileEntry[]> {
   return all.filter((e): e is FileEntry => !e.directory && !SKIP.test(e.filename))
 }
 
+export const isZip = (f: File) => /\.(zip|imscc)$/i.test(f.name) || /zip/.test(f.type)
+const LOOSE = 'Added files'
+
+/** What a selection of files holds: zips from Moodle, other zips and single files, mixed as you like. */
+export async function readSelection(files: File[]): Promise<ZipInfo & { moodle: boolean }> {
+  const out: ZipInfo & { moodle: boolean } = { title: '', moodleKey: null, stamp: '', size: 0, files: [], moodle: false }
+  for (const f of files) {
+    if (!isZip(f)) { out.size += f.size; out.files.push({ path: f.name.normalize('NFC'), size: f.size }); continue }
+    const i = await readZipInfo(f)
+    out.size += i.size; out.files.push(...i.files)
+    if (i.moodleKey && !out.moodleKey) { out.moodleKey = i.moodleKey; out.title = i.title; out.moodle = true }
+    else if (!out.title && files.length === 1) { out.title = i.title; out.moodle = i.files.length > 20 }
+  }
+  return out
+}
+
 /** Course name and Moodle address, from the index page Moodle puts into the zip. */
 export async function readZipInfo(file: File): Promise<ZipInfo> {
   let list: FileEntry[]
@@ -41,15 +60,16 @@ export async function readZipInfo(file: File): Promise<ZipInfo> {
     const link = [...doc.querySelectorAll('a')].map(a => a.getAttribute('href') ?? '').find(h => /course\/view\.php\?id=\d+/.test(h))
     if (link) { const u = new URL(link); moodleKey = `${u.host}/${u.searchParams.get('id')}` }
   }
-  return { title: title.slice(0, 200), moodleKey, stamp: /(\d{8})_\d{4}\.zip$/i.exec(file.name)?.[1] ?? '' }
+  return { title: title.slice(0, 200), moodleKey, stamp: /(\d{8})_\d{4}\.zip$/i.exec(file.name)?.[1] ?? '', size: list.reduce((n, e) => n + e.uncompressedSize, 0), files: list.map(e => ({ path: e.filename.normalize('NFC'), size: e.uncompressedSize })) }
 }
 
 interface Item { path: string; blob: Blob; mime: string }
 
-async function* unpack(file: Blob, prefix = '', depth = 0): AsyncGenerator<{ item: Item; at: number; of: number }> {
+async function* unpack(file: Blob, prefix = '', depth = 0, skip = new Set<string>()): AsyncGenerator<{ item: Item; at: number; of: number }> {
   const list = await entriesOf(file)
   for (let i = 0; i < list.length; i++) {
     const e = list[i]
+    if (skip.has(e.filename.normalize('NFC'))) continue
     const inner = e.filename.normalize('NFC').replace(/\\/g, '/').split('/').filter(p => p && p !== '..' && p !== '.').join('/')
     if (!inner || (!prefix && /^index\.html$/i.test(inner))) continue
     const ext = /\.([a-z0-9]{1,5})$/i.exec(inner)?.[1].toLowerCase() ?? ''
@@ -84,9 +104,33 @@ export async function splitFile(blob: Blob): Promise<Pick<FileRec, 'markers' | '
   } finally { void pdf.loadingTask.destroy() }
 }
 
-export async function importZip(file: File, into: CourseRec | null, step: (label: string, part: number) => void): Promise<ImportResult> {
-  step('Opening the zip', 0)
-  const info = await readZipInfo(file)
+/** All files of the selection. Single files go into a folder of their own, photos become PDFs. */
+async function* collect(files: File[], skip: Set<string>): AsyncGenerator<{ item: Item; part: number; loose: boolean }> {
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i], share = 1 / files.length
+    if (isZip(f)) {
+      const loose = !(await readZipInfo(f)).moodleKey
+      for await (const x of unpack(f, '', 0, skip)) yield { item: x.item, part: (i + x.at / x.of) * share, loose }
+      continue
+    }
+    if (skip.has(f.name.normalize('NFC'))) continue
+    const inFolder = f.webkitRelativePath?.split('/').slice(0, -1).join('/')
+    let path = `${inFolder || LOOSE}/${f.name.normalize('NFC').replace(/[/\\]/g, '_')}`, blob: Blob = f
+    const ext = /\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1].toLowerCase() ?? ''
+    let mime = MIME[ext] ?? (f.type || 'application/octet-stream')
+    if (/^image\/(jpeg|png|webp)$/.test(mime)) try { blob = await photoToPdf(f); mime = blob.type; path = path.replace(/\.[a-z0-9]+$/i, '.pdf') } catch { /* stays a picture */ }
+    // Copied right away, because a picked file can disappear, for example from a cloud folder.
+    yield { item: { path, blob: new Blob([await blob.arrayBuffer()], { type: mime }), mime }, part: i * share, loose: true }
+  }
+}
+
+/**
+ * Creates a course from files, or adds them to one. Moodle zips are sorted by their names and folders;
+ * the AI looks into all other files, because their names often say little.
+ */
+export async function importFiles(selection: File[], into: CourseRec | null, step: (label: string, part: number) => void, skip = new Set<string>(), wish = '', ai = true): Promise<ImportResult> {
+  step('Opening the files', 0)
+  const info = await readSelection(selection)
   const courseId = into?.id ?? 'c' + (await shortId(info.moodleKey ?? crypto.randomUUID()))
   const known = await db.list('file', courseId)
   const byPath = new Map(known.filter(f => !f.replacedBy).map(f => [f.path, f]))
@@ -94,17 +138,19 @@ export async function importZip(file: File, into: CourseRec | null, step: (label
   const result: ImportResult = { courseId, added: 0, changed: 0, same: 0, moved: 0 }
   const files: FileRec[] = []
   const archived: FileRec[] = []
-  let order = 0
+  const drafts: (Draft & { split: Awaited<ReturnType<typeof splitFile>> | null })[] = []
+  // A Moodle zip brings its own order. Single files go to the end.
+  let order = info.moodle ? 0 : Math.max(-1, ...known.map(f => f.order)) + 1
   const samples: string[] = []
 
-  const items: { path: string; sha: string; size: number; mime: string }[] = []
-  for await (const { item, at, of } of unpack(file)) {
-    step(item.path.split('/').pop()!, (0.35 * at) / of)
+  const items: { path: string; sha: string; size: number; mime: string; loose: boolean }[] = []
+  for await (const { item, part, loose } of collect(selection, skip)) {
+    step(item.path.split('/').pop()!, 0.35 * part)
     const sha = await sha256(await item.blob.arrayBuffer())
     if (!(await db.getBlob(sha))) await db.putBlob(sha, item.blob)
-    items.push({ path: item.path, sha, size: item.blob.size, mime: item.mime })
+    items.push({ path: item.path, sha, size: item.blob.size, mime: item.mime, loose })
   }
-  if (!items.length) throw new Error('The zip is empty.')
+  if (!items.length) throw new Error('There are no files to add.')
   const paths = new Set(items.map(i => i.path))
   const inked = new Set<string>()
   for (const i of await db.list('ink', courseId)) if ((i as InkRec).strokes.length && i.id.startsWith('p:')) inked.add(i.id.split(':')[2])
@@ -114,7 +160,11 @@ export async function importZip(file: File, into: CourseRec | null, step: (label
     if (seen.has(it.path)) continue
     seen.add(it.path)
     const parts = it.path.split('/'), name = parts.pop()!, folder = parts.join('/')
-    step(name, 0.35 + (0.6 * n) / items.length)
+    step(name, 0.35 + (0.45 * n) / items.length)
+    if (it.loose) {
+      const twin = known.find(f => f.sha === it.sha && !f.replacedBy) ?? files.find(f => f.sha === it.sha)
+      if (twin) { result.same++; if (twin.deleted && !files.includes(twin)) files.push({ ...twin, deleted: false }); continue }
+    }
     let old = byPath.get(it.path)
     if (!old) {
       // The same file under a new name or in a new folder keeps its problems and handwriting.
@@ -129,19 +179,20 @@ export async function importZip(file: File, into: CourseRec | null, step: (label
     const isPdf = it.mime === 'application/pdf'
     let guess = classify(it.path, isPdf)
     let split: Awaited<ReturnType<typeof splitFile>> | null = null
-    const category = old?.sortedByHand ? old.category : guess.category
-    if (isPdf && (TEXT_FOR.has(category) || !guess.sure)) {
+    const fixed = !!(old?.sortedByHand || (old?.sortedByAi && !it.loose))
+    const category = fixed ? old!.category : guess.category
+    if (isPdf && (it.loose || TEXT_FOR.has(category) || !guess.sure)) {
       try {
         split = await splitFile((await db.getBlob(it.sha))!)
         if (!guess.sure) guess = classify(it.path, true, { landscape: split.doc.landscape, text: split.doc.lines.slice(0, 12).map(l => l.text).join(' ') })
         if (samples.length < 12) samples.push(split.doc.lines.slice(0, 80).map(l => l.text).join(' '))
       } catch { split = null }
     }
-    const finalCat = old?.sortedByHand ? old.category : guess.category
+    const finalCat = fixed ? old!.category : guess.category
     const useSplit = split && TEXT_FOR.has(finalCat)
     const rec: FileRec = {
       id: old?.id ?? 'f' + (await shortId(`${courseId}|${it.path}`)), courseId, path: it.path, name, folder, order: order++, sha: it.sha, size: it.size, mime: it.mime,
-      category: finalCat, forId: old?.sortedByHand ? old.forId : null, sortedByHand: old?.sortedByHand,
+      category: finalCat, forId: fixed ? old!.forId : null, sortedByHand: old?.sortedByHand, sortedByAi: fixed ? old?.sortedByAi : undefined,
       markers: useSplit ? split!.markers : [], bands: split?.bands ?? [], intro: useSplit ? split!.intro : undefined,
     }
     if (old) {
@@ -154,25 +205,50 @@ export async function importZip(file: File, into: CourseRec | null, step: (label
       for (const m of old.markers) if (!m.skip && !now.has(m.id) && writing.has(`${old.id}/${m.id}`) && rec.bands.length) rec.markers.push({ ...m, title: `${m.title} (not in the new version)`, page: rec.bands.length, y: 0.985 })
     } else result.added++
     files.push(rec)
+    if (isPdf && !fixed && (it.loose || !guess.sure)) drafts.push({ rec, doc: split?.doc ?? null, split })
   }
+
+  let named = ''
+  if (drafts.length) named = await lookInside(drafts, known, files, samples, wish || info.title || into?.title || '', p => step('AI is sorting the files', 0.8 + 0.15 * p), result)
 
   step('Matching solutions', 0.96)
   const kept = known.filter(f => !files.some(x => x.id === f.id))
+  const before = new Map(kept.map(f => [f.id, f.forId]))
   matchAll([...files, ...kept.filter(f => !f.deleted && !f.replacedBy)])
+  // A sheet that was just added may be the one an older solution was waiting for.
+  const rematched = kept.filter(f => f.forId !== before.get(f.id))
   const now = Date.now()
   const old = await db.get('course', courseId)
-  const lang = samples.length ? guessLang(samples.join(' ')) : old?.lang ?? guessLang(files.map(f => f.name).join(' '))
-  await db.put('file', ...files, ...archived)
-  await db.put('course', { id: courseId, title: old && !old.deleted ? old.title : info.title, lang, moodleKey: old?.moodleKey ?? info.moodleKey, createdAt: old?.createdAt ?? now, importedAt: now, deleted: false })
+  const lang = old && !old.deleted ? old.lang : samples.length ? guessLang(samples.join(' ')) : old?.lang ?? guessLang(files.map(f => f.name).join(' '))
+  await db.put('file', ...files, ...archived, ...rematched)
+  await db.put('course', { id: courseId, title: old && !old.deleted ? old.title : wish || info.title || named || 'New course', lang, moodleKey: old?.moodleKey ?? info.moodleKey, ai, createdAt: old?.createdAt ?? now, importedAt: now, deleted: false })
   step('Done', 1)
   return result
+}
+
+/** Applies what the AI says about files. If it cannot answer now, names and folders decide. */
+async function lookInside(drafts: (Draft & { split: Awaited<ReturnType<typeof splitFile>> | null })[], known: FileRec[], files: FileRec[], samples: string[], title: string, step: (p: number) => void, result: ImportResult): Promise<string> {
+  if (!backend.signedIn()) { result.byName = drafts.length; return '' }
+  step(0)
+  const sheets = [...known, ...files].filter(f => !f.deleted && !f.replacedBy && (f.category === 'exercise' || f.category === 'exam') && !drafts.some(d => d.rec.id === f.id))
+  try {
+    const { course, found } = await sortWithAi(guessLang(samples.join(' ')), title, drafts, sheets, step)
+    for (const d of drafts) {
+      const v = found.get(d.rec.id)
+      if (!v) { result.byName = (result.byName ?? 0) + 1; continue }
+      const linked = ['solution', 'hint', 'supplement'].includes(v.category), split = TEXT_FOR.has(v.category) ? d.split : null
+      Object.assign(d.rec, { category: v.category, forId: linked ? v.sheet : null, sortedByAi: true, markers: split?.markers ?? [], intro: split?.intro })
+      if (v.title) d.rec.name = v.title + (/\.[a-z0-9]+$/i.exec(d.rec.name)?.[0] ?? '')
+    }
+    return course
+  } catch { result.byName = drafts.length; return '' }
 }
 
 /** Gives every solution, hint and handout its sheet. Leaves alone what was set by hand. */
 export function matchAll(files: FileRec[]) {
   const sheets: Sheet[] = files.filter(f => f.category === 'exercise' || f.category === 'exam')
   for (const f of files) {
-    if (f.sortedByHand) continue
+    if (f.sortedByHand || (f.sortedByAi && (f.forId || !['solution', 'hint', 'supplement'].includes(f.category)))) continue
     if (f.category === 'solution' || f.category === 'hint' || f.category === 'supplement') f.forId = bestSheet(f, sheets, f.category)?.id ?? (f.category === 'supplement' ? sheetByFolder(f.folder, sheets) : null)
     else f.forId = null
     // "Lösung der Zustandsgleichungen" among lecture handouts is a topic, not the solution of a sheet.

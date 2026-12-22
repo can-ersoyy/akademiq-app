@@ -1,6 +1,6 @@
 # akademiq
 
-Turns a Moodle course zip into a private study course with room to write. Works in the browser and as an Android app, offline first.
+Turns a Moodle course zip, or any PDFs and photos, into a private study course with room to write. Works in the browser and as an Android app, offline first.
 
 ## How it fits together
 

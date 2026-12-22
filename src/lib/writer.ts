@@ -28,10 +28,25 @@ let wake: (() => void) | null = null
 let loop: Promise<void> | null = null
 
 export const isOn = async (courseId: string) => (await db.meta<boolean>(`write:${courseId}`)) === true
+/** Starts a course that AI has not touched yet, unless the person said no or another device is on it. */
+export async function autoStart(courseId: string) {
+  if (!backend.signedIn() || (await db.meta(`write:${courseId}`)) !== undefined) return
+  const c = await db.get('course', courseId)
+  if (!c || c.deleted || c.ai === false || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
+  await startWriting(courseId)
+}
 export async function startWriting(courseId: string) { await db.setMeta(`write:${courseId}`, true); await db.setMeta(`fails:${courseId}`, {}); wake?.(); go() }
 export async function stopWriting(courseId: string) { await db.setMeta(`write:${courseId}`, false); if (state.courseId === courseId) set({ note: 'Pausing after this step' }); wake?.() }
 /** Moves the sheet of a problem to the front of the line. */
 export async function writeNow(p: Problem) { first = p.key; await startWriting(p.file.courseId) }
+
+/** Same, but only while the course is being written anyway. Says if the text is on its way. */
+export async function preferNow(p: Problem): Promise<boolean> {
+  await autoStart(p.file.courseId)
+  if (!(await isOn(p.file.courseId)) || (await db.get('typeset', p.key))) return false
+  first = p.key; go()
+  return true
+}
 
 /** Continues wherever this device was writing. Call it when the app starts. */
 export function go() {
@@ -94,8 +109,14 @@ async function nextUnit(course: CourseRec): Promise<Unit | null> {
 
   const plan = await db.get('plan', course.id)
   if (!plan && ok('plan')) return { id: 'plan', label: 'Planning the topics', run: () => makePlan(course, s.lectures, sheets) }
-  const lessons = new Set((await db.list('lesson', course.id)).map(l => l.id))
-  const topic = plan?.topics.find(t => !lessons.has(`${course.id}/${t.id}`) && ok(`${course.id}/${t.id}`))
+  if (plan) {
+    const added = newFiles(plan, [...s.lectures, ...sheets])
+    const id = `extend:${added.map(f => f.id).join()}`
+    if (added.length && ok(id)) return { id, label: 'Adding the new files to the topics', run: () => makePlan(course, s.lectures.filter(f => added.includes(f)), sheets.filter(f => added.includes(f)), plan) }
+  }
+  const lessons = new Map((await db.list('lesson', course.id)).map(l => [l.id, l]))
+  const fresh = (t: Topic) => { const l = lessons.get(`${course.id}/${t.id}`); return !!l && (!l.from || l.from === pagesKey(t)) }
+  const topic = plan?.topics.find(t => !fresh(t) && ok(`${course.id}/${t.id}`))
   const lessonUnit = topic && { id: `${course.id}/${topic.id}`, label: `Writing “${topic.title}”`, run: () => writeLesson(course, topic, s.files) }
   // Topics and the problems that belong to them grow together.
   if (topic && plan) {
@@ -104,6 +125,13 @@ async function nextUnit(course: CourseRec): Promise<Unit | null> {
     return near ? typesetUnit(near) : lessonUnit!
   }
   return chunks.length ? typesetUnit(chunks[0]) : null
+}
+
+const pagesKey = (t: Topic) => t.sources.map(s => `${s.fileId}:${s.from}-${s.to}`).join()
+/** Files added after the topics were planned. */
+function newFiles(plan: PlanRec, files: FileRec[]): FileRec[] {
+  const known = new Set(plan.known ?? plan.topics.flatMap(t => [...t.sources.map(s => s.fileId), ...t.problems.map(k => k.slice(0, k.indexOf('/')))]))
+  return files.filter(f => !known.has(f.id))
 }
 
 interface Chunk { id: string; file: FileRec; problems: Problem[] }
@@ -130,17 +158,18 @@ function answerPages(p: Problem, solution: FileRec): number[] {
   return at < 0 ? [] : regionPages(solution, at)
 }
 
-export async function progressOf(courseId: string): Promise<Progress> {
+export async function progressOf(courseId: string): Promise<Progress & { added: number }> {
   const s = await shelf(courseId), plan = await db.get('plan', courseId), typeset = new Map((await db.list('typeset', courseId)).map(t => [t.id, t]))
-  const lessons = new Set((await db.list('lesson', courseId)).map(l => l.id))
+  const lessons = new Map((await db.list('lesson', courseId)).map(l => [l.id, l]))
+  const done = (t: Topic) => { const l = lessons.get(`${courseId}/${t.id}`); return !!l && (!l.from || l.from === pagesKey(t)) }
   const problems = [...s.sheets, ...s.exams].flatMap(f => problemsOf(f).map(p => current(typeset.get(p.key), f, s.solutionOf(f))))
   const fails = (await db.meta<Record<string, number>>(`fails:${courseId}`)) ?? {}
-  return { planned: !!plan, topics: plan?.topics.length ?? 0, topicsDone: plan?.topics.filter(t => lessons.has(`${courseId}/${t.id}`)).length ?? 0, problems: problems.length, problemsDone: problems.filter(Boolean).length, failed: Object.values(fails).filter(n => n >= 3).length }
+  return { planned: !!plan, topics: plan?.topics.length ?? 0, topicsDone: plan?.topics.filter(done).length ?? 0, added: plan ? newFiles(plan, [...s.lectures, ...s.sheets, ...s.exams]).length : 0, problems: problems.length, problemsDone: problems.filter(Boolean).length, failed: Object.values(fails).filter(n => n >= 3).length }
 }
 
 // The steps ---------------------------------------------------------------
 
-async function shoot(src: Source, width: number, quality: number): Promise<string> {
+export async function shoot(src: Source, width: number, quality: number): Promise<string> {
   const page = await (await pdfOf(src.sha)).getPage(src.page), v = page.getViewport({ scale: 1 }), scale = width / Math.max(v.width, v.height * 0.7)
   const cv = document.createElement('canvas')
   cv.width = Math.round(v.width * scale); cv.height = Math.round(v.height * scale)
@@ -157,8 +186,8 @@ async function textOf(sha: string): Promise<DocText> {
 }
 const strip = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[]) {
-  const files: { id: string; pages: number }[] = [], lines: string[] = ['LECTURE FILES:']
+async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[], old?: PlanRec) {
+  const files: { id: string; pages: number }[] = [], lines: string[] = [...(old ? ['EXISTING TOPICS:', ...old.topics.map((t, i) => `T${i + 1}: ${t.title}. ${t.summary}`), ''] : []), old ? 'NEW LECTURE FILES:' : 'LECTURE FILES:']
   const room = Math.floor(90_000 / Math.max(1, lectures.length))
   for (const f of lectures) {
     set({ label: `Reading ${pretty(f.name)}` })
@@ -182,9 +211,10 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
   let sheet = ''
   problems.forEach((p, i) => { if (p.file.id !== sheet) { sheet = p.file.id; lines.push(`From "${pretty(p.file.name)}" (${p.file.folder}):`) } lines.push(`P${i + 1}: ${p.marker.label} ${p.marker.title}`) })
   const r = await backend.ai({ mode: 'plan', lang: course.lang, title: course.title, context: lines.join('\n'), labels: [] }, [])
-  const topics = readPlan(r.text, files, problems.map(p => p.key))
+  const topics = readPlan(r.text, files, problems.map(p => p.key), old?.topics)
   if (!topics.length) throw new Error('no topics')
-  await db.put('plan', { id: course.id, courseId: course.id, topics, model: r.model, at: Date.now() } satisfies PlanRec)
+  const known = [...new Set([...(old?.known ?? old?.topics.flatMap(t => [...t.sources.map(s => s.fileId), ...t.problems.map(k => k.slice(0, k.indexOf('/')))]) ?? []), ...lectures.map(f => f.id), ...sheets.map(f => f.id)])]
+  await db.put('plan', { id: course.id, courseId: course.id, topics, known, model: r.model, at: Date.now() } satisfies PlanRec)
 }
 
 async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[]) {
@@ -204,7 +234,7 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[]) {
   const r = await backend.ai({ mode: 'lesson', lang: course.lang, title: topic.title, context, labels: images.map(i => `lecture page ${i.page}`) }, shots)
   const lesson = readLesson(r.text)
   if (!lesson) throw new Error('unreadable lesson')
-  await db.put('lesson', { id: `${course.id}/${topic.id}`, courseId: course.id, ...lesson, images, model: r.model, at: Date.now() })
+  await db.put('lesson', { id: `${course.id}/${topic.id}`, courseId: course.id, ...lesson, images, from: pagesKey(topic), model: r.model, at: Date.now() })
 }
 
 async function typesetChunk(course: CourseRec, file: FileRec, solution: FileRec | null, problems: Problem[]) {

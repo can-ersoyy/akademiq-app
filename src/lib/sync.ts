@@ -11,7 +11,8 @@ export const onSync = (f: () => void) => { subs.add(f); return () => { subs.dele
 function set(s: Partial<SyncState>) { state = { ...state, ...s }; subs.forEach(f => f()) }
 
 const PROBLEMS: Record<string, string> = {
-  full: 'The cloud storage is full. New files stay on this device; handwriting still syncs.',
+  full: 'Your storage is full. New files stay on this device; handwriting still syncs.',
+  courses: 'Your account has more courses on this device than it may hold. Delete one to continue syncing.',
   nofiles: 'File storage is not switched on yet. Handwriting syncs, course files stay on this device.',
 }
 /** Files above this stay on the device that imported them. */

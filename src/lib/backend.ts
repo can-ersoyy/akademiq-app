@@ -47,6 +47,8 @@ export const backend = {
   async invite(): Promise<string> { return `https://akademiq.app/#/invite/${(await post('invites', {})).code}` },
   async signOut() { await post('logout', {}).catch(() => {}); keep('') },
 
+  /** What this account may store, and what it uses. */
+  async limits(): Promise<{ limit: { courses: number; bytes: number }; used: { courses: number; bytes: number } }> { return (await call('limits')).json() },
   /** The Android app that the website offers right now. */
   async androidApp(): Promise<{ build: number; size: number }> { return (await call('app')).json() },
 

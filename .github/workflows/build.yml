@@ -28,6 +28,17 @@ jobs:
         run: |
           cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../akademiq.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: akademiq.apk, retention-days: 5 }
+
+  # Its own machine, because the emulator needs more disk space than a build leaves free.
+  try:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
       - name: Get the published version, to test the update from it
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh release download android --repo "$GITHUB_REPOSITORY" -p akademiq.apk -O previous.apk || true
@@ -37,10 +48,18 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Start the app on Android before anyone gets it
         uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, arch: x86_64, target: google_apis, profile: pixel_tablet, script: bash test/android.sh }
+        timeout-minutes: 14
+        with: { api-level: 34, arch: x86_64, target: google_apis, disk-size: 4096M, emulator-boot-timeout: 240, script: bash test/android.sh }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: android-test, path: android-*.png, if-no-files-found: ignore }
+        with: { name: android-test, path: 'android-*.png', if-no-files-found: ignore }
+
+  publish:
+    needs: try
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
       - name: Publish the APK
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |

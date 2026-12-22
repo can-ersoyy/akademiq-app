@@ -12,7 +12,7 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
   if (req.method === 'GET' && !what) {
     const day = new Date(now).toISOString().slice(0, 10), month = now - 30 * 86_400_000
     const [users, models, errors, rest, total] = await env.DB.batch([
-      env.DB.prepare(`SELECT u.id, u.email, u.owner, u.created, u.blocked, u.checks_limit, u.writes_limit, u.storage_mb,
+      env.DB.prepare(`SELECT u.id, u.email, u.owner, u.created, u.blocked, u.checks_limit, u.writes_limit, u.storage_mb, u.courses_limit,
         (SELECT max(used) FROM sessions s WHERE s.user_id = u.id) seen,
         (SELECT coalesce(sum(size), 0) FROM files f WHERE f.user_id = u.id) bytes,
         (SELECT count(*) FROM records r WHERE r.user_id = u.id AND r.kind = 'course' AND coalesce(r.data ->> '$.deleted', 0) = 0) courses,
@@ -48,14 +48,14 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
   try { b = JSON.parse(await readText(req, 20_000)) as Record<string, unknown> } catch { throw new HttpError(400, 'request') }
   if (what === 'settings') {
     const list = (v: unknown) => { if (!Array.isArray(v) || !v.length || v.length > 12 || v.some(m => typeof m !== 'string' || !/^(gemini|openrouter):[\w.\-/:]{1,120}$/.test(m))) throw new HttpError(400, 'models'); return [...new Set(v as string[])] }
-    const s: Settings = { check: list(b.check), write: list(b.write), checksPerDay: whole(b.checksPerDay, 5000), writesPerDay: whole(b.writesPerDay, 5000), storageMb: whole(b.storageMb, 9000) }
+    const s: Settings = { check: list(b.check), write: list(b.write), checksPerDay: whole(b.checksPerDay, 5000), writesPerDay: whole(b.writesPerDay, 5000), storageMb: whole(b.storageMb, 9000), courses: whole(b.courses, 1000) }
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ai', ?)").bind(JSON.stringify(s)).run()
     return json({ settings: s })
   }
   if (what === 'user') {
-    const opt = (v: unknown, max: number) => (v === null || v === '' ? null : whole(v, max)), id = String(b.id)
+    const opt = (v: unknown, max: number) => (v === undefined || v === null || v === '' ? null : whole(v, max)), id = String(b.id)
     if (b.blocked && id === user.id) throw new HttpError(400, 'self')
-    await env.DB.prepare('UPDATE users SET checks_limit = ?, writes_limit = ?, storage_mb = ?, blocked = ? WHERE id = ?').bind(opt(b.checks_limit, 5000), opt(b.writes_limit, 5000), opt(b.storage_mb, 9000), b.blocked ? 1 : 0, id).run()
+    await env.DB.prepare('UPDATE users SET checks_limit = ?, writes_limit = ?, storage_mb = ?, courses_limit = ?, blocked = ? WHERE id = ?').bind(opt(b.checks_limit, 5000), opt(b.writes_limit, 5000), opt(b.storage_mb, 9000), opt(b.courses_limit, 1000), b.blocked ? 1 : 0, id).run()
     return json({})
   }
   if (what === 'test') {

@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import * as db from '../lib/db'
 import { backend, type User } from '../lib/backend'
 import { startWriting } from '../lib/writer'
-import { importZip, readZipInfo, type ImportResult, type ZipInfo } from '../lib/importer'
+import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../lib/importer'
 import { problemsOf } from '../lib/course'
 import { syncNow, syncSoon } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
@@ -13,7 +13,7 @@ import { go, useLive, useSync } from './hooks'
 const android = /Android/.test(navigator.userAgent) && !Capacitor.isNativePlatform()
 
 export function Home({ user, onAccount }: { user: User | null; onAccount: () => void }) {
-  const [zip, setZip] = useState<File | null>(null)
+  const [zip, setZip] = useState<File[] | null>(null)
   const [drop, setDrop] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const [local, setLocal] = useState(0)
@@ -27,20 +27,20 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       return { course, all: problems.length, done: problems.filter(p => done.get(p.key) === 'done').length, exams: files.filter(f => f.category === 'exam').length, sheets: files.filter(f => f.category === 'exercise').length }
     }))
   }, ['course', 'file', 'progress'], [user?.id])
-  const take = (f?: File | null) => { if (f) setZip(f) }
+  const take = (f?: FileList | null) => { if (f?.length) setZip([...f]) }
   return <main className={'home' + (drop ? ' dropping' : '')}
-    onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files[0]) }}>
+    onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>
     <header className="bar"><span className="logo">akademiq</span><span className="grow" /><SyncBadge user={user} onAccount={onAccount} /><button className="icon" aria-label="Settings" onClick={() => go('/settings')}><Icon name="gear" /></button></header>
     <div className="home-in">
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
       {courses?.length === 0 && <section className="empty">
-        <h1>Turn a Moodle zip into a course you can write in</h1>
-        <ol><li>In Moodle, open the course and choose Download Center, then download everything.</li><li>Add the zip here. It is sorted and split on this device.</li></ol>
-        <button className="main" onClick={() => pick.current?.click()}>Choose Moodle zip</button>
+        <h1>Turn your course files into a course you can write in</h1>
+        <ol><li>In Moodle, open the course and choose Download Center, then download everything. Without Moodle, just take your PDFs, photos or zips.</li><li>Add them here. akademiq finds out what is a lecture, a sheet, a solution or an exam.</li></ol>
+        <button className="main" onClick={() => pick.current?.click()}>Choose files</button>
         {!user && <p>Works without an account. <button className="text" onClick={onAccount}>Sign in</button> to sync your devices and use the AI check.</p>}
       </section>}
       {!!courses?.length && <>
-        <div className="title-row"><h1>Courses</h1><button className="main" onClick={() => pick.current?.click()}><Icon name="plus" />Add Moodle zip</button></div>
+        <div className="title-row"><h1>Courses</h1><button className="main" onClick={() => pick.current?.click()}><Icon name="plus" />Add course</button></div>
         <ul className="courses">{courses.map(({ course, all, done, exams, sheets }) => <li key={course.id}><a href={`#/c/${course.id}`}>
           <h2>{course.title}</h2>
           <p>{sheets} {sheets === 1 ? 'sheet' : 'sheets'}, {exams} past {exams === 1 ? 'exam' : 'exams'}</p>
@@ -50,8 +50,8 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       </>}
       {android && <p>Using a tablet? <button className="text" onClick={() => go('/settings')}>Get the Android app</button></p>}
     </div>
-    <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { take(e.target.files?.[0]); e.target.value = '' }} />
-    {zip && <ImportDialog file={zip} onClose={() => setZip(null)} />}
+    <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={e => { take(e.target.files); e.target.value = '' }} />
+    {zip && <ImportDialog files={zip} onClose={() => setZip(null)} />}
   </main>
 }
 
@@ -63,40 +63,59 @@ export function SyncBadge({ user, onAccount }: { user: User | null; onAccount: (
   return <button className={'sync ' + s.state} title={s.note} onClick={() => { if (s.state === 'error') alert(s.note); void syncNow() }}><Icon name="cloud" size={18} />{text}</button>
 }
 
-export function ImportDialog({ file, into, onClose }: { file: File; into?: CourseRec; onClose: () => void }) {
-  const [info, setInfo] = useState<ZipInfo | null>(null)
+const MB = (n: number) => `${Math.round(n / 1024 ** 2)} MB`
+
+export const ACCEPT = '.zip,.imscc,.pdf,.jpg,.jpeg,.png,.webp,.txt,.md,.ipynb,.docx,.pptx,application/zip,application/pdf,image/*'
+
+export function ImportDialog({ files: chosen, into, onClose }: { files: File[]; into?: CourseRec; onClose: () => void }) {
+  const [info, setInfo] = useState<(ZipInfo & { moodle: boolean }) | null>(null)
+  const [name, setName] = useState('')
   const [target, setTarget] = useState(into?.id ?? 'new')
   const [step, setStep] = useState<{ label: string; part: number } | null>(null)
   const [done, setDone] = useState<ImportResult | null>(null)
   const [error, setError] = useState('')
   const [write, setWrite] = useState(true)
+  const [room, setRoom] = useState<Awaited<ReturnType<typeof backend.limits>> | null>(null)
+  const [skip, setSkip] = useState(new Set<string>())
+  useEffect(() => { if (backend.signedIn()) backend.limits().then(setRoom, () => {}) }, [])
   const courses = useLive(async () => (await db.list('course')).filter(c => !c.deleted), ['course'], [])
-  useEffect(() => { readZipInfo(file).then(setInfo, e => setError(e.message)) }, [file])
-  useEffect(() => { if (into || !info?.moodleKey || !courses) return; const same = courses.find(c => c.moodleKey === info.moodleKey); if (same) setTarget(same.id) }, [info, courses, into])
+  useEffect(() => { readSelection(chosen).then(setInfo, e => setError(e.message)) }, [chosen])
+  useEffect(() => { if (into || step || !info?.moodleKey || !courses) return; const same = courses.find(c => c.moodleKey === info.moodleKey); if (same) setTarget(same.id) }, [info, courses, into, step])
+  const [made, setMade] = useState(false)
   async function run() {
-    setError('')
+    setError(''); setMade(target === 'new')
     try {
       const wake = await (navigator as any).wakeLock?.request('screen').catch(() => null)
-      const r = await importZip(file, courses?.find(c => c.id === target) ?? null, (label, part) => setStep({ label, part }))
+      const r = await importFiles(chosen, courses?.find(c => c.id === target) ?? null, (label, part) => setStep({ label, part }), skip, target === 'new' ? name.trim() : '', write)
       wake?.release()
       if (write && backend.signedIn()) await startWriting(r.courseId)
       setDone(r); syncSoon(200)
     } catch (e) { setStep(null); setError(e instanceof Error && e.name === 'QuotaExceededError' ? 'This device has too little free space for the course.' : e instanceof Error ? e.message : String(e)) }
   }
   const working = step && !done
-  return <Sheet title={done ? 'Course is ready' : 'Add Moodle zip'} onClose={() => { if (!working) onClose() }}>
+  const free = room ? Math.max(0, room.limit.bytes - room.used.bytes) : Infinity
+  const need = (info?.size ?? 0) - (info?.files.filter(f => skip.has(f.path)).reduce((n, f) => n + f.size, 0) ?? 0)
+  const isNew = target === 'new', full = isNew && !!room && !!courses && Math.max(courses.length, room.used.courses) >= room.limit.courses
+  const large = (info?.files ?? []).filter(f => f.size > 5e6).sort((a, b) => b.size - a.size).slice(0, 8)
+  // An update only adds what is new, so its size cannot be known before.
+  const tight = isNew && !full && ((info?.size ?? 0) > free)
+  return <Sheet title={done ? (made ? 'Course is ready' : 'Files are added') : into ? 'Add files' : 'Add course'} onClose={() => { if (!working) onClose() }}>
     {error && <p className="bad" role="alert">{error}</p>}
-    {!info && !error && <p>Reading the zip</p>}
+    {!info && !error && <p>Reading the files</p>}
     {info && !step && <>
-      <p className="big-line">{info.title}</p>
+      {info.moodle ? <p className="big-line">{info.title}</p> : <p className="big-line">{info.files.length === 1 ? info.files[0].path.split('/').pop() : `${info.files.length} files`}</p>}
+      {!info.moodle && isNew && <label>Course name<input value={name} onChange={e => setName(e.target.value)} placeholder={backend.signedIn() ? 'Leave empty and AI finds a name' : 'New course'} /></label>}
       {!!courses?.length && !into && <label>Add to<select value={target} onChange={e => setTarget(e.target.value)}><option value="new">A new course</option>{courses.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>}
-      {target !== 'new' && <p>New and changed files are added. Your handwriting, progress and corrections stay.</p>}
-      {backend.signedIn() ? <label className="tick"><input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} /><span>Write the course with AI: explain every topic and typeset all problems. The files are sent to the free AI models for this.</span></label> : <p>Sign in first if you want AI to write the course from these files. You can also do that later.</p>}
-      <button className="main" onClick={() => void run()}>{target === 'new' ? 'Create course' : 'Update course'}</button>
+      {target !== 'new' && <p>{info.moodle ? 'New and changed files are added.' : 'The files are sorted into the course, and solutions are matched to their sheets.'} Your handwriting, progress and corrections stay.</p>}
+      {full && <p className="note">{`Your account has room for ${room!.limit.courses} ${room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to add this one, or choose a course to update.`}</p>}
+      {tight && <div className="stack"><p className={need > free ? 'bad' : 'good'}>{need > free ? `This course needs ${MB(need)}, and ${MB(free)} of your ${MB(room!.limit.bytes)} are free.` : `${MB(need)} now. That fits.`}</p>{large.length > 0 && <fieldset><legend>Leave out large files</legend>{large.map(f => <label key={f.path} className="tick"><input type="checkbox" checked={skip.has(f.path)} onChange={() => { const s = new Set(skip); if (!s.delete(f.path)) s.add(f.path); setSkip(s) }} /><span>{f.path.split('/').pop()} ({MB(f.size)})</span></label>)}</fieldset>}</div>}
+      {!full && backend.signedIn() ? <label className="tick"><input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} /><span>{isNew ? 'Write the course with AI: explain every topic and typeset all problems.' : 'Let AI add the new content to the topics and typeset new problems.'} The files are sent to the free AI models for this.</span></label> : !full && <p>Sign in first if you want AI to write the course from these files. You can also do that later.</p>}
+      <button className="main" disabled={full || (tight && need > free)} onClick={() => void run()}>{isNew ? 'Create course' : 'Add to course'}</button>
     </>}
     {working && <div role="status"><div className="meter"><i style={{ width: `${step.part * 100}%` }} /></div><p className="clip">{step.label}</p><p>Keep the app open until this finishes.</p></div>}
     {done && <>
-      <p>{[done.added && `${done.added} new`, done.changed && `${done.changed} changed`, done.moved && `${done.moved} moved`, done.same && `${done.same} unchanged`].filter(Boolean).join(', ')} files.{write && backend.signedIn() ? ' AI is now writing the course. You can start right away.' : ''}</p>
+      <p>{[done.added && `${done.added} new`, done.changed && `${done.changed} changed`, done.moved && `${done.moved} moved`, done.same && `${done.same} unchanged`].filter(Boolean).join(', ')} files.{write && backend.signedIn() ? ' AI is now writing. You can start right away.' : ''}</p>
+      {!!done.byName && <p>{`${done.byName} ${done.byName === 1 ? 'file was' : 'files were'} sorted by name only. Have a quick look at the sorting.`}</p>}
       <div className="row"><button className="main" onClick={() => { onClose(); go(`/c/${done.courseId}`) }}>Open course</button><button onClick={() => { onClose(); go(`/c/${done.courseId}/sort`) }}>Check the sorting</button></div>
     </>}
   </Sheet>

@@ -49,9 +49,20 @@ describe('server', () => {
     await call(`files/${h}`, b.token, { method: 'DELETE' })
     expect((await call(`files/${h}/0`, a.token)).status).toBe(200)
   })
-  it('stops before the free storage is full', async () => {
-    sql(`INSERT INTO files VALUES ('${a.id}', '${sha('big')}', 0, ${3 * 1024 ** 3 - 400000})`)
-    expect((await call(`files/${sha('y')}/0`, a.token, { method: 'PUT', body: randomBytes(300000) })).body.error).toBe('full')
+  it('allows two courses, and more once one is deleted or the limit is raised', async () => {
+    const c = await join(), course = (id: string, deleted = false, base = 0) => ({ kind: 'course', id, base, data: { id, deleted } })
+    const first = await post('records', [course('1'), course('2')], c.token); expect(first.status).toBe(200)
+    expect((await post('records', [course('3')], c.token)).body.error).toBe('courses')
+    expect((await post('records', [{ ...course('2', false, first.body.find((r: any) => r.id === '2').rev) }], c.token)).status).toBe(200)
+    expect((await post('records', [course('1', true, first.body.find((r: any) => r.id === '1').rev), course('3')], c.token)).status).toBe(200)
+    expect((await call('limits', c.token)).body).toEqual({ limit: { courses: 2, bytes: 200 * 1024 ** 2 }, used: { courses: 2, bytes: 0 } })
+    await post('admin/user', { id: c.id, blocked: 0, checks_limit: null, writes_limit: null, storage_mb: 500, courses_limit: 3 }, a.token)
+    expect((await post('records', [course('4')], c.token)).status).toBe(200)
+    expect((await call('limits', c.token)).body.limit).toEqual({ courses: 3, bytes: 500 * 1024 ** 2 })
+  }, 30000)
+  it('stops when the storage of an account is full', async () => {
+    sql(`INSERT INTO files VALUES ('${b.id}', '${sha('big')}', 0, ${200 * 1024 ** 2 - 200000})`)
+    expect((await call(`files/${sha('y')}/0`, b.token, { method: 'PUT', body: randomBytes(300000) })).body.error).toBe('full')
     sql(`DELETE FROM files WHERE sha = '${sha('big')}'`)
   }, 30000)
   it('resets a password with the recovery code, once, and ends old sessions', async () => {

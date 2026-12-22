@@ -1,5 +1,6 @@
 import type { User } from './auth'
 import { HttpError, json, readText } from './http'
+import { tooManyCourses } from './limits'
 
 const MAX_BATCH = 1_900_000 // a D1 value can be 2 MB at most
 interface Row { kind: string; id: string; rev: number; data: string }
@@ -22,6 +23,7 @@ export async function records(req: Request, env: Env, user: User, url: URL): Pro
   if (req.method !== 'POST') throw new HttpError(405, 'method')
   const batch = await readText(req, MAX_BATCH)
   if (!batch.startsWith('[')) throw new HttpError(400, 'request')
+  if (await tooManyCourses(env, user.id, batch)) throw new HttpError(403, 'courses')
   try {
     // One transaction: reserve revisions, write what is up to date, return what is not.
     const [, saved, stale] = await env.DB.batch<Row>([
