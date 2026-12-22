@@ -4,3 +4,7 @@ public/pdfjs
 .wrangler
 .dev.vars
 !android/akademiq-release.jks
+
+previous.apk
+akademiq.apk
+android-*.png
