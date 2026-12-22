@@ -5,6 +5,7 @@ import { backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
 import { builtAt, checkNow, updateNow, useVersion } from '../lib/version'
 import { install, useInstall } from '../lib/install'
+import { Looks } from './Theme'
 import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { go, useSync } from './hooks'
@@ -48,6 +49,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       </section>
       {user?.owner && <section><h2>Admin</h2><p>Choose the AI models, set limits and see usage.</p><div className="row"><button onClick={() => go('/admin')}>Open admin panel</button></div></section>}
       {user?.owner && <Invites />}
+      <section><h2>Look</h2><Looks /></section>
       <section><h2>Pen</h2><PenSettings /></section>
       <section><h2>Version</h2><Version /></section>
       {!Capacitor.isNativePlatform() && <section><h2>Web app</h2><InstallWeb /></section>}

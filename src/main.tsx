@@ -1,3 +1,4 @@
+import './lib/theme'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/familjen-grotesk'
 import 'katex/dist/katex.min.css'

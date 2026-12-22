@@ -3,8 +3,8 @@ import dagre from '@dagrejs/dagre'
 import type { Diagram, Plot, Visual as Any } from '../lib/visuals'
 
 // The first hues of the validated chart palette, in fixed order.
-const HUES = ['#257de0', '#f47230', '#00b894', '#8a5bd6']
-const INK = '#1b2438', SOFT = '#55617a', LINE = '#dfe6ef'
+const HUES = ['var(--h0)', 'var(--h1)', 'var(--h2)', 'var(--h3)']
+const INK = 'var(--ink)', SOFT = 'var(--soft)', LINE = 'var(--grid)', PAPER = 'var(--paper)', FAINT = 'var(--faint)'
 
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null), [w, setW] = useState(0)
@@ -42,19 +42,19 @@ function PlotView({ p, w }: { p: Plot; w: number }) {
   const named = p.curves.some(c => c.name)
   const move = (e: React.PointerEvent<SVGSVGElement>) => { const r = e.currentTarget.getBoundingClientRect(), i = Math.round(((e.clientX - r.left - L) / (w - L - R)) * N); setAt(i >= 0 && i <= N ? i : null) }
   return <>
-    {named && <div className="legend">{p.curves.map((c, i) => <span key={i}><svg width="22" height="8" aria-hidden><line x1="1" x2="21" y1="4" y2="4" stroke={HUES[i]} strokeWidth="2.5" strokeDasharray={c.dash ? '5 4' : undefined} /></svg>{c.name}{at !== null && <b>{Number.isFinite(ys[i][at]) ? short(ys[i][at]) : '–'}</b>}</span>)}{at !== null && <span className="at">{p.xlabel || 'x'} = {short(xs[at])}</span>}</div>}
+    {named && <div className="legend">{p.curves.map((c, i) => <span key={i}><svg width="22" height="8" aria-hidden><line className={`c${i}`} x1="1" x2="21" y1="4" y2="4" stroke={HUES[i]} strokeWidth="2.5" strokeDasharray={c.dash ? '5 4' : undefined} /></svg>{c.name}{at !== null && <b>{Number.isFinite(ys[i][at]) ? short(ys[i][at]) : '–'}</b>}</span>)}{at !== null && <span className="at">{p.xlabel || 'x'} = {short(xs[at])}</span>}</div>}
     <svg width={w} height={h} role="img" aria-label={`Plot. ${p.title} ${p.curves.map(c => c.name).join(', ')}`} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
       <defs><clipPath id={id}><rect x={L} y={T} width={w - L - R} height={h - B - T} /></clipPath></defs>
-      {yt.map(t => <g key={t}><line x1={L} x2={w - R} y1={Y(t)} y2={Y(t)} stroke={t === 0 ? '#93a1b8' : LINE} /><text x={L - 7} y={Y(t) + 4} textAnchor="end">{short(t)}</text></g>)}
-      {ticks(...p.x, Math.max(4, Math.floor(w / 90))).map(t => <g key={t}>{t === 0 && <line x1={X(t)} x2={X(t)} y1={T} y2={h - B} stroke="#93a1b8" />}<line x1={X(t)} x2={X(t)} y1={h - B} y2={h - B + 4} stroke="#93a1b8" /><text x={X(t)} y={h - B + 18} textAnchor="middle">{short(t)}</text></g>)}
+      {yt.map(t => <g key={t}><line x1={L} x2={w - R} y1={Y(t)} y2={Y(t)} stroke={t === 0 ? FAINT : LINE} /><text x={L - 7} y={Y(t) + 4} textAnchor="end">{short(t)}</text></g>)}
+      {ticks(...p.x, Math.max(4, Math.floor(w / 90))).map(t => <g key={t}>{t === 0 && <line x1={X(t)} x2={X(t)} y1={T} y2={h - B} stroke={FAINT} />}<line x1={X(t)} x2={X(t)} y1={h - B} y2={h - B + 4} stroke={FAINT} /><text x={X(t)} y={h - B + 18} textAnchor="middle">{short(t)}</text></g>)}
       {p.xlabel && <text x={(L + w - R) / 2} y={h - 5} textAnchor="middle" className="axis">{p.xlabel}</text>}{p.ylabel && <text x={4} y={14} className="axis">{p.ylabel}</text>}
       <g clipPath={`url(#${CSS.escape(id)})`}>
         {p.lines.map((l, i) => <line key={i} x1={X(l.x)} x2={X(l.x)} y1={T} y2={h - B} stroke={SOFT} strokeWidth="1.5" strokeDasharray="4 4" />)}
-        {ys.map((c, i) => <path key={i} d={path(c)} fill="none" stroke={HUES[i]} strokeWidth="2.5" strokeLinejoin="round" strokeDasharray={p.curves[i].dash ? '7 5' : undefined} />)}
-        {at !== null && <line x1={X(xs[at])} x2={X(xs[at])} y1={T} y2={h - B} stroke={INK} strokeWidth="1" opacity=".5" />}{at !== null && ys.map((c, i) => Number.isFinite(c[at]) && <circle key={i} cx={X(xs[at])} cy={Y(c[at])} r="4.5" fill={HUES[i]} stroke="#fff" strokeWidth="2" />)}
+        {ys.map((c, i) => <path key={i} className={`c${i}`} d={path(c)} fill="none" stroke={HUES[i]} strokeWidth="2.5" strokeLinejoin="round" strokeDasharray={p.curves[i].dash ? '7 5' : undefined} />)}
+        {at !== null && <line x1={X(xs[at])} x2={X(xs[at])} y1={T} y2={h - B} stroke={INK} strokeWidth="1" opacity=".5" />}{at !== null && ys.map((c, i) => Number.isFinite(c[at]) && <circle key={i} cx={X(xs[at])} cy={Y(c[at])} r="4.5" fill={HUES[i]} stroke={PAPER} strokeWidth="2" />)}
       </g>
       {p.lines.map((l, i) => l.name && l.x >= p.x[0] && l.x <= p.x[1] && <text key={i} x={X(l.x) + (X(l.x) > w * 0.7 ? -6 : 6)} y={T + 13 + 16 * i} textAnchor={X(l.x) > w * 0.7 ? 'end' : 'start'} className="tag">{l.name}</text>)}
-      {p.points.filter(q => q.x >= p.x[0] && q.x <= p.x[1] && q.y >= y[0] && q.y <= y[1]).map((q, i) => <g key={i}><circle cx={X(q.x)} cy={Y(q.y)} r="5" fill={INK} stroke="#fff" strokeWidth="2" /><text x={X(q.x) + (X(q.x) > w * 0.7 ? -9 : 9)} y={Y(q.y) < T + 22 ? Y(q.y) + 18 : Y(q.y) - 8} textAnchor={X(q.x) > w * 0.7 ? 'end' : 'start'} className="tag">{q.name}</text></g>)}
+      {p.points.filter(q => q.x >= p.x[0] && q.x <= p.x[1] && q.y >= y[0] && q.y <= y[1]).map((q, i) => <g key={i}><circle cx={X(q.x)} cy={Y(q.y)} r="5" fill={INK} stroke={PAPER} strokeWidth="2" /><text x={X(q.x) + (X(q.x) > w * 0.7 ? -9 : 9)} y={Y(q.y) < T + 22 ? Y(q.y) + 18 : Y(q.y) - 8} textAnchor={X(q.x) > w * 0.7 ? 'end' : 'start'} className="tag">{q.name}</text></g>)}
     </svg></>
 }
 
@@ -83,6 +83,6 @@ function DiagramView({ d, w }: { d: Diagram; w: number }) {
       return <g key={i}><path d={path} fill="none" stroke={SOFT} strokeWidth="1.8" strokeDasharray={e.dash ? '6 5' : undefined} /><path d={`M${z.x} ${z.y}L${bx - uy * 5} ${by + ux * 5}L${bx + uy * 5} ${by - ux * 5}Z`} fill={SOFT} />
         {e.lines.length > 0 && e.x !== undefined && <text x={e.x} y={e.y! - (e.lines.length - 1) * 8 + 4} textAnchor="middle" className="edge">{e.lines.map((t, k) => <tspan key={k} x={e.x} dy={k ? 16 : 0}>{t}</tspan>)}</text>}</g>
     })}
-    {l.nodes.map(n => <g key={n.id}><rect x={n.x - n.width / 2} y={n.y - n.height / 2} width={n.width} height={n.height} rx="4" fill={n.strong ? '#dfe5fb' : '#fff'} stroke={n.strong ? '#2340c7' : '#93a1b8'} strokeWidth={n.strong ? 2 : 1.5} /><text x={n.x} y={n.y - (n.lines.length - 1) * 9.5 + 5} textAnchor="middle" className="node">{n.lines.map((t, k) => <tspan key={k} x={n.x} dy={k ? 19 : 0}>{t}</tspan>)}</text></g>)}
+    {l.nodes.map(n => <g key={n.id}><rect x={n.x - n.width / 2} y={n.y - n.height / 2} width={n.width} height={n.height} rx="4" fill={n.strong ? 'var(--blue-soft)' : PAPER} stroke={n.strong ? 'var(--blue)' : FAINT} strokeWidth={n.strong ? 2 : 1.5} /><text x={n.x} y={n.y - (n.lines.length - 1) * 9.5 + 5} textAnchor="middle" className="node">{n.lines.map((t, k) => <tspan key={k} x={n.x} dy={k ? 19 : 0}>{t}</tspan>)}</text></g>)}
   </svg></div>
 }

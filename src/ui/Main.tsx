@@ -5,6 +5,7 @@ import { go } from './hooks'
 import { PullToSync } from './PullToSync'
 import { SyncBadge } from './Home'
 import { QuotaPill } from './Quota'
+import { ThemeButton } from './Theme'
 
 /** The parts of akademiq. A new part needs an entry here and its page in App.tsx. */
 const PARTS = [['/', 'Courses'], ['/analytics', 'Analytics']] as const
@@ -14,12 +15,12 @@ export function MainTop({ at, user, onAccount }: { at: (typeof PARTS)[number][0]
   return <>
     <header className="bar main-bar"><span className="logo">akademiq</span>
       <nav className="parts" aria-label="Main menu">{PARTS.map(([to, name]) => <a key={to} href={'#' + to} aria-current={to === at ? 'page' : undefined}>{name}</a>)}</nav>
-      <span className="grow" /><QuotaPill /><SyncBadge user={user} onAccount={onAccount} /><button className="icon" aria-label="Settings" onClick={() => go('/settings')}><Icon name="gear" /></button></header>
+      <span className="grow" /><QuotaPill /><SyncBadge user={user} onAccount={onAccount} /><ThemeButton /><button className="icon" aria-label="Settings" onClick={() => go('/settings')}><Icon name="gear" /></button></header>
     <PullToSync signedIn={!!user} />
   </>
 }
 
-/** Leads back to the main page from everywhere. */
-export function HomeButton({ disabled }: { disabled?: boolean }) {
-  return <button className="icon" aria-label="Main page" title="Main page" disabled={disabled} onClick={() => go('/')}><Icon name="home" /></button>
+/** Leads back to the main page from everywhere. The choice of the look is right beside it, except where a page has little room. */
+export function HomeButton({ disabled, alone }: { disabled?: boolean; alone?: boolean }) {
+  return <><button className="icon" aria-label="Main page" title="Main page" disabled={disabled} onClick={() => go('/')}><Icon name="home" /></button>{!alone && <ThemeButton />}</>
 }

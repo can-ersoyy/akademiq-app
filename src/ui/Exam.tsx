@@ -9,6 +9,7 @@ import type { PageSpec, Surface } from '../pen/surface'
 import { Icon, Rich, Sheet } from './bits'
 import { go, useLive } from './hooks'
 import { HomeButton } from './Main'
+import { Looks, ThemeButton } from './Theme'
 import { shownOf } from '../lib/translate'
 import { Content } from './Reader'
 import { Board, useSplitPane } from './Study'
@@ -133,12 +134,12 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   const list = <button className="pos" disabled={covered || (review && !phone)} aria-label={`Problem ${at + 1} of ${problems.length}. Show all`} onClick={() => setAsk('list')}>{at + 1} / {problems.length}</button>
   return <main className={'study exam' + (phone ? ' phone' : '')}>
     <header className="bar">
-      <HomeButton />
+      <HomeButton alone />
       <button className="icon" aria-label={review ? 'Back to the result' : 'Back to the course'} onClick={() => go(review ? `/c/${a.courseId}/a/${id}` : `/c/${a.courseId}/exams`)}><Icon name="back" /></button>
       <div className="where"><b>{covered ? pretty(a.file.name) : `${marker.label} ${extra?.shown.marker(a.file, marker) ?? marker.title}`}</b><span>{covered ? 'Exam mode' : `${pretty(a.file.name)}, ${num(max)} points`}</span></div>
       {!phone && <><button className="icon" aria-label="Previous problem" disabled={at < 1 || covered} onClick={() => go(to(problems[at - 1]), true)}><Icon name="back" /></button>
       {list}
-      <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)}><Icon name="next" /></button></>}
+      <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)}><Icon name="next" /></button><ThemeButton /></>}
       {!review && <><Clock a={a} onOver={() => setOver(true)} />
         <button className="icon pause" aria-label="Pause" title="Pause" disabled={covered} onClick={() => void pause(id)}><Icon name="pause" /></button>
         {!phone && !over && a.state !== 'up' && <button className="main" onClick={() => setAsk('hand')}>Hand in</button>}</>}
@@ -164,6 +165,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
         {menu && <Sheet title={`${marker.label} ${marker.title}`} onClose={() => setMenu(false)}>
           <div className="menu-step"><button disabled={at < 1} onClick={() => { setMenu(false); go(to(problems[at - 1]), true) }}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span><button disabled={at >= problems.length - 1} onClick={() => { setMenu(false); go(to(problems[at + 1]), true) }}>Next<Icon name="next" size={18} /></button></div>
           {text && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
+          <Looks />
         </Sheet>}</>}
     {ask && <Sheet title={ask === 'hand' ? 'Hand in the exam?' : 'All problems'} onClose={() => setAsk('')}>
       {ask === 'hand' && a.state === 'running' && <p>{clockText(Math.max(0, left(a)))} left.</p>}

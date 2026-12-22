@@ -12,6 +12,7 @@
 - **Written by AI:** topics with explanations, examples, tips, exact plots and diagrams, and all problems as clean text.
 - **Room to write:** a pen area next to every problem, with zoom, palm rejection and a pressure eraser.
 - **Feedback:** hints, checked handwriting with points, solutions where no official one exists, and AI practice problems.
+- **Looks:** light, dark, sepia and grayscale, also for PDF pages and paper.
 - **Archive:** finished courses move out of the way and can come back at any time.
 - **Languages:** any course can be translated into 15 languages, with a language menu for each course.
 - **Exam mode:** past exams against the clock, with points at the end.

@@ -18,6 +18,7 @@ import { modelName, Which } from './Which'
 import { route, type By } from '../lib/local'
 import { Content } from './Reader'
 import { shownOf, type Shown } from '../lib/translate'
+import { Looks, ThemeButton } from './Theme'
 import { LanguageButton } from './Languages'
 import { useWriter } from './Topics'
 import { areaOf } from '../lib/match'
@@ -192,7 +193,7 @@ function Desk({ shown, course, files, problems, problem, onAccount }: { shown: S
   const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => { setTip(false); setAsking('') }} ask={asking === 'hint' && <Which device={inked ? 'Works offline. Cannot see what you wrote.' : 'Works offline. Knows less.'} onPick={by => void hint(by)} />} />
   return <main className={'study' + (phone ? ' phone' : '')}>
     <header className="bar">
-      <HomeButton />
+      <HomeButton alone />
       <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
       <div className="where"><b>{title}</b><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
       {phone ? <><QuotaPill /><button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button></> : <>
@@ -200,7 +201,7 @@ function Desk({ shown, course, files, problems, problem, onAccount }: { shown: S
       <span className="pos">{at + 1} / {problems.length}</span>
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}><Icon name="next" /></button>
       <button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
-      <QuotaPill />
+      <ThemeButton /><QuotaPill />
       <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button>
       <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button></>}
     </header>
@@ -233,6 +234,7 @@ function Desk({ shown, course, files, problems, problem, onAccount }: { shown: S
       {written && !practice && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
       <div className="menu-step"><span>Language</span><LanguageButton course={course} /></div>
       {reading && <div className="menu-step"><span>Text size</span>{sizes}</div>}
+      <Looks />
     </Sheet>}
   </main>
 }
