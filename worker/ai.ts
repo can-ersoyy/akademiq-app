@@ -125,7 +125,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   const work = async (): Promise<object> => {
     const until = Date.now() + (writing ? 420_000 : 150_000), log: D1PreparedStatement[] = []
     const note = (m: string, ok: boolean, text: string, t0: number, r?: Answer) => log.push(env.DB.prepare('INSERT INTO ai_log (at, user_id, mode, model, ok, note, tokens_in, tokens_out, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(Date.now(), user.id, a.mode, m, ok ? 1 : 0, text.slice(0, 400), r?.tin ?? 0, r?.tout ?? 0, Date.now() - t0))
-    let answer: object | null = null, retryAt = 0
+    let answer: object | null = null, retryAt = 0, refused = false
     for (const m of ready) {
       if (Date.now() > until) break
       const t0 = Date.now()
@@ -136,12 +136,14 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
         break
       } catch (e) {
         note(m, false, e instanceof Error ? e.message : String(e), t0)
+        // A model that will not or cannot do this will not do it a minute later either.
+        if (e instanceof Failed && /RECITATION|SAFETY|PROHIBITED|BLOCKLIST|^4(?!29|08)\d\d/.test(e.message)) refused = true
         if (e instanceof Failed && e.rest) { retryAt = retryAt ? Math.min(retryAt, e.rest) : e.rest; log.push(env.DB.prepare('INSERT OR REPLACE INTO ai_rest (model, until, note) VALUES (?, ?, ?)').bind(m, e.rest, e.message.slice(0, 300))) }
       }
     }
     log.push(env.DB.prepare('DELETE FROM ai_log WHERE at < ?').bind(now - 31 * 86_400_000))
     await env.DB.batch(log)
-    return answer ?? { error: 'busy', retryAt: retryAt || Date.now() + 60_000 }
+    return answer ?? (refused ? { error: 'refused' } : null) ?? { error: 'busy', retryAt: retryAt || Date.now() + 60_000 }
   }
 
   if (!a.v) { const r = await work() as { error?: string }; return json(r, r.error ? 502 : 200) }

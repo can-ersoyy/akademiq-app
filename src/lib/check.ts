@@ -10,6 +10,7 @@ export const AI_ERRORS: Record<string, string> = {
   signin: 'Sign in to use the AI check. Everything else works without an account.',
   empty: 'There is nothing to check yet. Write your solution first.',
   nokey: 'The AI is not set up yet: the server has no Gemini or OpenRouter key.',
+  refused: 'The AI models refused this request. Try again, or choose another model in the admin panel.',
   daily: 'You have used up today’s AI requests. The limit resets tomorrow.',
   busy: 'All free AI models are busy right now. Your work is saved, so try again in a few minutes.',
   blocked: 'This account is paused. Ask the person who runs akademiq.',

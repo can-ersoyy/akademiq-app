@@ -29,7 +29,7 @@ export function WriterPanel({ course }: { course: CourseRec }) {
   return <section className="writer">
     <div><h2>{p.on ? 'AI is writing this course' : started ? 'This course is not finished yet' : 'Turn this into a full course'}</h2>
       {p.on ? <p className="clip">{mine ? w.until ? `${w.note}. Continues at ${new Date(w.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : w.note || w.label : 'Waiting for its turn'}</p>
-        : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `${p.failed} ${p.failed === 1 ? 'part' : 'parts'} did not work out. ` : ''}The rest can be written now.</p>
+        : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `AI could not write ${p.failed} ${p.failed === 1 ? 'part' : 'parts'}, so you see the original pages there. ` : ''}The rest can be written now.</p>
         : <p>AI explains every topic from your lectures and typesets all problems and solutions as clean text. Your files are sent to the free AI models for this.</p>}
       {error && <p className="bad">{error}</p>}
       {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problemsDone} of {p.problems} problems.{p.on && ' You can study meanwhile. It goes on while akademiq is open.'}</p></>}

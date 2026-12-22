@@ -19,7 +19,7 @@ export const writerState = () => state
 export const onWriter = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 const set = (s: Partial<WriterState>) => { state = { ...state, ...s }; subs.forEach(f => f()) }
 
-type Unit = { id: string; label: string; run: () => Promise<void> }
+type Unit = { id: string; label: string; run: () => Promise<void>; /** Cannot be divided any further. */ last?: boolean }
 export interface Progress { planned: boolean; topics: number; topicsDone: number; problems: number; problemsDone: number; failed: number }
 
 const PAGES = 16
@@ -68,14 +68,15 @@ async function work() {
       syncSoon()
     } catch (e) {
       if (db.account() !== account) return
+      const refused = e instanceof ApiError && e.message === 'refused'
       const wait = e instanceof ApiError && ['busy', 'daily'].includes(e.message)
       if (e instanceof ApiError && ['nokey', 'blocked', 'signin'].includes(e.message)) { await db.setMeta(`write:${course.id}`, false); set({ note: e.message }); return }
       if (wait) await pause(Math.max(15_000, (e.retryAt || Date.now() + 60_000) - Date.now()), e.message === 'daily' ? 'Today’s limit is reached' : 'The free AI models need a break')
-      else if (e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && e.message !== 'server')) await pause(30_000, 'Waiting for the internet')
+      else if (e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && e.message !== 'server' && !refused)) await pause(30_000, 'Waiting for the internet')
       else {
         console.warn('akademiq writer', unit.id, e)
         const fails = (await db.meta<Record<string, number>>(`fails:${course.id}`)) ?? {}
-        await db.setMeta(`fails:${course.id}`, { ...fails, [unit.id]: (fails[unit.id] ?? 0) + 1 })
+        await db.setMeta(`fails:${course.id}`, { ...fails, [unit.id]: refused && unit.last ? 3 : (fails[unit.id] ?? 0) + 1 })
       }
     }
   }
@@ -103,8 +104,8 @@ async function nextUnit(course: CourseRec): Promise<Unit | null> {
   // The newest exams come first: their names or order usually say how new they are.
   const year = (f: FileRec) => Number(/(?:20)?(\d{2})(?!.*\d{2})/.exec(f.name)?.[1] ?? 0)
   const sheets = [...s.sheets, ...[...s.exams].sort((a, b) => year(b) - year(a))]
-  const chunks = sheets.flatMap(f => chunksOf(f, s.solutionOf(f)).map(c => ({ ...c, left: c.problems.filter(p => !current(typeset.get(p.key), f, s.solutionOf(f))) }))).filter(c => c.left.length && ok(c.id))
-  const typesetUnit = (c: (typeof chunks)[number]): Unit => ({ id: c.id, label: `Typesetting ${pretty(c.file.name)}`, run: () => typesetChunk(course, c.file, s.solutionOf(c.file), c.left) })
+  const chunks = sheets.flatMap(f => chunksOf(f, s.solutionOf(f)).flatMap(c => (c.problems.length > 1 && fails[c.id] ? c.problems.map(p => ({ ...c, id: `${c.id}/${p.marker.id}`, problems: [p] })) : [c])).map(c => ({ ...c, left: c.problems.filter(p => !current(typeset.get(p.key), f, s.solutionOf(f))) }))).filter(c => c.left.length && ok(c.id))
+  const typesetUnit = (c: (typeof chunks)[number]): Unit => ({ id: c.id, last: c.problems.length === 1, label: `Typesetting ${pretty(c.file.name)}`, run: () => typesetChunk(course, c.file, s.solutionOf(c.file), c.left) })
   if (first) { const c = chunks.find(x => x.left.some(p => p.key === first)); first = null; if (c) return typesetUnit(c) }
 
   const plan = await db.get('plan', course.id)

@@ -46,26 +46,32 @@ export function OtherFile({ file }: { file: FileRec }) {
   if (file.mime.startsWith('video/')) return <div className="read"><video controls src={state.url} />{save}</div>
   if (file.mime.startsWith('audio/')) return <div className="read"><audio controls src={state.url} />{save}</div>
   if (file.mime.startsWith('image/')) return <div className="read"><img src={state.url} alt={file.name} />{save}</div>
-  if (file.mime === 'text/html' && state.text) return <MoodlePage html={state.text} />
+  if (file.mime === 'text/html' && state.text) return <MoodlePage html={state.text} courseId={file.courseId} />
   if (file.mime.includes('ipynb') && state.text) return <div className="read">{save}<Notebook text={state.text} /></div>
   if (state.text !== undefined) return <div className="read">{save}<pre>{state.text}</pre></div>
   return <div className="read"><p>This type of file cannot be shown here.</p>{save}</div>
 }
 
-function MoodlePage({ html }: { html: string }) {
+/** Videos of a course are watched where the university offers them, never inside akademiq. */
+function MoodlePage({ html, courseId }: { html: string; courseId: string }) {
+  const course = useLive(() => db.get('course', courseId), ['course'], [courseId])
   const doc = new DOMParser().parseFromString(html, 'text/html')
-  const items: { label: string; url: string; video: boolean }[] = []
+  const links: { label: string; url: string }[] = [], videos: string[] = []
   const good = (u: string) => /^https?:\/\//i.test(u)
   let label = ''
   const walk = (n: Node) => {
     if (n.nodeType === 3) { const t = n.textContent!.trim(); if (t && !good(t)) label = t; return }
     const el = n as Element, tag = el.tagName?.toLowerCase()
-    if (tag === 'source' || tag === 'iframe') { const u = el.getAttribute('src') ?? ''; if (good(u)) items.push({ label, url: u, video: tag === 'source' }) }
-    if (tag === 'a') { const u = el.getAttribute('href') ?? ''; if (good(u)) items.push({ label: el.textContent?.trim() || label || u, url: u, video: false }); return }
+    if ((tag === 'source' || tag === 'iframe') && good(el.getAttribute('src') ?? '')) videos.push(label.replace(/:$/, '') || `Video ${videos.length + 1}`)
+    if (tag === 'a') { const u = el.getAttribute('href') ?? ''; if (good(u)) links.push({ label: el.textContent?.trim() || label || u, url: u }); return }
     n.childNodes.forEach(walk)
   }
   walk(doc.body)
-  return <div className="read"><h3>{doc.title}</h3>{items.map((i, n) => i.video ? <figure key={n}><figcaption>{i.label || `Video ${n + 1}`}</figcaption><video controls preload="none" src={i.url} /><a href={i.url} target="_blank" rel="noreferrer">Open video in the browser</a></figure> : <p key={n}><a href={i.url} target="_blank" rel="noreferrer">{i.label}</a></p>)}{!items.length && <p style={{ whiteSpace: 'pre-wrap' }}>{doc.body.textContent?.trim()}</p>}</div>
+  const [host, id] = course?.moodleKey?.split('/') ?? []
+  return <div className="read"><h3>{doc.title}</h3>
+    {videos.length > 0 && <><ul>{videos.map((v, i) => <li key={i}>{v}</li>)}</ul>{host ? <p><a className="button main-link" href={`https://${host}/course/view.php?id=${id}`} target="_blank" rel="noreferrer">Watch in Moodle</a></p> : <p>Watch these videos on the page of your university.</p>}<p className="fine">You find them there under “{doc.title}”.</p></>}
+    {links.map((l, i) => <p key={i}><a href={l.url} target="_blank" rel="noreferrer">{l.label}</a></p>)}
+    {!videos.length && !links.length && <p style={{ whiteSpace: 'pre-wrap' }}>{doc.body.textContent?.trim()}</p>}</div>
 }
 
 function Notebook({ text }: { text: string }) {
