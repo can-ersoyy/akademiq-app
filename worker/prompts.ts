@@ -1,9 +1,11 @@
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain'
 export interface Ask { v?: number; mode: Mode; lang: 'de' | 'en'; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper';
   /** The problem and an AI-written solution are in the material as text instead of images. */
   textual?: boolean;
+  /** The selected text belongs to a problem that the student is working on. */
+  problem?: boolean;
   /** A mock exam: the score is given in points of the exam. */
   exam?: boolean;
   /** Hints that the student already has for this problem, oldest first. */
@@ -69,6 +71,16 @@ TOPIC | title | one sentence that says what the student can do afterwards
 PAGES | file number | first page-last page
 PROBLEMS | P1, P2, P7
 Use several PAGES lines if a topic has several sources.`
+
+  if (a.mode === 'explain') return `A university student is reading a course and selected a term or passage that is unclear. Explain it. ${SAFE}
+The material gives the course, the chapter or problem, the selected text and the text around it.
+
+- Explain what it means here, in this course, not everything it can mean. For an abbreviation, write it out first.
+- 2 to 5 short sentences: first what it is, then why it is used here. Then, if it helps, one formula or one tiny example with numbers.
+- Use simpler words than the text itself. Do not repeat the sentence it comes from.
+- If a whole sentence or formula is selected, explain it step by step in plain words.
+${a.problem ? '- The text is a problem that the student still has to solve. Explain only the words. Do not say how to solve it, and give no result.\n' : ''}- If there is an earlier explanation that did not help, explain it in another way, for example with a comparison or an example.
+Write in ${language}, in Markdown, without a heading and without a preamble. ${MATHS}`
 
   if (a.mode === 'split') return `You find where each problem starts in an exercise sheet, exam or solution. ${SAFE}
 The material gives the text of the file, each line with a number like L12. Pages without readable text are given as images.

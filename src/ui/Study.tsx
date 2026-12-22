@@ -12,6 +12,7 @@ import { Toolbar } from './Toolbar'
 import { OtherFile } from './Viewer'
 import { go, useLive } from './hooks'
 import { link } from './Course'
+import { Explain } from './Explain'
 import { Content } from './Reader'
 import { useWriter } from './Topics'
 import { preferNow, writeNow } from '../lib/writer'
@@ -195,11 +196,11 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
         <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
         {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
-        {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Content text={written} images={typeset!.images} /></div>}
+        {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}`, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
         {!text && !practice && <Board pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
-        {tab === 'check' && <Checks list={checks ?? []} />}
+        {tab === 'check' && <Explain place={`${problem.key}/check`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}` }}><Checks list={checks ?? []} /></Explain>}
         {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
         {!phone && tips}
@@ -257,6 +258,6 @@ function Checks({ list }: { list: CheckRec[] }) {
 }
 
 function NoSolution({ ai, busy, blocked, onAsk }: { ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {
-  if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Rich text={ai.text} /><p className="fine">Model: {ai.model}</p><button disabled={blocked} onClick={onAsk}>{busy ? 'Writing' : 'Write it again'}</button></div>
+  if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Explain place={`${ai.id}/ai`} where={{ courseId: ai.courseId, title: 'Solution' }}><Rich text={ai.text} /></Explain><p className="fine">Model: {ai.model}</p><button disabled={blocked} onClick={onAsk}>{busy ? 'Writing' : 'Write it again'}</button></div>
   return <div className="read"><h3>No official solution</h3><p>This course has none for this problem. The AI can write one for you, and it will be marked as unofficial.</p><button className="main" disabled={blocked} onClick={onAsk}>{busy ? 'Writing the solution' : 'Write a solution with AI'}</button></div>
 }

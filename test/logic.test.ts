@@ -163,3 +163,9 @@ describe('separating problems', () => {
     const p = (n: number) => `=== PROBLEM 1 ===\nTITLE: T${n}\ntext ${n}\n=== SOLUTION 1 ===\nsolution ${n}\n`; expect(readPractice(p(1) + p(2) + p(3) + '=== END ===', false).map(x => [x.title, x.text, x.solution])).toEqual([1, 2, 3].map(n => [`T${n}`, `text ${n}`, `solution ${n}`]))
   })
 })
+import { locate, wholeWords } from '../src/lib/terms'
+it('terms: whole words, and found again when the text moved', () => {
+  const t = 'We use LeakyReLU here. LeakyReLU helps.'; expect(t.slice(...wholeWords(t, 9, 13))).toBe('LeakyReLU'); expect(t.slice(...wholeWords(t, 6, 17))).toBe('LeakyReLU'); expect(wholeWords(t, 2, 3)).toEqual([3, 3])
+  expect(locate(t, { start: 23, quote: 'LeakyReLU' })).toBe(23); expect(locate('New. ' + t, { start: 23, quote: 'LeakyReLU' })).toBe(28); expect(locate('gone', { start: 0, quote: 'LeakyReLU' })).toBe(-1)
+  expect(prompt({ mode: 'explain', lang: 'de', title: 'x', labels: [], problem: true })).toContain('Do not say how to solve it')
+})

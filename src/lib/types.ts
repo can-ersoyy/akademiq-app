@@ -153,6 +153,11 @@ export interface AttemptRec {
 /** The hints given for one problem, oldest first. The id is the key of the problem. */
 export interface HintRec { id: string; courseId: string; list: { id: string; at: number; text: string; model: string }[] }
 
+/** A term in a text that the person had explained. It stays underlined there. */
+export interface TermRec { id: string; courseId: string;
+  /** Which text, and which paragraph block of it. */
+  place: string; start: number; quote: string; term: string; around: string; text: string; model: string; at: number }
+
 export interface BlobRec { id: string; size: number; parts: number; mime: string }
 
 /** Where a picture in AI-written text comes from. "fig:3" means the third entry. */
@@ -201,5 +206,6 @@ export interface Kinds {
   time: TimeRec
   hint: HintRec
   attempt: AttemptRec
+  term: TermRec
 }
 export type Kind = keyof Kinds

@@ -8,6 +8,7 @@ import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, type Hardness } from '../lib/practice'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
+import { Explain } from './Explain'
 import { Content } from './Reader'
 import { link } from './Course'
 import { go, useLive } from './hooks'
@@ -66,7 +67,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
       {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}
-      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Content text={s.text} images={d.lesson!.images} /></section>)}
+      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Explain place={`${courseId}/${topicId}/${s.kind}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
       {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0])}><b>{pretty(ps[0].file.name)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p)} title={p.marker.title}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
       {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topic} first={!problems.length} />}

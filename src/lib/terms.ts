@@ -1,0 +1,46 @@
+import { backend } from './backend'
+import * as db from './db'
+import { newId } from '../pen/ink'
+import { syncSoon } from './sync'
+import type { TermRec } from './types'
+
+/** A piece of text that the person selected. */
+export interface Picked { place: string; start: number; quote: string; /** The same with formulas as LaTeX. */ term: string; around: string }
+export interface Where { courseId: string; /** Chapter or problem. */ title: string; /** The text belongs to a problem, so nothing may be given away. */ problem?: boolean }
+
+export const MOST = 400
+const plain = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+
+/** Widens a selection to whole words. */
+export function wholeWords(text: string, start: number, end: number): [number, number] {
+  const word = /[\p{L}\p{M}\p{N}_]/u
+  while (start < end && /\s/.test(text[start])) start++
+  while (end > start && /\s/.test(text[end - 1])) end--
+  if (start >= end) return [start, start]
+  if (word.test(text[start])) while (start > 0 && word.test(text[start - 1])) start--
+  if (word.test(text[end - 1])) while (end < text.length && word.test(text[end])) end++
+  return [start, end]
+}
+/** Finds a saved term again, also after the text around it changed. -1: it is gone. */
+export function locate(text: string, t: { start: number; quote: string }): number {
+  if (text.startsWith(t.quote, t.start)) return t.start
+  let best = -1
+  for (let i = text.indexOf(t.quote); i >= 0; i = text.indexOf(t.quote, i + 1)) if (best < 0 || Math.abs(i - t.start) < Math.abs(best - t.start)) best = i
+  return best
+}
+
+/** Explains a term and keeps the explanation. A term that this course already explained costs no request. */
+export async function explain(p: Picked, w: Where, again?: TermRec): Promise<TermRec> {
+  const course = await db.get('course', w.courseId)
+  const known = again ? undefined : (await db.list('term', w.courseId)).find(t => plain(t.term) === plain(p.term))
+  let text = known?.text ?? '', model = known?.model ?? ''
+  if (!known) {
+    const r = await backend.ai({ mode: 'explain', lang: course?.lang ?? 'en', title: p.term.slice(0, 300), problem: w.problem || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `${w.problem ? 'PROBLEM' : 'CHAPTER'}: ${w.title}`, `SELECTED: ${p.term}`, `TEXT AROUND IT: ${p.around}`, ...(again ? ['', `EARLIER EXPLANATION, which did not help enough: ${again.text}`] : [])].join('\n') }, [])
+    text = String(r.text).trim(); model = String(r.model)
+  }
+  const rec: TermRec = { id: again?.id ?? newId(), courseId: w.courseId, place: p.place, start: p.start, quote: p.quote, term: p.term, around: p.around, text, model, at: Date.now() }
+  await db.put('term', rec)
+  syncSoon()
+  return rec
+}
+export async function forget(id: string) { await db.remove('term', id); syncSoon() }

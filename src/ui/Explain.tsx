@@ -1,0 +1,140 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import * as db from '../lib/db'
+import { backend } from '../lib/backend'
+import { aiError } from '../lib/check'
+import { explain, forget, locate, MOST, wholeWords, type Picked, type Where } from '../lib/terms'
+import type { TermRec } from '../lib/types'
+import { Icon, Rich } from './bits'
+import { useLive } from './hooks'
+
+type Box = { left: number; right: number; top: number; bottom: number }
+type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string }
+
+/** Wraps some characters of rendered text. A formula is one unit and is wrapped as a whole. */
+function mark(root: HTMLElement, start: number, length: number, id: string) {
+  const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits: { node: Text; a: number; b: number }[] = [], formulas = new Set<Element>()
+  let at = 0
+  for (let n = texts.nextNode() as Text | null; n; n = texts.nextNode() as Text | null) {
+    const a = Math.max(0, start - at), b = Math.min(n.data.length, start + length - at)
+    at += n.data.length
+    if (a >= b) continue
+    const f = n.parentElement?.closest('[data-tex]')
+    if (f) formulas.add(f); else if (n.data.slice(a, b).trim()) hits.push({ node: n, a, b })
+  }
+  const wrap = () => { const s = document.createElement('span'); s.className = 'term'; s.dataset.term = id; return s }
+  for (const h of hits) { const mid = h.a ? h.node.splitText(h.a) : h.node; if (h.b - h.a < mid.data.length) mid.splitText(h.b - h.a); const s = wrap(); mid.replaceWith(s); s.append(mid) }
+  for (const f of formulas) { const s = wrap(); f.replaceWith(s); s.append(f) }
+  // One stop for the keyboard, however many pieces there are.
+  const first = root.querySelector<HTMLElement>(`[data-term="${id}"]`)
+  if (first) { first.tabIndex = 0; first.setAttribute('role', 'button'); first.setAttribute('aria-haspopup', 'dialog') }
+}
+const roots = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-rich]')]
+const texOf = (r: Range) => { const box = document.createElement('div'); box.append(r.cloneContents()); box.querySelectorAll<HTMLElement>('[data-tex]').forEach(f => f.replaceWith(`$${f.dataset.tex}$`)); return (box.textContent ?? '').replace(/\s+/g, ' ').trim() }
+const boxOf = (r: Range | Element): Box => { const list = [...r.getClientRects()].filter(x => x.width > 0), b = r.getBoundingClientRect(), l = list[list.length - 1] ?? b; return { left: l.left, right: l.right, top: b.top, bottom: b.bottom } }
+
+/**
+ * Lets the person select a term in this text and have it explained. Explained terms stay underlined and
+ * open their explanation again. `place` names the text, so that every term finds its way back.
+ */
+export function Explain({ place, where, children }: { place: string; where: Where; children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null), card = useRef<HTMLDivElement>(null)
+  const [pick, setPick] = useState<{ p: Picked; box: Box } | null>(null), [open, setOpen] = useState<Open | null>(null), [box, setBox] = useState<Box | null>(null)
+  const terms = useLive(async () => (await db.list('term', where.courseId)).filter(t => t.place.startsWith(place + '#')), ['term'], [place, where.courseId])
+  const shown = open && 'id' in open ? terms?.find(t => t.id === open.id) : undefined
+
+  // Only touches the text when something is missing or too much, because it would end a running selection.
+  useLayoutEffect(() => {
+    if (!el.current || !terms) return
+    roots(el.current).forEach((root, i) => {
+      const want = terms.filter(t => t.place === `${place}#${i}` && locate(root.textContent ?? '', t) >= 0).sort((a, b) => b.quote.length - a.quote.length)
+      const have = new Set([...root.querySelectorAll<HTMLElement>('[data-term]')].map(x => x.dataset.term))
+      if (have.size === want.length && want.every(t => have.has(t.id))) return
+      root.querySelectorAll('[data-term]').forEach(x => x.replaceWith(...x.childNodes)); root.normalize()
+      for (const t of want) mark(root, locate(root.textContent ?? '', t), t.quote.length, t.id)
+    })
+  })
+
+  const read = useCallback(() => {
+    const s = getSelection(), host = el.current
+    if (!s || s.isCollapsed || !s.rangeCount || !host) return null
+    const range = s.getRangeAt(0).cloneRange(), list = roots(host), i = list.findIndex(r => r.contains(range.startContainer))
+    if (i < 0) return null
+    const root = list[i], text = root.textContent ?? ''
+    if (!root.contains(range.endContainer)) range.setEnd(root, root.childNodes.length)
+    const before = document.createRange(); before.selectNodeContents(root); before.setEnd(range.startContainer, range.startOffset)
+    let [start, end] = wholeWords(text, before.toString().length, before.toString().length + range.toString().length)
+    if (start >= end) return null
+    // The final range: whole words, and formulas never cut in half.
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), out = document.createRange()
+    let at = 0, begun = false
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+      const a = at, b = at + n.data.length; at = b
+      if (b <= start || a >= end) continue
+      const f = n.parentElement?.closest('[data-tex]')
+      if (!begun) { if (f) out.setStartBefore(f); else out.setStart(n, start - a); begun = true }
+      if (f) out.setEndAfter(f); else out.setEnd(n, Math.min(n.data.length, end - a))
+    }
+    if (!begun) return null
+    before.setEnd(out.startContainer, out.startOffset); start = before.toString().length
+    const quote = out.toString(); end = start + quote.length
+    const term = texOf(out)
+    if (!term || !/[\p{L}\p{N}]/u.test(term)) return null
+    const near = document.createRange(); near.selectNodeContents(root)
+    return { p: { place: `${place}#${i}`, start, quote, term, around: around(texOf(near), term) }, box: boxOf(out) }
+  }, [place])
+
+  useEffect(() => {
+    let t = 0
+    // Slightly later, so that a tap on the button comes before the selection is gone.
+    const look = () => { clearTimeout(t); t = window.setTimeout(() => { const r = read(); setPick(r) }, getSelection()?.isCollapsed ? 350 : 220) }
+    document.addEventListener('selectionchange', look)
+    return () => { clearTimeout(t); document.removeEventListener('selectionchange', look) }
+  }, [read])
+
+  const anchor = useCallback(() => { const id = open && 'id' in open ? open.id : ''; const m = id ? el.current?.querySelector(`[data-term="${CSS.escape(id)}"]`) : null; if (m) setBox(boxOf(m)) }, [open])
+  useLayoutEffect(anchor, [anchor, terms])
+  useEffect(() => {
+    if (!open && !pick) return
+    const moved = (e: Event) => { if (card.current?.contains(e.target as Node)) return; setPick(null); anchor() }
+    const away = (e: PointerEvent) => { if (!card.current?.contains(e.target as Node)) setOpen(null) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null) }
+    addEventListener('scroll', moved, true); addEventListener('resize', moved); if (open) { addEventListener('pointerdown', away); addEventListener('keydown', esc) }
+    return () => { removeEventListener('scroll', moved, true); removeEventListener('resize', moved); removeEventListener('pointerdown', away); removeEventListener('keydown', esc) }
+  }, [open, pick, anchor])
+
+  const live = useRef(true)
+  useEffect(() => { live.current = true; return () => { live.current = false } }, [])
+  async function run(p: Picked, again?: TermRec) {
+    const mine: Open = { busy: true, term: p.term }
+    setOpen(mine)
+    // Closed or moved on in the meantime: the underline is enough then.
+    const still = (next: Open) => { if (live.current) setOpen(now => (now === mine ? next : now)) }
+    try { const r = await explain(p, where, again); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have terms explained.' : aiError(e), term: p.term }) }
+  }
+  const go = () => {
+    if (!pick || pick.p.quote.length > MOST) return
+    const same = terms?.find(t => t.place === pick.p.place && t.start === pick.p.start && t.quote === pick.p.quote)
+    setBox(pick.box); setPick(null); getSelection()?.removeAllRanges()
+    if (same) setOpen({ id: same.id, term: same.term }); else void run(pick.p)
+  }
+  const tap = (t: EventTarget) => { const m = (t as Element).closest?.<HTMLElement>('[data-term]'), r = m && terms?.find(x => x.id === m.dataset.term); if (!m || !r || !getSelection()?.isCollapsed) return false; setBox(boxOf(m)); setOpen({ id: r.id, term: r.term }); return true }
+
+  const long = !!pick && pick.p.quote.length > MOST
+  return <div className="explain" ref={el} onClick={e => { tap(e.target) }} onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && tap(e.target)) e.preventDefault() }}>
+    {children}
+    {pick && !open && <button className="explain-button" disabled={long} style={under(pick.box, 130, 60)} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button>}
+    {open && box && <div ref={card} className="explain-card" role="dialog" aria-label={`Explanation of ${open.term}`} style={under(box, 360, 300)} onClick={e => e.stopPropagation()}>
+      <header><b><Rich inline text={open.term.length > 90 ? open.term.slice(0, 88) + '…' : open.term} /></b><button className="icon" aria-label="Close" onClick={() => setOpen(null)}><Icon name="close" size={18} /></button></header>
+      <div className="explain-text" aria-live="polite">{'busy' in open ? <p>Looking it up</p> : 'error' in open ? <p className="bad">{open.error}</p> : shown && <Rich text={shown.text} />}</div>
+      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown)}>Explain differently</button><button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">AI can be wrong</span></footer>}
+    </div>}
+  </div>
+}
+
+/** The text before and after the term, enough to know what is meant. */
+function around(text: string, term: string) { const i = Math.max(0, text.indexOf(term)); return text.slice(Math.max(0, i - 700), i + term.length + 700) }
+/** Below the text, or above it where there is no room. Phones get it at the bottom of the screen by CSS. */
+function under(b: Box, width: number, height: number): React.CSSProperties {
+  const left = Math.max(8, Math.min(innerWidth - width - 8, (b.left + b.right) / 2 - width / 2))
+  return innerHeight - b.bottom > height + 16 || b.top < height ? { left, top: Math.min(b.bottom + 10, innerHeight - 120) } : { left, bottom: innerHeight - b.top + 10 }
+}
