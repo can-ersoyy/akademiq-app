@@ -12,6 +12,7 @@ export const AI_ERRORS: Record<string, string> = {
   nokey: 'The AI is not set up yet: the server has no Gemini or OpenRouter key.',
   daily: 'You have used up today’s AI requests. The limit resets tomorrow.',
   busy: 'All free AI models are busy right now. Your work is saved, so try again in a few minutes.',
+  blocked: 'This account is paused. Ask the person who runs akademiq.',
   size: 'These pages are too large to send together.',
 }
 export const aiError = (e: unknown) => {
@@ -43,7 +44,7 @@ export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[],
   for (const m of mine.slice(0, 10)) pages.push(await snapshot(m.page, m.strokes))
   const r = await backend.ai({
     mode: 'check', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined,
-    problem: problem.length, solution: solved.length, work: pages.length,
+    hasSolution: !!solved.length, labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.map(() => 'OFFICIAL SOLUTION'), ...pages.map(() => "STUDENT'S WORK (check this)")],
   }, [...problem, ...solved, ...pages])
   const rec: CheckRec = { id: newId(), courseId: course.id, problemId: p.key, at: Date.now(), score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!official }
   await db.put('check', rec)
@@ -53,7 +54,7 @@ export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[],
 
 export async function writeSolution(course: CourseRec, p: Problem): Promise<AiSolutionRec> {
   const problem = await shots(await regionOf(p.file, p.index), 6)
-  const r = await backend.ai({ mode: 'solve', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, problem: problem.length, solution: 0, work: 0 }, problem)
+  const r = await backend.ai({ mode: 'solve', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
   const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.text, model: r.model, at: Date.now() }
   await db.put('aisolution', rec)
   syncSoon()

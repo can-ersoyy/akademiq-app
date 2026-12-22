@@ -41,10 +41,11 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
           <p><small>Your courses stay stored on this device after you sign out and open again when you sign back in.</small></p></>
           : <><p>Your courses are only on this device.</p><button className="main" onClick={onAccount}>Sign in or create account</button></>}
       </section>
+      {user?.owner && <section><h2>Admin</h2><p>Choose the AI models, set limits and see usage.</p><div className="row"><button onClick={() => go('/admin')}>Open admin panel</button></div></section>}
       {user?.owner && <Invites />}
       <section><h2>Pen</h2><PenSettings /></section>
       {!Capacitor.isNativePlatform() && <section><h2>Android app</h2><GetApp /></section>}
-      <section><h2>AI check</h2><p>Free models from Google Gemini, with OpenRouter as a backup. Only when you tap the button, the problem, its official solution and the pages you wrote on are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
+      <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
     </div>
   </main>
 }
@@ -52,7 +53,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
 function Invites() {
   const [link, setLink] = useState('')
   const [note, setNote] = useState('')
-  return <section><h2>Invite someone</h2><p>Each link creates one account and works for 30 days. Nobody can see another person's courses, not even you.</p>
+  return <section><h2>Invite someone</h2><p>Each link creates one account and works for 30 days. In the app, nobody can open another person's courses.</p>
     {link && <input readOnly aria-label="Invite link" value={link} onFocus={e => e.target.select()} />}
     {note && <p className={note === 'Copied.' ? 'good' : 'bad'}>{note}</p>}
     <div className="row"><button onClick={() => { setNote(''); backend.invite().then(setLink, () => setNote('No link could be created. Check your connection.')) }}>Create invite link</button>{link && <button onClick={() => void navigator.clipboard.writeText(link).then(() => setNote('Copied.'))}>Copy link</button>}</div></section>
@@ -89,5 +90,5 @@ export function GetApp() {
   const [app, setApp] = useState<{ build: number; size: number } | null>(null)
   useEffect(() => { backend.androidApp().then(setApp, () => {}) }, [])
   if (!app?.build) return <p>The download is not available right now.</p>
-  return <><p>For tablets and phones with Android. It opens without a browser and works offline.</p><div className="row"><a className="button" href={APK}>Download for Android ({(app.size / 1e6).toFixed(0)} MB)</a></div><p><small>Android asks you once to allow installing apps from your browser. Sign in with the same account and your courses appear.</small></p></>
+  return <><p>For tablets and phones with Android. It opens without a browser and works offline.</p><div className="row"><a className="button" href={APK}>Download for Android ({(app.size / 1e6).toFixed(0)} MB)</a></div><p><small>Android asks you once to allow installing apps from your browser. Sign in with the same account and your courses appear. After that, the app updates itself.</small></p></>
 }

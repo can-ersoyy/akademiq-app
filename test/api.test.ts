@@ -64,6 +64,21 @@ describe('server', () => {
   })
   it('slows down guessing', async () => { let last = 0; for (let i = 0; i < 14; i++) last = (await post('login', { email: b.email, key: key() })).status; expect(last).toBe(429); sql('DELETE FROM attempts') }, 30000)
   it('says when the AI has no key', async () => { expect((await post('ai', JSON.stringify({ mode: 'check', lang: 'en', title: 't', points: null, problem: 1, solution: 0, work: 1 }) + '\nAAAA\nBBBB', a.token)).body.error).toBe('nokey') })
+  it('opens the admin panel only for the owner', async () => {
+    expect((await call('admin', b.token)).status).toBe(403)
+    const d = (await call('admin', a.token)).body
+    expect(d.users.find((u: any) => u.id === a.id).courses).toBeGreaterThan(0)
+    expect(JSON.stringify(d)).not.toContain(a.k)
+    expect((await post('admin/settings', { ...d.settings, checksPerDay: -1 }, a.token)).status).toBe(400)
+    expect((await post('admin/settings', { ...d.settings, check: ['http://evil'] }, a.token)).status).toBe(400)
+    expect((await post('admin/settings', d.settings, a.token)).status).toBe(200)
+  })
+  it('pauses an account', async () => {
+    const c = await join()
+    await post('admin/user', { id: c.id, blocked: 1, checks_limit: 5, writes_limit: null, storage_mb: null }, a.token)
+    expect((await call('records?since=0', c.token)).body.error).toBe('blocked')
+    expect((await post('admin/user', { id: a.id, blocked: 1 }, a.token)).status).toBe(400)
+  }, 30000)
   it('deletes an account with everything in it', async () => {
     const c = await join()
     await post('records', [{ kind: 'course', id: 'c', base: 0, data: {} }], c.token)

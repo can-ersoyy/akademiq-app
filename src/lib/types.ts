@@ -99,7 +99,34 @@ export interface AiSolutionRec {
 
 export interface BlobRec { id: string; size: number; parts: number; mime: string }
 
+/** Where a picture in AI-written text comes from. "fig:3" means the third entry. */
+export interface Source { sha: string; page: number }
+
+export interface Topic { id: string; title: string; summary: string; sources: { fileId: string; from: number; to: number }[]; problems: string[] }
+/** The table of contents that the AI made for a course. */
+export interface PlanRec { id: string; courseId: string; topics: Topic[]; model: string; at: number }
+export type SectionKind = 'idea' | 'explanation' | 'formulas' | 'example' | 'mistakes'
+export interface LessonRec { id: string; courseId: string; sections: { kind: SectionKind; text: string }[]; cards: { q: string; a: string }[]; images: Source[]; model: string; at: number }
+/** A problem and its official solution as real text. */
+export interface TypesetRec {
+  id: string
+  courseId: string
+  /** The versions of the files this text was made from. */
+  sha: string
+  solutionSha: string
+  text: string
+  solution: string
+  images: Source[]
+  /** The text differs a lot from what the PDF says, so the original is shown first. */
+  doubt: boolean
+  model: string
+  at: number
+}
+
 export interface Kinds {
+  plan: PlanRec
+  lesson: LessonRec
+  typeset: TypesetRec
   course: CourseRec
   file: FileRec
   ink: InkRec

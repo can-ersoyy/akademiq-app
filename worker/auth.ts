@@ -41,8 +41,9 @@ export async function userOf(req: Request, env: Env): Promise<User> {
   const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get('Authorization') ?? '')?.[1]
   if (!token) throw new HttpError(401, 'signin')
   const hash = await sha(token), now = Date.now()
-  const row = await env.DB.prepare('SELECT u.id, u.email, u.owner, s.used FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?').bind(hash).first<{ id: string; email: string; owner: number; used: number }>()
+  const row = await env.DB.prepare('SELECT u.id, u.email, u.owner, u.blocked, s.used FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?').bind(hash).first<{ id: string; email: string; owner: number; blocked: number; used: number }>()
   if (!row || row.used < now - 180 * DAY) throw new HttpError(401, 'signin')
+  if (row.blocked) throw new HttpError(403, 'blocked')
   if (row.used < now - DAY) await env.DB.prepare('UPDATE sessions SET used = ? WHERE token = ?').bind(now, hash).run()
   return { id: row.id, email: row.email, owner: !!row.owner, session: hash }
 }
@@ -129,6 +130,6 @@ async function removeAccount(req: Request, env: Env): Promise<Response> {
     if (page.objects.length) await env.FILES.delete(page.objects.map(o => o.key))
     if (!page.truncated) break
   }
-  await env.DB.batch(['files', 'records', 'ai_usage', 'sessions'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)).concat(env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)))
+  await env.DB.batch(['files', 'records', 'ai_usage', 'ai_log', 'sessions'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)).concat(env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)))
   return json({})
 }

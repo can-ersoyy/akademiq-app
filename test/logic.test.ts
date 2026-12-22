@@ -51,3 +51,15 @@ it('accepts an Android upload only from this repo', async () => {
   for (const bad of [{ repository: 'evil/akademiq-app' }, { ref: 'refs/heads/x' }, { aud: 'x' }, { exp: 1 }, { iss: 'x' }]) expect(await verifyBuild(await sign({ ...good, ...bad }), keys)).toBe(false)
   const t = (await sign(good)).split('.'); t[1] = b64(JSON.stringify({ ...good, x: 1 })); expect(await verifyBuild(t.join('.'), keys)).toBe(false)
 })
+import { coverage, readLesson, readPlan, readTypeset } from '../src/lib/parse'
+import { restAfter } from '../worker/ai'
+describe('AI answers', () => {
+  it('reads a topic plan and gives each problem to one topic', () => {
+    const t = readPlan('Sure!\n**TOPIC** | Linear models | Fit a line\nPAGES | File 2 | 3-900\nPROBLEMS | P1, P2-P4, P99\nTOPIC | Trees | x\nPROBLEMS | P4, 5\nTOPIC | Empty | y', [{ id: 'a', pages: 9 }, { id: 'b', pages: 40 }], ['k1', 'k2', 'k3', 'k4', 'k5'])
+    expect(t.map(x => [x.title, x.sources, x.problems])).toEqual([['Linear models', [{ fileId: 'b', from: 3, to: 40 }], ['k1', 'k2', 'k3', 'k4']], ['Trees', [], ['k5']]])
+  })
+  it('reads lessons and cards', () => { const l = readLesson('=== IDEA ===\nI\n=== EXPLANATION ===\n### A\ntext $a=b$\n=== CARDS ===\nQ: What?\nA: This,\nand that.\n\nQ: Why $x$?\nA: Because.\n=== END ===')!; expect(l.sections.map(s => s.kind)).toEqual(['idea', 'explanation']); expect(l.cards).toEqual([{ q: 'What?', a: 'This,\nand that.' }, { q: 'Why $x$?', a: 'Because.' }]); expect(readLesson('no markers')).toBeNull() })
+  it('drops a problem that was cut off', () => { const s = '=== PROBLEM 1 ===\none\n=== SOLUTION 1 ===\nnone\n=== PROBLEM 2 ===\ntw'; expect([...readTypeset(s, true)]).toEqual([[1, { text: 'one', solution: '' }]]); expect(readTypeset(s, false).size).toBe(2) })
+  it('notices missing text', () => { const pdf = 'Bestimmen Sie die Differentialgleichung zur Beschreibung des Motors. Eingangsgröße sei die Eingangsspannung, Ausgangs-\ngröße sei das Drehmoment'; expect(coverage(pdf, '**a)** Bestimmen Sie die Differentialgleichung zur Beschreibung des Motors. Eingangsgröße sei die Eingangsspannung, Ausgangsgröße sei das Drehmoment')).toBe(1); expect(coverage(pdf, 'Bestimmen Sie die Gleichung')).toBeLessThan(0.3) })
+  it('knows how long a limit lasts', () => { const now = Date.UTC(2026, 11, 22, 12); expect(restAfter('"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"', now)).toBe(Date.UTC(2026, 11, 23, 8, 5)); expect(restAfter('"retryDelay": "37s"', now)).toBe(now + 39_000) })
+})

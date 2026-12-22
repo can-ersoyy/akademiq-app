@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import * as db from '../lib/db'
-import type { User } from '../lib/backend'
+import { backend, type User } from '../lib/backend'
+import { startWriting } from '../lib/writer'
 import { importZip, readZipInfo, type ImportResult, type ZipInfo } from '../lib/importer'
 import { problemsOf } from '../lib/course'
 import { syncNow, syncSoon } from '../lib/sync'
@@ -68,6 +69,7 @@ export function ImportDialog({ file, into, onClose }: { file: File; into?: Cours
   const [step, setStep] = useState<{ label: string; part: number } | null>(null)
   const [done, setDone] = useState<ImportResult | null>(null)
   const [error, setError] = useState('')
+  const [write, setWrite] = useState(true)
   const courses = useLive(async () => (await db.list('course')).filter(c => !c.deleted), ['course'], [])
   useEffect(() => { readZipInfo(file).then(setInfo, e => setError(e.message)) }, [file])
   useEffect(() => { if (into || !info?.moodleKey || !courses) return; const same = courses.find(c => c.moodleKey === info.moodleKey); if (same) setTarget(same.id) }, [info, courses, into])
@@ -77,6 +79,7 @@ export function ImportDialog({ file, into, onClose }: { file: File; into?: Cours
       const wake = await (navigator as any).wakeLock?.request('screen').catch(() => null)
       const r = await importZip(file, courses?.find(c => c.id === target) ?? null, (label, part) => setStep({ label, part }))
       wake?.release()
+      if (write && backend.signedIn()) await startWriting(r.courseId)
       setDone(r); syncSoon(200)
     } catch (e) { setStep(null); setError(e instanceof Error && e.name === 'QuotaExceededError' ? 'This device has too little free space for the course.' : e instanceof Error ? e.message : String(e)) }
   }
@@ -88,11 +91,12 @@ export function ImportDialog({ file, into, onClose }: { file: File; into?: Cours
       <p className="big-line">{info.title}</p>
       {!!courses?.length && !into && <label>Add to<select value={target} onChange={e => setTarget(e.target.value)}><option value="new">A new course</option>{courses.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>}
       {target !== 'new' && <p>New and changed files are added. Your handwriting, progress and corrections stay.</p>}
+      {backend.signedIn() ? <label className="tick"><input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} /><span>Write the course with AI: explain every topic and typeset all problems. The files are sent to the free AI models for this.</span></label> : <p>Sign in first if you want AI to write the course from these files. You can also do that later.</p>}
       <button className="main" onClick={() => void run()}>{target === 'new' ? 'Create course' : 'Update course'}</button>
     </>}
     {working && <div role="status"><div className="meter"><i style={{ width: `${step.part * 100}%` }} /></div><p className="clip">{step.label}</p><p>Keep the app open until this finishes.</p></div>}
     {done && <>
-      <p>{[done.added && `${done.added} new`, done.changed && `${done.changed} changed`, done.moved && `${done.moved} moved`, done.same && `${done.same} unchanged`].filter(Boolean).join(', ')} files.</p>
+      <p>{[done.added && `${done.added} new`, done.changed && `${done.changed} changed`, done.moved && `${done.moved} moved`, done.same && `${done.same} unchanged`].filter(Boolean).join(', ')} files.{write && backend.signedIn() ? ' AI is now writing the course. You can start right away.' : ''}</p>
       <div className="row"><button className="main" onClick={() => { onClose(); go(`/c/${done.courseId}`) }}>Open course</button><button onClick={() => { onClose(); go(`/c/${done.courseId}/sort`) }}>Check the sorting</button></div>
     </>}
   </Sheet>

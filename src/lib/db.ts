@@ -42,12 +42,13 @@ function emit(kind: Kind | 'blobs', id: string) { for (const l of [...listeners]
 const key = (kind: Kind, id: string) => `${kind}:${id}`
 
 export async function get<K extends Kind>(kind: K, id: string): Promise<Kinds[K] | undefined> {
-  return (await (await db()).get('records', key(kind, id)))?.data
+  const d = (await (await db()).get('records', key(kind, id)))?.data
+  return d?.gone ? undefined : d
 }
 export async function list<K extends Kind>(kind: K, courseId?: string): Promise<Kinds[K][]> {
   const d = await db()
   const rows: Row<K>[] = courseId === undefined ? await d.getAllFromIndex('records', 'kind', kind) : await d.getAllFromIndex('records', 'course', [kind, courseId])
-  return rows.map(r => r.data)
+  return rows.map(r => r.data).filter(d => !(d as { gone?: boolean }).gone)
 }
 export async function put<K extends Kind>(kind: K, ...items: Kinds[K][]) {
   const tx = (await db()).transaction('records', 'readwrite')
@@ -69,6 +70,9 @@ export async function update<K extends Kind>(kind: K, id: string, change: (old: 
   await tx.done
   emit(kind, id)
 }
+
+/** Empties a record of generated content. The empty record syncs, so other devices drop it too. */
+export async function remove(kind: 'lesson' | 'typeset' | 'plan' | 'aisolution', id: string) { await update(kind, id, old => ({ ...old!, gone: true }) as never) }
 
 export async function dirtyRows(limit: number): Promise<Row[]> { return (await db()).getAllFromIndex('records', 'dirty', 1, limit) }
 export async function dirtyCount(): Promise<number> { return (await db()).countFromIndex('records', 'dirty', 1) }

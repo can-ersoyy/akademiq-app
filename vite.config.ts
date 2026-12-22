@@ -1,8 +1,19 @@
+import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { bundle } from './bundle'
+
+const git = (f: string) => { try { return execSync(`git log -1 --format=${f}`).toString().trim() } catch { return '' } }
+const build = {
+  id: (process.env.WORKERS_CI_COMMIT_SHA || git('%H') || 'dev').slice(0, 12),
+  time: Number(git('%ct')) || Math.floor(Date.now() / 1000),
+  native: /versionName "([^"]+)"/.exec(readFileSync('android/app/build.gradle', 'utf8'))![1],
+}
 
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(build) },
   server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
   plugins: [react(), VitePWA({
@@ -17,5 +28,5 @@ export default defineConfig({
       navigateFallback: 'index.html',
       navigateFallbackDenylist: [/^\/api\//, /^\/download\//],
     },
-  })],
+  }), bundle(build)],
 })

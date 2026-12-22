@@ -7,6 +7,7 @@ Turns a Moodle course zip into a private study course with room to write. Works 
 | Part | Where |
 |---|---|
 | Import: unpack, sort, match solutions, split into problems | `src/lib/importer.ts`, `classify.ts`, `split.ts` (on the device, no AI) |
+| AI course writing: topics, lessons, typeset problems | `src/lib/writer.ts`, `parse.ts`, prompts in `worker/prompts.ts` |
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
 | Screens | `src/ui/` |
 | Local database and sync | `src/lib/db.ts`, `sync.ts`, `merge.ts` |
@@ -21,6 +22,12 @@ The AI keys are Worker secrets named `GEMINI_API_KEY` and `OPENROUTER_API_KEY`. 
 After adding a file to `migrations/`, run `npx wrangler d1 migrations apply akademiq --remote`.
 
 The `Build` action builds the Android app and publishes `akademiq.apk` under Releases and on the website (`/download/akademiq.apk`). It proves its identity to the Worker with a GitHub token, so there is no upload password.
+
+## Updates of the Android app
+
+The site build also packs the web part into `/update/`. The installed app downloads it, checks its hash and switches over on the next start.
+If a new version does not start properly, the app goes back to the last working one by itself.
+Raise `versionName` in `android/app/build.gradle` only when plugins, permissions or other native parts change. The app then offers the new APK instead.
 
 ## Develop
 

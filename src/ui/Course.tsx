@@ -7,33 +7,36 @@ import { matchAll, splitFile } from '../lib/importer'
 import { Icon, Sheet } from './bits'
 import { ImportDialog } from './Home'
 import { go, useLive } from './hooks'
+import { TopicList, WriterPanel } from './Topics'
 
-const TABS = [['', 'Exercises'], ['exams', 'Past exams'], ['lectures', 'Lectures'], ['files', 'Other files'], ['sort', 'Sorting']] as const
+const TABS = [['', 'Topics'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
 export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const data = useLive(async () => {
-    const [course, files, progress, checks] = await Promise.all([db.get('course', courseId), db.list('file', courseId), db.list('progress', courseId), db.list('check', courseId)])
+    const [course, files, progress, checks, plan, lessons] = await Promise.all([db.get('course', courseId), db.list('file', courseId), db.list('progress', courseId), db.list('check', courseId), db.get('plan', courseId), db.list('lesson', courseId)])
     const best = new Map<string, CheckRec>()
     for (const c of checks) if ((best.get(c.problemId)?.at ?? 0) < c.at) best.set(c.problemId, c)
-    return { course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best }
-  }, ['course', 'file', 'progress', 'check'], [courseId])
+    return { course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best, plan, lessons: new Set(lessons.map(l => l.id)) }
+  }, ['course', 'file', 'progress', 'check', 'plan', 'lesson'], [courseId])
   const [menu, setMenu] = useState(false)
   const [zip, setZip] = useState<File | null>(null)
   const pick = useRef<HTMLInputElement>(null)
   if (!data) return null
   if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><p>This course is not on this device.</p><button onClick={() => go('/')}>Back to courses</button></div></main>
-  const { course, files, progress, checks } = data
+  const { course, files, progress, checks, plan, lessons } = data
   const live = files.filter(f => !f.replacedBy)
-  const has = (t: string) => t === '' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'lectures' ? live.some(f => f.category === 'lecture') : t === 'files' ? live.some(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)) : true
-  const active = tab === '' && !has('') ? (has('exams') ? 'exams' : 'sort') : tab
+  const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
+  const has = (t: string) => t === '' ? !!plan : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : true
+  const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className="course">
     <header className="bar"><button className="icon" aria-label="All courses" onClick={() => go('/')}><Icon name="back" /></button><span className="grow" /><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
     <div className="course-in">
       <h1>{course.title}</h1>
       <nav className="tabs">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
-      {(active === '' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} />}
-      {active === 'lectures' && <FileList files={live.filter(f => f.category === 'lecture')} />}
-      {active === 'files' && <FileList files={live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId))} />}
+      {active !== 'sort' && active !== 'files' && <WriterPanel course={course} />}
+      {active === '' && plan && <TopicList course={course} plan={plan} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
+      {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} />}
+      {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'sort' && <Sorting files={live} />}
     </div>
     <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { setZip(e.target.files?.[0] ?? null); setMenu(false); e.target.value = '' }} />
@@ -68,7 +71,7 @@ function SheetList({ files, kind, progress, checks }: { files: FileRec[]; kind: 
 function FileList({ files }: { files: FileRec[] }) {
   const groups = new Map<string, FileRec[]>()
   for (const f of files) groups.set(f.folder, [...(groups.get(f.folder) ?? []), f])
-  return <>{[...groups].map(([g, list]) => <section key={g}>{groups.size > 1 && <h2>{g.replace(/\//g, ' / ') || 'Course'}</h2>}
+  return <>{[...groups].map(([g, list]) => <section key={g}>{groups.size > 1 && <h3>{g.replace(/\//g, ' / ') || 'Course'}</h3>}
     <ul className="files">{list.map(f => <li key={f.id}><a href={`#/c/${f.courseId}/f/${f.id}`}><Icon name="file" />{pretty(f.name)}<span>{/\.([a-z0-9]+)$/i.exec(f.name)?.[1].toLowerCase()}</span></a></li>)}</ul></section>)}</>
 }
 

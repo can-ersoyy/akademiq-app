@@ -2,17 +2,21 @@ import { useEffect, useState } from 'react'
 import { App as Native } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { APK, backend, BUILD, type User } from '../lib/backend'
+import { APK, backend, type User } from '../lib/backend'
 import * as db from '../lib/db'
 import { startSync, syncSoon } from '../lib/sync'
+import { go as writeOn } from '../lib/writer'
 import { flush } from '../pen/ink'
 import { Account } from './Account'
 import { Course } from './Course'
+import { Admin } from './Admin'
 import { Home } from './Home'
 import { Settings } from './Settings'
 import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
+import { TopicPage } from './Topics'
 import { Viewer } from './Viewer'
+import { applyUpdate, checkUpdate } from '../lib/update'
 import { go, useRoute } from './hooks'
 
 const LAST = 'akademiq-user'
@@ -27,6 +31,7 @@ export function App() {
   useEffect(() => {
     backend.onExpired(() => startSync(null))
     startSync(user && backend.signedIn() ? user.id : null)
+    writeOn()
     const wake = () => { if (document.visibilityState === 'visible') syncSoon(300) }
     const online = () => syncSoon(300)
     document.addEventListener('visibilitychange', wake); addEventListener('online', online)
@@ -39,7 +44,7 @@ export function App() {
 
   function signedIn(u: User) {
     localStorage.setItem(LAST, JSON.stringify(u))
-    db.openAccount(u.id); setUser(u); startSync(u.id)
+    db.openAccount(u.id); setUser(u); startSync(u.id); writeOn()
   }
   async function signOut() {
     await flush()
@@ -53,8 +58,10 @@ export function App() {
   const key = `${user?.id ?? 'local'}`
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
+  if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
     if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} onAccount={() => setDialog('account')} />
+    else if (b === 't') page = <TopicPage key={key + c} courseId={id} topicId={c} />
     else if (b === 'f') page = <Viewer key={key + c} courseId={id} fileId={c} />
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
@@ -68,10 +75,16 @@ function Update() {
   return <div className="toast" role="status">A new version is ready.<button className="text" onClick={() => void flush().then(() => updateServiceWorker(true))}>Update now</button><button className="text" onClick={() => setNeed(false)}>Later</button></div>
 }
 
-/** The Android app is not in a store, so it looks for new versions itself. */
+/** The Android app updates itself from the website. Only changes to its native part need a new APK. */
 function AppUpdate() {
-  const [need, setNeed] = useState(false)
-  useEffect(() => { if (BUILD) backend.androidApp().then(a => setNeed(a.build > BUILD), () => {}) }, [])
-  if (!need) return null
-  return <div className="toast" role="status">A new version of the app is ready.<button className="text" onClick={() => { window.open(APK, '_blank'); setNeed(false) }}>Download</button><button className="text" onClick={() => setNeed(false)}>Later</button></div>
+  const [found, setFound] = useState<'ready' | 'apk' | null>(null)
+  useEffect(() => {
+    const run = () => { if (document.visibilityState === 'visible') void checkUpdate().then(r => { if (r) setFound(r) }, () => {}) }
+    run()
+    document.addEventListener('visibilitychange', run)
+    return () => document.removeEventListener('visibilitychange', run)
+  }, [])
+  if (!found) return null
+  return <div className="toast" role="status">{found === 'ready' ? 'A new version is ready.' : 'This update needs a new installation.'}
+    <button className="text" onClick={() => { if (found === 'ready') void flush().then(applyUpdate); else { window.open(APK, '_blank'); setFound(null) } }}>{found === 'ready' ? 'Restart now' : 'Download'}</button><button className="text" onClick={() => setFound(null)}>Later</button></div>
 }

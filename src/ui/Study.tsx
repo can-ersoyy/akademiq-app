@@ -10,6 +10,10 @@ import { Toolbar } from './Toolbar'
 import { OtherFile } from './Viewer'
 import { go, useLive } from './hooks'
 import { link } from './Course'
+import { Content } from './Reader'
+import { useWriter } from './Topics'
+import { writeNow } from '../lib/writer'
+import { backend } from '../lib/backend'
 
 type Hist = { undo: boolean; redo: boolean }
 const PAPER = { w: 1000, h: 1414 }
@@ -80,6 +84,10 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const progress = useLive(() => db.get('progress', problem.key), ['progress'], [problem.key])
   const checks = useLive(async () => (await db.list('check', course.id)).filter(c => c.problemId === problem.key).sort((a, b) => b.at - a.at), ['check'], [problem.key])
   const ai = useLive(() => db.get('aisolution', problem.key), ['aisolution'], [problem.key])
+  const typeset = useLive(async () => { const t = await db.get('typeset', problem.key); return t?.sha === file.sha ? t : undefined }, ['typeset'], [problem.key, file.sha])
+  const [original, setOriginal] = useState<boolean | null>(null)
+  const [size, setSize] = useState(() => Number(localStorage.getItem('akademiq-text')) || 1)
+  const writer = useWriter()
   const { part, setPart, box, drag } = useSplitPane()
 
   const extra = extras.find(f => tab === 'x' + f.id)
@@ -137,31 +145,37 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     try { await writeSolution(course, problem) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
-  const [written, setWritten] = useState(0)
-  useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) setWritten(w.length) }, () => {}); run(); const off = db.onChange(k => { if (k === 'ink') run() }); return () => { live = false; off() } }, [problem, work])
+  const [inked, setInked] = useState(0)
+  useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) setInked(w.length) }, () => {}); run(); const off = db.onChange(k => { if (k === 'ink') run() }); return () => { live = false; off() } }, [problem, work])
 
+  const [wait, setWait] = useState(false)
+  const resize = (d: number) => { const n = Math.round((size + d) * 10) / 10; setSize(n); localStorage.setItem('akademiq-text', String(n)) }
   const at = problems.indexOf(problem), done = progress?.status === 'done'
   const tabs: [string, string][] = [['problem', 'Problem'], ['sheet', file.category === 'exam' ? 'Whole exam' : 'Whole sheet'], ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
-  const text = tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
+  const written = (tab === 'problem' && typeset?.text) || (tab === 'solution' && solution && typeset?.solutionSha === solution.sha && typeset.solution) || ''
+  const reading = !!written && !(original ?? typeset!.doubt)
+  const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
   return <main className="study">
     <header className="bar">
-      <button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${course.id}${file.category === 'exam' ? '/exams' : ''}`)}><Icon name="back" /></button>
+      <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
       <div className="where"><b>{marker.label} {marker.title}</b><span>{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
       <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>
       <span className="pos">{at + 1} / {problems.length}</span>
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}><Icon name="next" /></button>
       <button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={() => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
-      <button className="main" disabled={!!busy || !written} title={written ? `Sends ${written} written ${written === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button>
+      <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button>
     </header>
     <Toolbar canUndo={h.undo} canRedo={h.redo} onUndo={() => target?.undo()} onRedo={() => target?.redo()} onFit={() => { left?.fit(); right?.fit() }} />
     {error && <div className="note error" role="alert">{error}<button className="text" onClick={() => setError('')}>Close</button></div>}
     <div className="panes" ref={box}>
       <section className="pane" style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
+        {(written || (tab === 'problem' && backend.signedIn())) && <div className="pane-tools">{written ? <><span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>{reading && <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        {reading && <div className="read" style={{ fontSize: `${size}rem` }}><Content text={written} images={typeset!.images} /></div>}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && <Board pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
         {tab === 'check' && <Checks list={checks ?? []} />}
-        {tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
+        {!reading && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
       </section>
       <div className="grip" role="separator" aria-label="Resize" onPointerDown={drag} onDoubleClick={() => setPart(46)} />

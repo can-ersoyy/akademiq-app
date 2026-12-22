@@ -6,7 +6,7 @@ export interface RemoteRow { kind: Kind; id: string; rev: number; data: any }
 export interface PushItem { kind: Kind; id: string; base: number; data: any }
 export interface PushResult { kind: Kind; id: string; rev: number; conflict?: boolean; data?: any }
 export interface User { id: string; email: string; owner?: boolean }
-export class ApiError extends Error { constructor(message: string, public status: number) { super(message) } }
+export class ApiError extends Error { constructor(message: string, public status: number, public retryAt = 0) { super(message) } }
 
 const ROOT = (Capacitor.isNativePlatform() ? 'https://akademiq.app' : '') + '/api/'
 const TOKEN = 'akademiq-token'
@@ -19,9 +19,9 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   const sent = token
   const res = await fetch(ROOT + path, { ...init, headers: { ...(sent ? { Authorization: `Bearer ${sent}` } : {}), ...init.headers } })
   if (res.ok) return res
-  const { error } = (await res.json().catch(() => ({}))) as { error?: string }
+  const { error, retryAt } = (await res.json().catch(() => ({}))) as { error?: string; retryAt?: number }
   if (error === 'signin' && sent && sent === token) { keep(''); expired() }
-  throw new ApiError(error ?? 'server', res.status)
+  throw new ApiError(error ?? 'server', res.status, retryAt)
 }
 const post = async (path: string, body: unknown, method = 'POST') => (await call(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })).json()
 function keep(t: string) { token = t; try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } }
@@ -35,8 +35,6 @@ async function stretch(email: string, password: string): Promise<string> {
 }
 
 export const APK = 'https://akademiq.app/download/akademiq.apk'
-/** Build number of the installed Android app. */
-export const BUILD = Number(import.meta.env.VITE_BUILD ?? 0)
 
 export const backend = {
   signedIn: () => !!token,
@@ -68,6 +66,11 @@ export const backend = {
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
     if (!token) throw new ApiError('signin', 401)
-    return (await call('ai', { method: 'POST', body: [JSON.stringify(ask), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } })).json()
+    const r = await (await call('ai', { method: 'POST', body: [JSON.stringify({ v: 2, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } })).json()
+    if (r.error) throw new ApiError(r.error, 502, r.retryAt)
+    return r
   },
+  async admin(): Promise<any> { return (await call('admin')).json() },
+  async adminModels(): Promise<{ models: { id: string; name: string }[]; openrouterToday: any }> { return (await call('admin/models')).json() },
+  async adminSet(what: 'settings' | 'user' | 'test', body: object): Promise<any> { return post(`admin/${what}`, body) },
 }
