@@ -11,6 +11,7 @@ export function mergeInk(a: InkRec, b: InkRec): InkRec {
 export function merge(kind: Kind, mine: any, theirs: any): { data: any; dirty: boolean } {
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'progress') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
+  if (kind === 'time') return { data: mine.seconds >= theirs.seconds ? mine : theirs, dirty: mine.seconds > theirs.seconds }
   if (kind === 'course' || kind === 'file') return { data: { ...theirs, ...mine, deleted: mine.deleted || theirs.deleted }, dirty: true }
   return { data: mine, dirty: true }
 }

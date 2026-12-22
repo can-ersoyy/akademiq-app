@@ -5,6 +5,7 @@ import { pdfOf } from '../lib/pdf'
 import { slug } from '../lib/split'
 import { syncSoon } from '../lib/sync'
 import type { FileRec, Marker } from '../lib/types'
+import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { useLive } from './hooks'
 
@@ -32,7 +33,7 @@ export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: st
     syncSoon(); history.back()
   }
   return <main className="study split">
-    <header className="bar"><button className="icon" aria-label="Back without saving" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>Tap a page to start a problem there. Drag a line to move it.</span></div><button className="main" onClick={() => void save()}>Save problems</button></header>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back without saving" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>Tap a page to start a problem there. Drag a line to move it.</span></div><button className="main" onClick={() => void save()}>Save problems</button></header>
     {cur && <div className="split-edit">
       {cur.skip ? <span>Nothing counts from here to the next line.</span> : <>
         <label>Number<input value={cur.label} onChange={e => set(cur.id, { label: e.target.value })} /></label>

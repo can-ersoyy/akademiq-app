@@ -5,6 +5,7 @@ import { pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec, SectionKind } from '../lib/types'
 import { isOn, onWriter, progressOf, startWriting, stopWriting, writerState } from '../lib/writer'
 import { AI_ERRORS } from '../lib/check'
+import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
 import { Content } from './Reader'
 import { link } from './Course'
@@ -60,7 +61,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
   for (const p of problems) bySheet.set(p.file.id, [...(bySheet.get(p.file.id) ?? []), p])
   const name = NAMES[d.course.lang], next = d.plan.topics[at + 1]
   return <main className="course" lang={d.course.lang}>
-    <header className="bar"><button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${courseId}`)}><Icon name="back" /></button><span className="grow" /><button className="icon" aria-label="Previous topic" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)}><Icon name="back" /></button><span className="pos">{at + 1} / {d.plan.topics.length}</span><button className="icon" aria-label="Next topic" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)}><Icon name="next" /></button></header>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${courseId}`)}><Icon name="back" /></button><span className="grow" /><button className="icon" aria-label="Previous topic" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)}><Icon name="back" /></button><span className="pos">{at + 1} / {d.plan.topics.length}</span><button className="icon" aria-label="Next topic" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)}><Icon name="next" /></button></header>
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
       {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}

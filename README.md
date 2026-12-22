@@ -10,6 +10,8 @@ Turns a Moodle course zip, or any PDFs and photos, into a private study course w
 | AI course writing: topics, lessons, typeset problems | `src/lib/writer.ts`, `parse.ts`, prompts in `worker/prompts.ts` |
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
 | Screens | `src/ui/` |
+| Main menu (Courses, Analytics, later parts) | `src/ui/Main.tsx` |
+| Analytics and study time | `src/ui/Analytics.tsx`, `src/lib/stats.ts`, `clock.ts` |
 | Local database and sync | `src/lib/db.ts`, `sync.ts`, `merge.ts` |
 | Server: accounts, sync, files, AI | `worker/` (Cloudflare Worker, D1, R2) |
 

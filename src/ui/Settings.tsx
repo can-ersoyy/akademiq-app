@@ -4,6 +4,7 @@ import { APK, backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
 import { builtAt, checkNow, updateNow, useVersion } from '../lib/version'
 import { install, useInstall } from '../lib/install'
+import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { go, useSync } from './hooks'
 import { syncNow } from '../lib/sync'
@@ -32,7 +33,7 @@ export function PenSettings() {
 export function Settings({ user, onAccount, onSignOut }: { user: User | null; onAccount: () => void; onSignOut: () => void }) {
   const s = useSync()
   return <main className="course">
-    <header className="bar"><button className="icon" aria-label="Back" onClick={() => go('/')}><Icon name="back" /></button></header>
+    <header className="bar"><HomeButton /></header>
     <div className="course-in narrow">
       <h1>Settings</h1>
       <section><h2>Account</h2>

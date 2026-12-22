@@ -5,11 +5,13 @@ import { backend, type User } from '../lib/backend'
 import { startWriting } from '../lib/writer'
 import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../lib/importer'
 import { problemsOf } from '../lib/course'
+import { byOrder } from '../lib/order'
 import { install, useInstall } from '../lib/install'
 import { syncNow, syncSoon } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
-import { PullToSync } from './PullToSync'
+import { CourseGrid } from './CourseGrid'
+import { MainTop } from './Main'
 import { go, useLive, useSync } from './hooks'
 
 const android = /Android/.test(navigator.userAgent) && !Capacitor.isNativePlatform()
@@ -23,7 +25,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const how = useInstall()
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
   const courses = useLive(async () => {
-    const list = (await db.list('course')).filter(c => !c.deleted).sort((a, b) => b.importedAt - a.importedAt)
+    const list = (await db.list('course')).filter(c => !c.deleted).sort(byOrder)
     return Promise.all(list.map(async course => {
       const files = (await db.list('file', course.id)).filter(f => !f.deleted && !f.replacedBy)
       const done = new Map((await db.list('progress', course.id)).map(p => [p.id, p.status]))
@@ -34,8 +36,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const take = (f?: FileList | null) => { if (f?.length) setZip([...f]) }
   return <main className={'home' + (drop ? ' dropping' : '')}
     onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>
-    <header className="bar"><span className="logo">akademiq</span><span className="grow" /><SyncBadge user={user} onAccount={onAccount} /><button className="icon" aria-label="Settings" onClick={() => go('/settings')}><Icon name="gear" /></button></header>
-    <PullToSync signedIn={!!user} />
+    <MainTop at="/" user={user} onAccount={onAccount} />
     <div className="home-in">
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
       {courses?.length === 0 && <section className="empty">
@@ -46,12 +47,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       </section>}
       {!!courses?.length && <>
         <div className="title-row"><h1>Courses</h1><button className="main" onClick={() => setChoose(true)}><Icon name="plus" />Add course</button></div>
-        <ul className="courses">{courses.map(({ course, all, done, exams, sheets }) => <li key={course.id}><a href={`#/c/${course.id}`}>
-          <h2>{course.title}</h2>
-          <p>{sheets} {sheets === 1 ? 'sheet' : 'sheets'}, {exams} past {exams === 1 ? 'exam' : 'exams'}</p>
-          <div className="meter" role="img" aria-label={`${done} of ${all} problems done`}><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div>
-          <p className="count">{done} of {all} problems done</p>
-        </a></li>)}</ul>
+        <CourseGrid list={courses} />
       </>}
       {android && how !== 'installed' && <p>Using a tablet? {how === 'ready' ? <button className="text" onClick={() => void install()}>Install akademiq as an app</button> : <button className="text" onClick={() => go('/settings')}>Install akademiq as an app</button>}</p>}
     </div>

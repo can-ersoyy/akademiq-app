@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { App as Native } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { APK, backend, type User } from '../lib/backend'
+import { countTime } from '../lib/clock'
 import * as db from '../lib/db'
 import { startSync, syncSoon } from '../lib/sync'
 import { go as writeOn } from '../lib/writer'
 import { flush } from '../pen/ink'
 import { Account } from './Account'
+import { Analytics } from './Analytics'
 import { Course } from './Course'
 import { Admin } from './Admin'
 import { Home } from './Home'
@@ -56,7 +58,10 @@ export function App() {
 
   const [, a, id, b, c, d] = route.split('/').map(s => decodeURIComponent(s))
   const key = `${user?.id ?? 'local'}`
+  const studying = a === 'c' ? id : ''
+  useEffect(() => (studying ? countTime(studying) : undefined), [studying, user?.id])
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
+  if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
   if (a === 'new') page = <NewCourse key={key} onAccount={() => setDialog('account')} />
   if (a === 'admin') page = <Admin />

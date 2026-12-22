@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { backend } from '../lib/backend'
+import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { go } from './hooks'
 
@@ -23,7 +24,7 @@ export function Admin() {
   const save = async () => { try { await backend.adminSet('settings', draft!); setSaved('Saved.'); void load() } catch { setSaved('Not saved. Check the numbers and try again.') } }
   const set = (x: Partial<AiSettings>) => { setDraft({ ...draft!, ...x }); setSaved('') }
   return <main className="course">
-    <header className="bar"><button className="icon" aria-label="Back to settings" onClick={() => go('/settings')}><Icon name="back" /></button><span className="grow" /><button onClick={() => void load()}>Refresh</button></header>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back to settings" onClick={() => go('/settings')}><Icon name="back" /></button><span className="grow" /><button onClick={() => void load()}>Refresh</button></header>
     <div className="course-in admin"><h1>Admin</h1>
       {error && <p className="bad">{error}</p>}
       {d && draft && <>

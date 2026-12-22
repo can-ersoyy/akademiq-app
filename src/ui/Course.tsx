@@ -4,6 +4,7 @@ import { pretty, problemsOf, type Problem } from '../lib/course'
 import { deleteCourse, keepOffline, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
 import { matchAll, splitFile } from '../lib/importer'
+import { HomeButton } from './Main'
 import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog } from './Home'
 import { go, useLive } from './hooks'
@@ -33,7 +34,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const has = (t: string) => t === '' ? !!plan : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : true
   const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
-    <header className="bar"><button className="icon" aria-label="All courses" onClick={() => go('/')}><Icon name="back" /></button><span className="grow" /><button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
+    <header className="bar"><HomeButton /><span className="grow" /><button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
     <div className="course-in">
       <h1>{course.title}</h1>
       {!live.length && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}

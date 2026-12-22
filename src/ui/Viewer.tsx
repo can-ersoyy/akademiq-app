@@ -4,6 +4,7 @@ import { pretty, wholeFile } from '../lib/course'
 import { openFile } from '../lib/sync'
 import type { FileRec } from '../lib/types'
 import { Surface, type PageSpec } from '../pen/surface'
+import { HomeButton } from './Main'
 import { Icon, Rich } from './bits'
 import { useLive } from './hooks'
 import { Board } from './Study'
@@ -19,7 +20,7 @@ export function Viewer({ courseId, fileId }: { courseId: string; fileId: string 
   useEffect(() => { if (file && pdf) wholeFile(file).then(setPages, e => setError(e.message)) }, [file?.sha, pdf])
   if (!file) return null
   return <main className="study">
-    <header className="bar"><button className="icon" aria-label="Back" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>{file.folder}</span></div></header>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>{file.folder}</span></div></header>
     {pdf && <Toolbar canUndo={h.undo} canRedo={h.redo} onUndo={() => s?.undo()} onRedo={() => s?.redo()} onFit={() => s?.fit()} />}
     {error && <p className="note error">{error}</p>}
     <div className="panes"><section className="pane" style={{ flex: 1 }}>{pdf ? <Board pages={pages} resetKey={file.id} courseId={courseId} onReady={setS} onHistory={setH} /> : <OtherFile file={file} />}</section></div>

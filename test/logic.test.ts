@@ -69,3 +69,25 @@ describe('AI answers', () => {
   it('notices missing text', () => { const pdf = 'Bestimmen Sie die Differentialgleichung zur Beschreibung des Motors. Eingangsgröße sei die Eingangsspannung, Ausgangs-\ngröße sei das Drehmoment'; expect(coverage(pdf, '**a)** Bestimmen Sie die Differentialgleichung zur Beschreibung des Motors. Eingangsgröße sei die Eingangsspannung, Ausgangsgröße sei das Drehmoment')).toBe(1); expect(coverage(pdf, 'Bestimmen Sie die Gleichung')).toBeLessThan(0.3) })
   it('knows how long a limit lasts', () => { const now = Date.UTC(2026, 11, 22, 12); expect(restAfter('"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"', now)).toBe(Date.UTC(2026, 11, 23, 8, 5)); expect(restAfter('"retryDelay": "37s"', now)).toBe(now + 39_000) })
 })
+import { byOrder, moved } from '../src/lib/order'
+import { span, statsOf } from '../src/lib/stats'
+import { merge } from '../src/lib/merge'
+describe('courses and analytics', () => {
+  const course = (id: string, importedAt: number, position?: number) => ({ id, title: id, lang: 'en' as const, moodleKey: null, createdAt: 0, importedAt, position })
+  const file = (id: string, courseId: string, category: 'exercise' | 'exam', n: number) => ({ id, courseId, path: '', name: id, folder: '', order: 0, sha: '', size: 0, mime: '', category, forId: null, bands: [], markers: Array.from({ length: n }, (_, i) => ({ id: `${i}`, label: `${i}`, title: '', points: null, page: 1, y: 0 })) })
+  it('keeps the chosen order and puts new courses first', () => {
+    expect([course('a', 1, 1), course('b', 2, 0), course('new', 3)].sort(byOrder).map(c => c.id)).toEqual(['new', 'b', 'a'])
+    expect([course('a', 1), course('b', 2)].sort(byOrder).map(c => c.id)).toEqual(['b', 'a']); expect(moved(['a', 'b', 'c'], 0, 2)).toEqual(['b', 'c', 'a'])
+  })
+  it('counts for all courses and for one', () => {
+    const now = new Date(2026, 11, 22, 15), at = (d: number) => new Date(2026, 11, d, 10).getTime(), check = (id: string, problemId: string, courseId: string, t: number, score: number) => ({ id, problemId, courseId, at: t, score, good: [], wrong: [], summary: '', model: '', official: true })
+    const all = { courses: [course('a', 1), course('b', 2)], files: [file('s', 'a', 'exercise', 3), file('e', 'b', 'exam', 2)], plans: [{ id: 'a', courseId: 'a', topics: [{ id: 't1', title: 'T', summary: '', sources: [], problems: ['s/0', 's/1', 'lost'] }], model: '', at: 0 }],
+      progress: [{ id: 's/0', courseId: 'a', status: 'done' as const, pages: 1, at: at(20) }, { id: 'e/1', courseId: 'b', status: 'started' as const, pages: 1, at: at(18) }],
+      checks: [check('1', 's/0', 'a', at(19), 1), check('2', 's/0', 'a', at(20), 4), check('3', 'e/1', 'b', at(18), 2)],
+      times: [{ id: 'x', courseId: 'a', day: '2026-12-21', seconds: 3600 }, { id: 'y', courseId: 'b', day: '2026-12-10', seconds: 600 }] }
+    const s = statsOf(all, null, now)
+    expect([s.done, s.all, s.started, s.score, s.week, s.before, s.streak]).toEqual([1, 5, 1, 3, 3600, 600, 4]); expect(s.days.at(-2)).toEqual({ day: '2026-12-21', seconds: 3600 }); expect(s.again.map(x => x.problem.key)).toEqual(['e/1'])
+    const a = statsOf(all, 'a', now); expect([a.done, a.all, a.score, a.total]).toEqual([1, 3, 4, 3600]); expect(a.topics).toMatchObject([{ done: 1, all: 2, score: 4 }])
+    expect(span(4800)).toBe('1 h 20 min'); expect(merge('time', { seconds: 5 }, { seconds: 9 })).toEqual({ data: { seconds: 9 }, dirty: false })
+  })
+})

@@ -5,6 +5,7 @@ import { aiError, checkWork, writeSolution, writtenPages } from '../lib/check'
 import { syncSoon } from '../lib/sync'
 import { Surface, type PageSpec } from '../pen/surface'
 import type { AiSolutionRec, CheckRec, FileRec } from '../lib/types'
+import { HomeButton } from './Main'
 import { Icon, Rich, ScoreStrip } from './bits'
 import { Toolbar } from './Toolbar'
 import { OtherFile } from './Viewer'
@@ -158,6 +159,7 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
   return <main className="study">
     <header className="bar">
+      <HomeButton />
       <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
       <div className="where"><b>{marker.label} {marker.title}</b><span>{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
       <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>

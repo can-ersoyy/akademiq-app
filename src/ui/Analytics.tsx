@@ -1,0 +1,68 @@
+import { useMemo, useState } from 'react'
+import * as db from '../lib/db'
+import type { User } from '../lib/backend'
+import { pretty } from '../lib/course'
+import { byOrder } from '../lib/order'
+import { span, statsOf, type Part, type Stats } from '../lib/stats'
+import { link } from './Course'
+import { go, useLive } from './hooks'
+import { MainTop } from './Main'
+
+const score = (n: number) => n.toLocaleString([], { maximumFractionDigits: 1 })
+const date = (day: string, o: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00`).toLocaleDateString([], o)
+
+export function Analytics({ user, only, onAccount }: { user: User | null; only: string | null; onAccount: () => void }) {
+  const data = useLive(async () => {
+    const [courses, files, progress, checks, times, plans] = await Promise.all([db.list('course'), db.list('file'), db.list('progress'), db.list('check'), db.list('time'), db.list('plan')])
+    return { courses: courses.filter(c => !c.deleted).sort(byOrder), files, progress, checks, times, plans }
+  }, ['course', 'file', 'progress', 'check', 'time', 'plan'], [user?.id])
+  const at = data?.courses.some(c => c.id === only) ? only : null
+  const s = useMemo(() => (data ? statsOf(data, at) : null), [data, at])
+  return <main className="home">
+    <MainTop at="/analytics" user={user} onAccount={onAccount} />
+    {data && s && <div className="home-in stats">
+      <div className="title-row"><h1>Analytics</h1>{data.courses.length > 1 && <select aria-label="Course" value={at ?? ''} onChange={e => go('/analytics' + (e.target.value ? '/' + e.target.value : ''), true)}><option value="">All courses</option>{data.courses.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}</div>
+      {!data.courses.length ? <p>Add a course first. Your progress then shows up here. <a href="#/">Go to courses</a></p> : <>
+        <dl className="tiles">
+          <Tile name="Problems done" value={`${s.done}`} more={`of ${s.all}${s.started ? `, ${s.started} started` : ''}`} />
+          <Tile name="Studied in the last 7 days" value={span(s.week)} more={s.before ? `${span(s.before)} in the 7 days before` : `${span(s.total)} in total`} />
+          <Tile name="Average check score" value={s.score === null ? 'None yet' : `${score(s.score)} of 5`} more={s.score === null ? 'Use “Check my work” on a problem' : `from ${s.checked} checked ${s.checked === 1 ? 'problem' : 'problems'}`} />
+          <Tile name="Days in a row" value={`${s.streak}`} more={s.streak ? 'Keep it going' : 'Study today to start'} />
+        </dl>
+        <Days key={at} days={s.days} total={s.total} />
+        {!at && data.courses.length > 1 && <Parts title="Courses" list={s.courses} to={p => `#/analytics/${p.id}`} />}
+        {(at || data.courses.length === 1) && s.kinds.length > 1 && <Parts title="Exercises and exams" list={s.kinds} to={p => `#/c/${s.courses[0].id}/${p.id}`} />}
+        {at && s.topics.some(t => t.all) && <Parts title="Topics" list={s.topics.filter(t => t.all)} to={p => `#/c/${at}/t/${p.id}`} />}
+        {s.again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 3 points or less in their newest check.</p>
+          <ul className="files">{s.again.map(({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(n)} of 5</span></a></li>)}</ul></section>}
+        {at && <a className="button" href={`#/c/${at}`}>Open course</a>}
+      </>}
+    </div>}
+  </main>
+}
+
+function Tile({ name, value, more }: { name: string; value: string; more: string }) { return <div><dt>{name}</dt><dd><b>{value}</b><span>{more}</span></dd></div> }
+
+/** Study time of the last two weeks. Touching or focusing a day shows its exact time. */
+function Days({ days, total }: { days: Stats['days']; total: number }) {
+  const [pick, setPick] = useState(-1)
+  const most = Math.max(...days.map(d => d.seconds)) / 60
+  // The scale ends on a round number of minutes that is easy to halve.
+  const top = [10, 20, 30, 60, 120, 180, 240, 360, 480, 720, 1440].find(n => n >= most) ?? 1440
+  const long = (d: Stats['days'][number]) => `${date(d.day, { weekday: 'long', day: 'numeric', month: 'long' })}: ${span(d.seconds)}`
+  return <section><h2>Study time per day</h2>
+    <p className="fine" role="status">{pick >= 0 ? long(days[pick]) : total ? 'The last 14 days. Tap a day for its exact time.' : 'Counting starts now, whenever you work in a course.'}</p>
+    <div className="days" onPointerLeave={() => setPick(-1)}>
+      {[1, 0.5, 0].map(f => <span key={f} className="line" style={{ bottom: `calc(1.6rem + (100% - 1.6rem) * ${f})` }}>{f ? span(top * f * 60) : '0'}</span>)}
+      <div className="day-row">{days.map((d, i) => <button key={d.day} aria-label={long(d)} className={pick === i ? 'on' : ''} onPointerEnter={() => setPick(i)} onFocus={() => setPick(i)} onBlur={() => setPick(-1)} onClick={() => setPick(i)}>
+        <span className="col"><i style={{ height: `${(100 * d.seconds) / 60 / top}%` }} /></span><span className="tick-name">{date(d.day, { weekday: 'narrow' })}</span></button>)}</div>
+    </div></section>
+}
+
+function Parts({ title, list, to }: { title: string; list: Part[]; to: (p: Part) => string }) {
+  return <section><h2>{title}</h2><ul className="part-list">{list.map(p => <li key={p.id}><a href={to(p)}>
+    <b>{p.title}</b>
+    <span className="meter" role="img" aria-label={`${p.done} of ${p.all} problems done`}><i style={{ width: `${p.all ? (100 * p.done) / p.all : 0}%` }} /></span>
+    <span className="facts"><span>{p.done} of {p.all} done</span><span>{p.score === null ? 'Not checked yet' : `Score ${score(p.score)} of 5`}</span>{p.seconds !== undefined && <span>{span(p.seconds)}{p.last ? `, last on ${new Date(p.last).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : ''}</span>}</span>
+  </a></li>)}</ul></section>
+}

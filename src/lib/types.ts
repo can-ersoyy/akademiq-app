@@ -24,6 +24,8 @@ export interface CourseRec {
   moodleKey: string | null
   createdAt: number
   importedAt: number
+  /** Place on the main page. Missing until the person sorts the courses. */
+  position?: number
   /** What the person says about the course. The AI takes it into account. */
   info?: string
   /** False if the person does not want AI to write this course. */
@@ -103,6 +105,9 @@ export interface AiSolutionRec {
   at: number
 }
 
+/** Seconds studied in a course on one day, counted by one device. */
+export interface TimeRec { id: string; courseId: string; day: string; seconds: number }
+
 export interface BlobRec { id: string; size: number; parts: number; mime: string }
 
 /** Where a picture in AI-written text comes from. "fig:3" means the third entry. */
@@ -144,5 +149,6 @@ export interface Kinds {
   check: CheckRec
   aisolution: AiSolutionRec
   blob: BlobRec
+  time: TimeRec
 }
 export type Kind = keyof Kinds

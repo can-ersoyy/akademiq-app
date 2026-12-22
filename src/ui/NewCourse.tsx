@@ -6,6 +6,7 @@ import { startWriting } from '../lib/writer'
 import { syncSoon } from '../lib/sync'
 import type { Category } from '../lib/types'
 import { ACCEPT } from './Home'
+import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { go } from './hooks'
 
@@ -43,7 +44,7 @@ export function NewCourse({ onAccount }: { onAccount: () => void }) {
   }
 
   return <main className="course" onDragOver={e => { e.preventDefault(); setOver(true) }} onDrop={e => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }}>
-    <header className="bar"><button className="icon" aria-label="Back to courses" disabled={!!step} onClick={() => go('/')}><Icon name="back" /></button></header>
+    <header className="bar"><HomeButton disabled={!!step} /></header>
     <form className="course-in narrow new" onSubmit={e => { e.preventDefault(); void create() }}>
       <h1>New course</h1>
       {step ? <div role="status"><div className="meter"><i style={{ width: `${step.part * 100}%`, background: 'var(--blue)' }} /></div><p className="clip">{step.label}</p><p>Keep akademiq open until this finishes.</p></div> : <>
