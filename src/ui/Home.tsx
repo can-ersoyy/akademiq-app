@@ -4,7 +4,7 @@ import * as db from '../lib/db'
 import { backend, type User } from '../lib/backend'
 import { startWriting } from '../lib/writer'
 import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../lib/importer'
-import { problemsOf } from '../lib/course'
+import { isPractice, problemsOf } from '../lib/course'
 import { byOrder } from '../lib/order'
 import { install, useInstall } from '../lib/install'
 import { syncNow, syncSoon } from '../lib/sync'
@@ -30,9 +30,9 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       const files = (await db.list('file', course.id)).filter(f => !f.deleted && !f.replacedBy)
       const done = new Map((await db.list('progress', course.id)).map(p => [p.id, p.status]))
       const problems = files.filter(f => f.category === 'exercise' || f.category === 'exam').flatMap(problemsOf)
-      return { course, all: problems.length, done: problems.filter(p => done.get(p.key) === 'done').length, exams: files.filter(f => f.category === 'exam').length, sheets: files.filter(f => f.category === 'exercise').length }
+      return { course, all: problems.length, done: problems.filter(p => done.get(p.key) === 'done').length, exams: files.filter(f => f.category === 'exam').length, sheets: files.filter(f => f.category === 'exercise' && !isPractice(f)).length, topics: (await db.get('plan', course.id))?.topics.length ?? 0 }
     }))
-  }, ['course', 'file', 'progress'], [user?.id])
+  }, ['course', 'file', 'progress', 'plan'], [user?.id])
   const take = (f?: FileList | null) => { if (f?.length) setZip([...f]) }
   return <main className={'home' + (drop ? ' dropping' : '')}
     onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>
@@ -40,8 +40,8 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
     <div className="home-in">
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
       {courses?.length === 0 && <section className="empty">
-        <h1>Turn your course files into a course you can write in</h1>
-        <ol><li>In Moodle, open the course and choose Download Center, then download everything. Without Moodle, take your PDFs or photos.</li><li>Add them here. akademiq finds out what is a lecture, a sheet, a solution or an exam.</li></ol>
+        <h1>Turn your course files, a book or any topic into a course you can write in</h1>
+        <p>For a course in Moodle, open it there, choose Download Center and download everything. akademiq finds out what is a lecture, a sheet, a solution or an exam.</p>
         <Options onZip={() => pick.current?.click()} />
         {!user && <p>Works without an account. <button className="text" onClick={onAccount}>Sign in</button> to sync your devices and use the AI check.</p>}
       </section>}
@@ -70,6 +70,9 @@ const MB = (n: number) => `${Math.round(n / 1024 ** 2)} MB`
 function Options({ onZip }: { onZip: () => void }) {
   return <div className="options">
     <button className="option" onClick={onZip}><b>From a Moodle zip</b><span>Everything from the Download Center at once. Sorted by itself.</span></button>
+    <a className="option" href="#/new/topic"><b>From a topic</b><span>Enter what you want to learn, or paste a syllabus. AI writes the course.</span></a>
+    <a className="option" href="#/new/book"><b>From a book</b><span>Choose chapters of a PDF. Its exercises become problems.</span></a>
+    <a className="option" href="#/new/papers"><b>From papers</b><span>PDFs or arXiv links, explained with the background you need.</span></a>
     <a className="option" href="#/new"><b>Create manually</b><span>Name the course and upload single files: PDFs, photos, notes.</span></a>
   </div>
 }

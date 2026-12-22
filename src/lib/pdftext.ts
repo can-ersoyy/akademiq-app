@@ -1,16 +1,16 @@
 import type { DocText, TextLine } from './split'
 
 /** Turns PDF text into lines with positions. Takes any pdf.js document, so tests can run it in Node. */
-export async function readText(pdf: any, maxPages = 400): Promise<DocText> {
+export async function readText(pdf: any, maxPages = 400, from = 1): Promise<DocText> {
   const lines: TextLine[] = []
   const fonts = new Map<string, number>()
   const sizes = new Map<number, number>()
   let landscape = false
-  const n = Math.min(pdf.numPages, maxPages)
-  for (let p = 1; p <= n; p++) {
+  const n = Math.min(pdf.numPages, from + maxPages - 1)
+  for (let p = from; p <= n; p++) {
     const page = await pdf.getPage(p)
     const vp = page.getViewport({ scale: 1 })
-    if (p === 1) landscape = vp.width > vp.height
+    if (p === from) landscape = vp.width > vp.height
     const content = await page.getTextContent()
     const items: { x: number; y: number; h: number; w: number; s: string; font: string }[] = []
     for (const it of content.items) {

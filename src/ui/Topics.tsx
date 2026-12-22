@@ -1,10 +1,11 @@
 import { useState, useSyncExternalStore } from 'react'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
-import { pretty, problemsOf, type Problem } from '../lib/course'
+import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec, SectionKind } from '../lib/types'
 import { isOn, onWriter, progressOf, startWriting, stopWriting, writerState } from '../lib/writer'
-import { AI_ERRORS } from '../lib/check'
+import { aiError, AI_ERRORS } from '../lib/check'
+import { dropPractice, writePractice, type Hardness } from '../lib/practice'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
 import { Content } from './Reader'
@@ -22,7 +23,7 @@ export function WriterPanel({ course }: { course: CourseRec }) {
   const w = useWriter()
   const p = useLive(async () => ({ ...(await progressOf(course.id)), on: await isOn(course.id) }), ['plan', 'lesson', 'typeset', 'file'], [course.id, w.label, w.note, w.until])
   if (!p) return null
-  const all = p.topics + p.problems, done = p.topicsDone + p.problemsDone
+  const all = p.topics + p.problems + p.sets, done = p.topicsDone + p.problemsDone + p.setsDone
   if (p.planned && done === all && (!p.added || (p.failed && !p.on))) return null
   const mine = w.courseId === course.id
   const started = p.planned || p.problemsDone > 0
@@ -33,7 +34,7 @@ export function WriterPanel({ course }: { course: CourseRec }) {
         : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `AI could not write ${p.failed} ${p.failed === 1 ? 'part' : 'parts'}, so you see the original pages there. ` : ''}The rest can be written now.</p>
         : <p>AI explains every topic from your lectures and typesets all problems and solutions as clean text. Your files are sent to the free AI models for this.</p>}
       {error && <p className="bad">{error}</p>}
-      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problemsDone} of {p.problems} problems.{p.on && ' You can study meanwhile. It goes on while akademiq is open.'}</p></>}
+      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}.{p.on && ' You can study meanwhile. It goes on while akademiq is open.'}</p></>}
     </div>
     {backend.signedIn() ? p.on ? <button onClick={() => void stopWriting(course.id)}>Pause</button> : <button className="main" onClick={() => void startWriting(course.id)}>{started ? 'Continue' : 'Write the course with AI'}</button> : <p>Sign in to use this.</p>}
   </section>
@@ -42,7 +43,7 @@ export function WriterPanel({ course }: { course: CourseRec }) {
 export function TopicList({ course, plan, files, done, lessons }: { course: CourseRec; plan: PlanRec; files: FileRec[]; done: Set<string>; lessons: Set<string> }) {
   const known = new Set(files.filter(f => f.category === 'exercise' || f.category === 'exam').flatMap(problemsOf).map(p => p.key))
   return <ol className="topics">{plan.topics.map((t, i) => {
-    const ps = t.problems.filter(k => known.has(k)), n = ps.filter(k => done.has(k)).length, ready = lessons.has(`${course.id}/${t.id}`)
+    const ps = [...t.problems.filter(k => known.has(k)), ...files.filter(f => f.topicId === t.id && isPractice(f)).flatMap(problemsOf).map(p => p.key)], n = ps.filter(k => done.has(k)).length, ready = lessons.has(`${course.id}/${t.id}`)
     return <li key={t.id}><a href={`#/c/${course.id}/t/${t.id}`} className={ready ? '' : 'waiting'}><span className="no">{i + 1}</span><span className="what"><b>{t.title}</b><span>{t.summary}</span></span><span className="how">{ready ? `${n} of ${ps.length} problems done` : 'Not written yet'}</span></a></li>
   })}</ol>
 }
@@ -56,7 +57,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
   const at = d.plan?.topics.findIndex(t => t.id === topicId) ?? -1, topic = d.plan?.topics[at]
   if (!d.course || !topic || !d.plan) return <main className="home"><div className="home-in"><p>This topic is no longer in the course.</p><button onClick={() => go(`/c/${courseId}`)}>Back to the course</button></div></main>
   const all = new Map(d.files.filter(f => f.category === 'exercise' || f.category === 'exam').flatMap(problemsOf).map(p => [p.key, p]))
-  const problems = topic.problems.map(k => all.get(k)).filter((p): p is Problem => !!p)
+  const problems = [...topic.problems.map(k => all.get(k)).filter((p): p is Problem => !!p), ...d.files.filter(f => f.topicId === topic.id && isPractice(f)).sort((a, b) => a.order - b.order).flatMap(problemsOf)]
   const bySheet = new Map<string, Problem[]>()
   for (const p of problems) bySheet.set(p.file.id, [...(bySheet.get(p.file.id) ?? []), p])
   const name = NAMES[d.course.lang], next = d.plan.topics[at + 1]
@@ -67,12 +68,25 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}
       {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Content text={s.text} images={d.lesson!.images} /></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
-      {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0])}><b>{pretty(ps[0].file.name)}</b><span>{ps[0].file.category === 'exam' ? 'Past exam' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p)} title={p.marker.title}>{p.marker.label || 'All'}</a>)}</div></li>)}</ul></section>}
-      {d.lesson && <p className="fine">Written by AI ({d.lesson.model}) from your lecture files: {[...new Set(topic.sources.map(s => { const f = d.files.find(x => x.id === s.fileId); return f && `${pretty(f.name)}, pages ${s.from} to ${s.to}` }))].filter(Boolean).join('; ')}. It can contain mistakes. <button className="text" onClick={() => void rewrite(courseId, d.lesson!)}>Write this topic again</button></p>}
+      {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0])}><b>{pretty(ps[0].file.name)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p)} title={p.marker.title}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
+      {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topic} first={!problems.length} />}
+      {!!d.lesson?.web?.length && <section className="part web"><h2>{d.course.lang === 'de' ? 'Quellen' : 'Sources'}</h2><ol>{d.lesson.web.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol></section>}
+      {d.lesson && <p className="fine">Written by AI ({d.lesson.model}){topic.sources.length ? ` from your ${d.course.from === 'book' ? 'book' : d.course.from === 'paper' ? 'papers' : 'lecture files'}: ` : d.lesson.web?.length ? ', partly from the sources above' : ' from general knowledge, without sources'}{[...new Set(topic.sources.map(s => { const f = d.files.find(x => x.id === s.fileId); return f && `${pretty(f.name)}, pages ${s.from} to ${s.to}` }))].filter(Boolean).join('; ')}. It can contain mistakes. <button className="text" onClick={() => void rewrite(courseId, d.lesson!)}>Write this topic again</button></p>}
       {next && <a className="button main-link" href={`#/c/${courseId}/t/${next.id}`}>Next: {next.title}</a>}
     </article>
   </main>
 }
+function MorePractice({ course, topic, first }: { course: CourseRec; topic: PlanRec['topics'][number]; first: boolean }) {
+  const [how, setHow] = useState<Hardness>('mixed'), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const make = async () => { setBusy(true); setError(''); try { await writePractice(course, topic, how) } catch (e) { setError(aiError(e)) } setBusy(false) }
+  return <section className="part more-practice"><h2>{first ? 'Practice problems' : 'More practice problems'}</h2><p className="fine">AI makes 5 new problems for this topic, with solutions. They can contain mistakes. Uses one AI request.</p>
+    <div className="row"><select aria-label="Difficulty" value={how} disabled={busy} onChange={e => setHow(e.target.value as Hardness)}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="hard">Hard</option></select><button disabled={busy} onClick={() => void make()}>{busy ? 'Making problems' : 'Make problems'}</button></div>{error && <p className="bad" role="alert">{error}</p>}</section>
+}
+function DropSet({ file }: { file: FileRec }) {
+  const [sure, setSure] = useState(false)
+  return <button className="text" onClick={() => { if (sure) void dropPractice(file); else setSure(true) }}>{sure ? 'Really remove?' : 'Remove'}</button>
+}
+
 /** Clears the lesson, which puts it back in line. */
 async function rewrite(courseId: string, l: LessonRec) { await db.remove('lesson', l.id); await startWriting(courseId) }
 

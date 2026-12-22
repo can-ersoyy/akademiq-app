@@ -75,3 +75,46 @@ export function coverage(pdf: string, typeset: string): number {
   const have = typeset.toLowerCase().replace(/[-\n]/g, '')
   return want.filter(w => have.includes(w)).length / want.length
 }
+
+export interface DraftTopic { title: string; summary: string; look?: string; /** Number of the file, from 0, and its pages. */ pages: { file: number; from: number; to: number }[] }
+/** Reads the topics that the AI suggests for a course that starts from a topic or from papers. */
+export function readOutline(text: string, files: { pages: number }[] = []): { title: string; topics: DraftTopic[] } {
+  const topics: DraftTopic[] = []
+  let title = ''
+  for (const line of text.split('\n')) {
+    const [head, ...r] = line.replace(/^[\s*>#`-]+/, '').split('|').map(x => x.trim().replace(/\*\*/g, ''))
+    if (/^COURSE$/i.test(head)) title = (r[0] ?? '').slice(0, 120)
+    if (/^TOPIC$/i.test(head) && r[0]) topics.push({ title: r[0].slice(0, 140), summary: (r[1] ?? '').slice(0, 400), look: r[2]?.replace(/["<>]/g, '').slice(0, 100) || undefined, pages: [] })
+    const t = topics[topics.length - 1]
+    if (t && /^PAGES$/i.test(head)) {
+      const file = Number(/\d+/.exec(r[0] ?? '')?.[0]) - 1, [a, b] = (r[1]?.match(/\d+/g) ?? []).map(Number)
+      if (files[file] && a) { const from = Math.min(Math.max(1, a), files[file].pages); t.pages.push({ file, from, to: Math.min(files[file].pages, Math.max(from, b ?? a)) }) }
+    }
+  }
+  return { title, topics: topics.slice(0, 40) }
+}
+
+export interface PracticeProblem { title: string; points: number | null; text: string; solution: string }
+/** Only problems that have a solution count. */
+export function readPractice(text: string, cut: boolean): PracticeProblem[] {
+  return [...readTypeset(text, cut).values()].filter(p => p.solution).flatMap(p => {
+    let title = '', points: number | null = null
+    const body = p.text.split('\n').filter(l => {
+      const m = /^\W*(TITLE|POINTS)\W*:\W*(.*)$/.exec(l)
+      if (!m) return true
+      if (m[1] === 'TITLE') title = m[2].replace(/[*]/g, '').trim().slice(0, 80); else points = Number(/\d+/.exec(m[2])?.[0]) || null
+      return false
+    }).join('\n').trim()
+    return body ? [{ title, points: points && Math.min(50, points), text: body, solution: p.solution }] : []
+  })
+}
+
+/** Numbers the sources in the order in which the text cites them, and drops those it never cites. */
+export function cite<T>(sections: { kind: SectionKind; text: string }[], sources: T[]): { sections: { kind: SectionKind; text: string }[]; used: T[] } {
+  const used: T[] = []
+  const out = sections.map(s => ({ ...s, text: s.text.replace(/\s?\[(S\d+(?:\s*[,;]\s*S\d+)*)\]/g, (_, list: string) => {
+    const ns = [...new Set(list.match(/\d+/g)!.map(n => sources[Number(n) - 1]).filter(x => x !== undefined))].map(x => { if (!used.includes(x)) used.push(x); return used.indexOf(x) + 1 })
+    return ns.length ? ` [${ns.join(', ')}]` : ''
+  }) }))
+  return { sections: out, used }
+}

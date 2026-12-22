@@ -4,7 +4,7 @@ import katex from 'katex'
 import DOMPurify from 'dompurify'
 
 const PATHS: Record<string, string> = {
-  home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', grab: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+  up: 'M5 15l7-7 7 7', down: 'M5 9l7 7 7-7', home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', grab: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   bulb: 'M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.7.6-1 1.2-1 2v1.5h-5V16.5c0-.8-.3-1.4-1-2z',
   clock: 'M12 3.5a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5v5l3.5 2M9 1.5h6', pause: 'M8 5v14M16 5v14',
   back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', pen: 'M4 20l1-5L16 4l4 4L9 19z', marker: 'M9 14l6-10 5 3-6 10zM9 14l5 3-3 3H5z', eraser: 'M4 15L14 5l6 6-8 8H8zM9 10l6 6',

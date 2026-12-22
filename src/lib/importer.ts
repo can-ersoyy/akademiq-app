@@ -1,6 +1,7 @@
 import { BlobReader, BlobWriter, ZipReader, type Entry } from '@zip.js/zip.js'
 import { bestSheet, classify, guessLang, lectureFolder, sheetByFolder, type Sheet } from './classify'
 import { backend } from './backend'
+import { isPractice } from './course'
 import * as db from './db'
 import { loadPdf } from './pdf'
 import { photoToPdf } from './photo'
@@ -20,8 +21,8 @@ const MIME: Record<string, string> = {
 }
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
-const sha256 = async (b: BufferSource) => hex(await crypto.subtle.digest('SHA-256', b))
-const shortId = async (s: string) => (await sha256(new TextEncoder().encode(s))).slice(0, 20)
+export const sha256 = async (b: BufferSource) => hex(await crypto.subtle.digest('SHA-256', b))
+export const shortId = async (s: string) => (await sha256(new TextEncoder().encode(s))).slice(0, 20)
 type FileEntry = Extract<Entry, { directory: false }>
 const text = async (e: FileEntry) => (await e.getData(new BlobWriter())).text()
 
@@ -237,7 +238,7 @@ export async function importFiles(selection: File[], into: CourseRec | null, ste
   const old = await db.get('course', courseId)
   const lang = extra.lang ?? (old && !old.deleted ? old.lang : samples.length ? guessLang(samples.join(' ')) : old?.lang ?? guessLang(files.map(f => f.name).join(' ')))
   await db.put('file', ...files, ...archived, ...rematched)
-  await db.put('course', { id: courseId, title: old && !old.deleted ? old.title : wish || info.title || named || 'New course', lang, moodleKey: old?.moodleKey ?? info.moodleKey, ai: old && !old.deleted && !ai ? old.ai : ai, info: extra.info ?? old?.info, createdAt: old?.createdAt ?? now, importedAt: now, position: old?.position, deleted: false })
+  await db.put('course', { ...(old && !old.deleted ? { from: old.from, practice: old.practice } : {}), id: courseId, title: old && !old.deleted ? old.title : wish || info.title || named || 'New course', lang, moodleKey: old?.moodleKey ?? info.moodleKey, ai: old && !old.deleted && !ai ? old.ai : ai, info: extra.info ?? old?.info, createdAt: old?.createdAt ?? now, importedAt: now, position: old?.position, deleted: false })
   step('Done', 1)
   return result
 }
@@ -246,7 +247,7 @@ export async function importFiles(selection: File[], into: CourseRec | null, ste
 async function lookInside(drafts: (Draft & { split: Awaited<ReturnType<typeof splitFile>> | null })[], known: FileRec[], files: FileRec[], samples: string[], title: string, step: (p: number) => void, result: ImportResult): Promise<string> {
   if (!backend.signedIn()) { result.byName = drafts.length; return '' }
   step(0)
-  const sheets = [...known, ...files].filter(f => !f.deleted && !f.replacedBy && (f.category === 'exercise' || f.category === 'exam') && !drafts.some(d => d.rec.id === f.id))
+  const sheets = [...known, ...files].filter(f => !f.deleted && !f.replacedBy && (f.category === 'exercise' || f.category === 'exam') && !isPractice(f) && !drafts.some(d => d.rec.id === f.id))
   try {
     const { course, found } = await sortWithAi(guessLang(samples.join(' ')), title, drafts, sheets, step)
     for (const d of drafts) {
@@ -262,7 +263,7 @@ async function lookInside(drafts: (Draft & { split: Awaited<ReturnType<typeof sp
 
 /** Gives every solution, hint and handout its sheet. Leaves alone what was set by hand. */
 export function matchAll(files: FileRec[]) {
-  const sheets: Sheet[] = files.filter(f => f.category === 'exercise' || f.category === 'exam')
+  const sheets: Sheet[] = files.filter(f => (f.category === 'exercise' || f.category === 'exam') && !isPractice(f))
   for (const f of files) {
     if (f.sortedByHand || (f.sortedByAi && (f.forId || !['solution', 'hint', 'supplement'].includes(f.category)))) continue
     if (f.category === 'solution' || f.category === 'hint' || f.category === 'supplement') f.forId = bestSheet(f, sheets, f.category)?.id ?? (f.category === 'supplement' ? sheetByFolder(f.folder, sheets) : null)

@@ -26,6 +26,10 @@ export interface CourseRec {
   importedAt: number
   /** Place on the main page. Missing until the person sorts the courses. */
   position?: number
+  /** How the course began, if not from course files. */
+  from?: 'topic' | 'book' | 'paper'
+  /** AI adds practice problems to every topic. */
+  practice?: boolean
   /** What the person says about the course. The AI takes it into account. */
   info?: string
   /** False if the person does not want AI to write this course. */
@@ -55,6 +59,10 @@ export interface FileRec {
   splitByHand?: boolean
   /** Sheet text before the first problem, given to the AI as context. */
   intro?: string
+  /** Only these pages of the PDF belong to it, for example one chapter of a book. */
+  part?: { from: number; to: number }
+  /** Practice problems written by AI: the topic they belong to. Their text is in the typeset records. */
+  topicId?: string
   /** Set on a version that a newer zip replaced. */
   replacedBy?: string
   deleted?: boolean
@@ -146,13 +154,17 @@ export interface BlobRec { id: string; size: number; parts: number; mime: string
 /** Where a picture in AI-written text comes from. "fig:3" means the third entry. */
 export interface Source { sha: string; page: number }
 
-export interface Topic { id: string; title: string; summary: string; sources: { fileId: string; from: number; to: number }[]; problems: string[] }
+export interface Topic { id: string; title: string; summary: string; sources: { fileId: string; from: number; to: number }[]; problems: string[];
+  /** What to look up in open sources. */
+  look?: string }
 /** The table of contents that the AI made for a course. */
 export interface PlanRec { id: string; courseId: string; topics: Topic[];
   /** Files that were considered. Others are new and still have to find their topic. */
   known?: string[]; model: string; at: number }
 export type SectionKind = 'idea' | 'explanation' | 'formulas' | 'example' | 'mistakes'
 export interface LessonRec { id: string; courseId: string; sections: { kind: SectionKind; text: string }[]; cards: { q: string; a: string }[]; images: Source[];
+  /** Open sources that the text cites, in the order of their numbers. */
+  web?: { title: string; url: string }[];
   /** The lecture pages it was written from. */
   from?: string; model: string; at: number }
 /** A problem and its official solution as real text. */

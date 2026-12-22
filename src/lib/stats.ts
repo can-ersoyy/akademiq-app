@@ -1,4 +1,4 @@
-import { pretty, problemsOf, type Problem } from './course'
+import { isPractice, pretty, problemsOf, type Problem } from './course'
 import { dayOf } from './clock'
 import { totalOf } from './exam'
 import { byOrder } from './order'
@@ -58,7 +58,7 @@ export function statsOf(all: Input, only: string | null, now = new Date()): Stat
       return { ...part(c.id, c.title, problems.filter(p => p.file.courseId === c.id)), seconds: sum(own), last }
     }),
     kinds: [part('exercises', 'Exercises', problems.filter(p => p.file.category === 'exercise')), part('exams', 'Past exams', problems.filter(p => p.file.category === 'exam'))].filter(k => k.all),
-    topics: (plan?.topics ?? []).map(t => part(t.id, t.title, t.problems.flatMap(k => byKey.get(k) ?? []))),
+    topics: (plan?.topics ?? []).map(t => part(t.id, t.title, [...t.problems.flatMap(k => byKey.get(k) ?? []), ...problems.filter(p => p.file.topicId === t.id && isPractice(p.file))])),
     exams: mine(all.attempts ?? []).filter(a => !a.deleted && a.state === 'done').map(a => ({ a, t: totalOf(a) })).filter(x => !x.t.open).sort((x, y) => y.a.startedAt - x.a.startedAt).slice(0, 8).map(({ a, t }) => ({ id: a.id, courseId: a.courseId, title: pretty(a.file.name), at: a.startedAt, points: t.points, max: t.max, percent: t.percent })),
     again: [...newest.values()].filter(c => c.score <= 3 && byKey.has(c.problemId)).sort((a, b) => a.score - b.score || a.at - b.at).slice(0, 6).map(c => ({ problem: byKey.get(c.problemId)!, score: c.score })),
   }

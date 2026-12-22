@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
-import { pretty, problemsOf, type Problem } from '../lib/course'
+import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import { deleteCourse, keepOffline, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
 import { matchAll, splitFile } from '../lib/importer'
@@ -30,21 +30,22 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   if (!data) return null
   if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><p>This course is not on this device.</p><button onClick={() => go('/')}>Back to courses</button></div></main>
   const { course, files, progress, checks, plan, lessons } = data
-  const live = files.filter(f => !f.replacedBy)
+  const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
   const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
-  const has = (t: string) => t === '' ? !!plan : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : true
+  const has = (t: string) => t === '' ? !!plan : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
   const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
     <header className="bar"><HomeButton /><span className="grow" /><button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
     <div className="course-in">
       <h1>{course.title}</h1>
-      {!live.length && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
+      {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
-      {live.length > 0 && active !== 'sort' && active !== 'files' && <WriterPanel course={course} />}
+      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && <WriterPanel course={course} />}
       {active === '' && plan && <TopicList course={course} plan={plan} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
+      {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
       {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} />}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
-      {active === 'sort' && live.length > 0 && <Sorting files={live} />}
+      {active === 'sort' && real.length > 0 && <Sorting files={real} />}
     </div>
     <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={e => { if (e.target.files?.length) setZip([...e.target.files]); setMenu(false); e.target.value = '' }} />
     {menu && <Options course={course} onClose={() => setMenu(false)} />}
@@ -65,7 +66,7 @@ function SheetList({ files, kind, progress, checks }: { files: FileRec[]; kind: 
       const done = ps.filter(p => progress.get(p.key)?.status === 'done').length
       const last = ps.find(p => progress.get(p.key)?.status !== 'done') ?? ps[0]
       return <li key={f.id}>
-        <a className="sheet-name" href={'#' + link(last)}><b>{pretty(f.name)}</b><span>{done} of {ps.length} done{total ? `, ${total} points` : ''}{solved ? '' : ', no official solution'}</span></a>
+        <a className="sheet-name" href={'#' + link(last)}><b>{pretty(f.name)}</b><span>{done} of {ps.length} done{total ? `, ${total} points` : ''}{isPractice(f) ? ', made by AI' : solved ? '' : ', no official solution'}</span></a>
         <div className="chips">{ps.map(p => {
           const st = progress.get(p.key)?.status ?? 'open', c = checks.get(p.key)
           return <a key={p.key} className={'chip ' + st} href={'#' + link(p)} title={`${p.marker.label} ${p.marker.title}`}>{p.marker.label || 'All'}{c && <i>{c.score}</i>}</a>

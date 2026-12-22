@@ -1,0 +1,60 @@
+import { HttpError, json } from './http'
+
+/*
+ * Open sources for courses that start from a topic: Wikipedia articles and arXiv abstracts, and the
+ * PDFs of arXiv papers. Only these two hosts are ever called, with an address built here.
+ */
+export interface WebSource { title: string; url: string; text: string; kind: 'wikipedia' | 'arxiv' }
+const AGENT = { 'User-Agent': 'akademiq/1.0 (https://akademiq.app; study app)' }
+const MAX_PDF = 40 * 1024 * 1024
+const get = (url: string, ms = 12_000) => fetch(url, { headers: AGENT, signal: AbortSignal.timeout(ms), cf: { cacheTtl: 86_400, cacheEverything: true } })
+
+const plain = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+/** The entries of an arXiv answer. */
+export function readAtom(xml: string): { id: string; title: string; text: string }[] {
+  return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].flatMap(([, e]) => {
+    const one = (tag: string) => plain(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`).exec(e)?.[1] ?? ''), id = /arxiv\.org\/abs\/(.+)$/.exec(one('id'))?.[1]
+    return id && one('title') ? [{ id, title: one('title'), text: one('summary') }] : []
+  })
+}
+/** Accepts an address or a bare number, old and new style. */
+export function arxivId(s: string): string | null {
+  const m = /^(?:(?:https?:\/\/)?(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)?(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(v\d{1,2})?(?:\.pdf)?(?:[?#].*)?$/i.exec(s.trim())
+  return m ? m[1] + (m[2] ?? '') : null
+}
+
+async function wikipedia(q: string, lang: 'de' | 'en'): Promise<WebSource[]> {
+  const api = `https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&`
+  const found = await (await get(`${api}list=search&srlimit=2&srsearch=${encodeURIComponent(q)}`)).json<{ query?: { search?: { pageid: number }[] } }>()
+  // Full texts are only given out one article at a time.
+  return (await Promise.all((found.query?.search ?? []).map(async ({ pageid }) => {
+    const p = (await (await get(`${api}prop=extracts%7Cinfo&inprop=url&explaintext=1&pageids=${pageid}`)).json<{ query?: { pages?: { title: string; extract?: string; fullurl?: string }[] } }>()).query?.pages?.[0]
+    return p?.extract && p.fullurl ? [{ title: `${p.title} (Wikipedia)`, url: p.fullurl, text: p.extract.slice(0, 16_000), kind: 'wikipedia' as const }] : []
+  }))).flat()
+}
+async function arxiv(q: string): Promise<WebSource[]> {
+  const words = (q.match(/[\p{L}\d-]{2,}/gu) ?? []).slice(0, 8)
+  if (!words.length) return []
+  const xml = await (await get(`https://export.arxiv.org/api/query?sortBy=relevance&max_results=2&search_query=${encodeURIComponent(words.map(w => `all:${w}`).join(' AND '))}`)).text()
+  return readAtom(xml).map(e => ({ title: `${e.title} (arXiv)`, url: `https://arxiv.org/abs/${e.id}`, text: e.text.slice(0, 3000), kind: 'arxiv' }))
+}
+
+export async function sources(url: URL): Promise<Response> {
+  const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200), lang = url.searchParams.get('lang') === 'de' ? 'de' : 'en'
+  if (!q) throw new HttpError(400, 'request')
+  // English articles are usually fuller. The German one comes along for German courses.
+  const all = await Promise.allSettled([wikipedia(q, 'en'), ...(lang === 'de' ? [wikipedia(q, 'de')] : []), arxiv(q)])
+  for (const r of all) if (r.status === 'rejected') console.warn(JSON.stringify({ event: 'source', error: String(r.reason) }))
+  return json(all.flatMap(r => (r.status === 'fulfilled' ? r.value : [])))
+}
+
+export async function paper(url: URL, part: string | undefined): Promise<Response> {
+  const id = arxivId(url.searchParams.get('id') ?? '')
+  if (!id) throw new HttpError(400, 'request')
+  if (part !== 'pdf') { const e = readAtom(await (await get(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(id)}`)).text())[0]; return json({ id, title: e?.title ?? '' }) }
+  const r = await get(`https://arxiv.org/pdf/${id}`, 60_000)
+  if (r.status === 404) throw new HttpError(404, 'nopaper')
+  if (!r.ok || !r.body || !/pdf/.test(r.headers.get('Content-Type') ?? '')) throw new HttpError(502, 'nopaper')
+  if (Number(r.headers.get('Content-Length') ?? 0) > MAX_PDF) throw new HttpError(413, 'size')
+  return new Response(r.body, { headers: { 'Content-Type': 'application/pdf' } })
+}

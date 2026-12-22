@@ -13,6 +13,7 @@ import { ExamPage, ExamStart } from './Exam'
 import { Course } from './Course'
 import { Admin } from './Admin'
 import { Home } from './Home'
+import { BookCourse, PaperCourse, TopicCourse } from './Create'
 import { NewCourse } from './NewCourse'
 import { Settings } from './Settings'
 import { SplitEditor } from './SplitEditor'
@@ -64,10 +65,11 @@ export function App() {
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
-  if (a === 'new') page = <NewCourse key={key} onAccount={() => setDialog('account')} />
+  if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'papers' ? PaperCourse : NewCourse; page = <New key={key + id} onAccount={() => setDialog('account')} /> }
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
     if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} onAccount={() => setDialog('account')} />
+    else if (b === 'chapters') page = <BookCourse key={key + id} courseId={id} onAccount={() => setDialog('account')} />
     else if (b === 'x' && c) page = <ExamStart key={key + c} courseId={id} fileId={c} />
     else if (b === 'a' && c) page = <ExamPage key={key + c} courseId={id} attemptId={c} markerId={d} onAccount={() => setDialog('account')} />
     else if (b === 't') page = <TopicPage key={key + c} courseId={id} topicId={c} />

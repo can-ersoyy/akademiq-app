@@ -1,0 +1,94 @@
+import { backend } from './backend'
+import { exercisesOf, type Chapter } from './book'
+import * as db from './db'
+import { sha256, shortId } from './importer'
+import { problemsOf } from './course'
+import { readOutline, type DraftTopic } from './parse'
+import { syncSoon } from './sync'
+import { startWriting } from './writer'
+import type { DocText } from './split'
+import type { CourseRec, FileRec, Topic } from './types'
+
+/** Courses that do not begin with the files of a lecture: a topic, a syllabus, a book or papers. */
+export const LEVELS = ['School', 'Bachelor', 'Master'] as const
+export type Level = (typeof LEVELS)[number]
+export const SIZES = { short: 4, normal: 8, deep: 14 } as const
+
+export interface Room { limit: { courses: number; bytes: number }; used: { courses: number; bytes: number } }
+const notes = (level: Level, text: string) => [`Level: ${level}`, text.trim()].filter(Boolean).join('\n')
+
+export async function suggestTopics(what: string, syllabus: string, level: Level, size: keyof typeof SIZES, lang: 'de' | 'en') {
+  const context = [`Level: ${level}`, `Number of topics: about ${SIZES[size]}`, ...(syllabus.trim() ? ['', 'SYLLABUS OR NOTES FROM THE STUDENT:', syllabus.trim().slice(0, 30_000)] : [])].join('\n')
+  const r = readOutline((await backend.ai({ mode: 'outline', base: 'web', lang, title: what.trim() || 'See the syllabus', context, labels: [] }, [])).text)
+  if (!r.topics.length) throw new Error('no topics')
+  return { title: r.title || what.trim(), topics: r.topics }
+}
+
+export interface PaperFile { name: string; blob: Blob; doc: DocText }
+export async function suggestForPapers(papers: PaperFile[], level: Level, lang: 'de' | 'en') {
+  const room = Math.floor(100_000 / papers.length), lines = [`Level: ${level}`]
+  papers.forEach((p, i) => {
+    let text = p.doc.lines.filter(l => l.page <= 2).map(l => l.text).join('\n').slice(0, 9000)
+    for (let n = 3; n <= p.doc.pages; n++) text += `\n[page ${n}] ` + p.doc.lines.filter(l => l.page === n && (l.font !== p.doc.bodyFont || l.size > p.doc.bodySize * 1.08) && /[A-Za-zÄÖÜäöü]{3}/.test(l.text) && l.text.length < 120).slice(0, 8).map(l => l.text).join(' / ')
+    lines.push('', `PAPER ${i + 1}: "${p.name}", ${p.doc.pages} pages`, text.slice(0, room))
+  })
+  const r = readOutline((await backend.ai({ mode: 'outline', base: 'paper', lang, title: papers.map(p => p.name).join('; ').slice(0, 280), context: lines.join('\n'), labels: [] }, [])).text, papers.map(p => p.doc))
+  if (!r.topics.some(t => t.pages.length)) throw new Error('no topics')
+  return { title: r.title || papers[0].name, topics: r.topics }
+}
+
+/** Exercises of the chosen chapters. */
+export const chapterExercises = (doc: DocText, chapters: Chapter[]) => chapters.map(c => ({ chapter: c, ...exercisesOf(doc, c.from, c.to) })).filter(x => x.markers.length)
+type Exercises = ReturnType<typeof chapterExercises>
+
+const topicFrom = (t: DraftTopic, id: string, files: FileRec[]): Topic => ({ id, title: t.title, summary: t.summary, ...(t.pages.length ? {} : { look: t.look || t.title }), sources: t.pages.map(p => ({ fileId: files[p.file].id, from: p.from, to: p.to })), problems: [] })
+
+function exerciseFiles(courseId: string, book: FileRec, found: Exercises, order: number, lang: 'de' | 'en'): FileRec[] {
+  return found.map((x, i) => ({
+    id: `${book.id}-x${x.chapter.from}`, courseId, path: `${book.path}#${x.chapter.from}`, name: `${x.chapter.title} ${lang === 'de' ? 'Aufgaben' : 'exercises'}`, folder: book.folder, order: order + i, sha: book.sha, size: book.size, mime: book.mime,
+    category: 'exercise' as const, forId: null, sortedByHand: true, markers: x.markers, bands: x.bands, part: { from: x.chapter.from, to: x.chapter.to },
+  }))
+}
+/** Every exercise goes to the topic whose pages it stands on, else to the last one before it. */
+function assign(topics: Topic[], book: FileRec, files: FileRec[]) {
+  const on = topics.flatMap(t => t.sources.filter(s => s.fileId === book.id).map(s => ({ t, ...s }))).sort((a, b) => a.from - b.from)
+  for (const f of files) for (const p of problemsOf(f)) {
+    const inside = on.filter(o => o.from >= f.part!.from && o.to <= f.part!.to), t = (inside.filter(o => o.from <= p.marker.page).pop() ?? inside[0] ?? on[0])?.t
+    if (t && !t.problems.includes(p.key)) t.problems.push(p.key)
+  }
+}
+
+export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; topics: DraftTopic[]; files: { name: string; blob: Blob }[]; exercises?: Exercises }
+export async function createCourse(s: NewCourseSpec): Promise<string> {
+  const id = 'c' + (await shortId(crypto.randomUUID())), now = Date.now(), files: FileRec[] = []
+  for (const [i, f] of s.files.entries()) {
+    const sha = await sha256(await f.blob.arrayBuffer()), name = f.name.replace(/[/\\]/g, '_').replace(/\.pdf$/i, '') + '.pdf'
+    if (!(await db.getBlob(sha))) await db.putBlob(sha, f.blob)
+    files.push({ id: 'f' + (await shortId(`${id}|${i}`)), courseId: id, path: `${i + 1}/${name}`, name, folder: s.from === 'book' ? 'Book' : 'Papers', order: i, sha, size: f.blob.size, mime: 'application/pdf', category: 'lecture', forId: null, sortedByHand: true, markers: [], bands: [] })
+  }
+  const topics = s.topics.map((t, i) => topicFrom(t, `t${i + 1}`, files))
+  const extra = s.exercises?.length ? exerciseFiles(id, files[0], s.exercises, 1, s.lang) : []
+  if (extra.length) assign(topics, files[0], extra)
+  if (files.length) await db.put('file', ...files, ...extra)
+  await db.put('plan', { id, courseId: id, topics, known: [...files, ...extra].map(f => f.id), model: '', at: now })
+  await db.put('course', { id, title: s.title.trim() || 'New course', lang: s.lang, moodleKey: null, createdAt: now, importedAt: now, ai: true, from: s.from, practice: s.practice, info: notes(s.level, s.notes ?? '') })
+  await startWriting(id)
+  syncSoon(200)
+  return id
+}
+
+/** Puts more chapters of the same book into its course. */
+export async function addChapters(course: CourseRec, book: FileRec, drafts: DraftTopic[], found: Exercises): Promise<void> {
+  const order = Math.max(0, ...(await db.list('file', course.id)).filter(f => f.order < 1e6).map(f => f.order)) + 1, extra = exerciseFiles(course.id, book, found, order, course.lang)
+  if (extra.length) await db.put('file', ...extra)
+  await db.update('plan', course.id, p => {
+    let n = 0
+    const added = drafts.map(t => { do n++; while (p!.topics.some(x => x.id === `t${n}`)); return topicFrom(t, `t${n}`, [book]) })
+    assign(added, book, extra)
+    // Chapters stay in the order of the book.
+    const at = (t: Topic) => t.sources[0]?.from ?? 0
+    return { ...p!, topics: [...p!.topics, ...added].sort((a, b) => at(a) - at(b)), known: [...(p!.known ?? []), ...extra.map(f => f.id)], at: Date.now() }
+  })
+  await startWriting(course.id)
+  syncSoon(200)
+}

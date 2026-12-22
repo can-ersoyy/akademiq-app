@@ -108,3 +108,41 @@ it('exam mode: clock, length and points', () => {
   expect(clean('{"score": 11.3}', 14).score).toBe(11.5); expect(clean('{"score": 11.3}').score).toBe(5)
   expect(prompt({ mode: 'check', lang: 'en', title: '', labels: [], exam: true, points: 14 })).toContain('score: 0 to 14')
 })
+import { chaptersFromText, exercisesOf, toChapters, topicsOf } from '../src/lib/book'
+import { cite, readOutline, readPractice } from '../src/lib/parse'
+import { arxivId, readAtom } from '../worker/sources'
+describe('courses from topics, books and papers', () => {
+  it('reads suggested topics, with pages for papers', () => {
+    const r = readOutline('COURSE | Kalman\n**TOPIC** | Bayes | Know it. | Bayes theorem\nTOPIC | Method | Follow it\nPAGES | 1 | 3-99\nPAGES | 7 | 1-2', [{ pages: 12 }])
+    expect(r.title).toBe('Kalman'); expect(r.topics).toEqual([{ title: 'Bayes', summary: 'Know it.', look: 'Bayes theorem', pages: [] }, { title: 'Method', summary: 'Follow it', look: undefined, pages: [{ file: 0, from: 3, to: 12 }] }])
+  })
+  it('reads practice problems and leaves out those without a solution or cut off', () => {
+    const t = '=== PROBLEM 1 ===\nTITLE: Gain\nPOINTS: 6\n**a)** Compute $K$.\n=== SOLUTION 1 ===\n$K=1$\n=== PROBLEM 2 ===\nTITLE: No answer\ntext\n=== SOLUTION 2 ===\nnone\n=== PROBLEM 3 ===\nTITLE: X\ntext\n=== SOLUTION 3 ===\nhalf'
+    expect(readPractice(t, false).length).toBe(2); expect(readPractice(t, true)).toEqual([{ title: 'Gain', points: 6, text: '**a)** Compute $K$.', solution: '$K=1$' }])
+  })
+  it('numbers only sources that are cited', () => {
+    const c = cite([{ kind: 'idea', text: 'A [S3]. B [S1, S3]. C [S9].' }], ['a', 'b', 'c']); expect(c.sections[0].text).toBe('A [1]. B [2, 1]. C.'); expect(c.used).toEqual(['c', 'a'])
+  })
+  it('splits chapters into topics without losing pages', () => {
+    const [c] = toChapters([{ title: '3 Models', page: 41, items: [{ title: '3.1 A', page: 41, items: [] }, { title: '3.2 B', page: 47, items: [] }, { title: '3.3 C', page: 58, items: [] }] }, { title: '4', page: 95, items: [] }], 200)
+    expect([c.from, c.to]).toEqual([41, 94]); const t = topicsOf(c), seen = new Set(t.flatMap(x => Array.from({ length: x.pages[0].to - x.pages[0].from + 1 }, (_, i) => x.pages[0].from + i)))
+    expect(seen.size).toBe(54); expect(Math.max(...t.map(x => x.pages[0].to - x.pages[0].from + 1))).toBeLessThanOrEqual(20); expect(topicsOf({ title: 'One', from: 1, to: 9, sections: [] })).toMatchObject([{ title: 'One', pages: [{ from: 1, to: 9 }] }])
+  })
+  const line = (page: number, top: number, text: string, size = 10, x = 0.1) => ({ page, x, top, bottom: top + 0.02, text, font: size > 10 ? 'B' : 'R', size }), doc = (lines: any[], pages: number) => ({ pages, lines, bodyFont: 'R', bodySize: 10, landscape: false })
+  it('finds chapters and exercises in the text of a book', () => {
+    const d = doc([line(2, 0.2, 'Chapter 1 Basics . . . . . 5', 10), line(5, 0.2, 'Chapter 1', 20), line(5, 0.25, 'Basics', 20), line(9, 0.2, 'Chapter 2: More', 20)], 12)
+    expect(chaptersFromText(d)).toMatchObject([{ title: '1 Basics', from: 5, to: 8 }, { title: '2 More', from: 9, to: 12 }])
+    const e = exercisesOf(doc([line(20, 0.1, '1 not an exercise'), line(22, 0.2, 'Exercises', 14), line(22, 0.3, '1. Show that this holds.'), line(22, 0.4, '2 apples', 10, 0.4), line(23, 0.3, '2. Compute the mean.'), line(23, 0.5, '3. Prove it.')], 60), 20, 24)
+    expect(e.markers.filter(m => !m.skip).map(m => [m.label, m.page])).toEqual([['1', 22], ['2', 23], ['3', 23]]); expect(e.bands.length).toBe(24)
+    const far = exercisesOf(doc([line(3, 0.3, 'Exercise 1.1 Do this', 12), line(8, 0.3, 'Exercise 1.2 Do that', 12)], 60), 1, 10); expect(far.markers.map(m => [m.label, m.page, !!m.skip])).toEqual([['1.1', 3, false], ['', 4, true], ['1.2', 8, false], ['', 9, true]])
+  })
+  it('accepts only arXiv numbers', () => {
+    expect(['https://arxiv.org/abs/1706.03762v5', 'arXiv:1706.03762', 'arxiv.org/pdf/1706.03762.pdf', 'hep-th/9901001'].map(arxivId)).toEqual(['1706.03762v5', '1706.03762', '1706.03762', 'hep-th/9901001'])
+    expect(['https://evil.org/abs/1706.03762', '../x', '1706.03762/../../a', ''].map(arxivId)).toEqual([null, null, null, null])
+    expect(readAtom('<feed><title>q</title><entry><id>http://arxiv.org/abs/1.2v1</id><title>A &amp; B</title><summary> x\n y </summary></entry></feed>')).toEqual([{ id: '1.2v1', title: 'A & B', text: 'x y' }])
+  })
+  it('prompts fit where the course comes from', () => {
+    const p = (o: object) => prompt({ mode: 'lesson', lang: 'en', title: 't', labels: [], ...o } as any)
+    expect(p({ base: 'web' })).toContain('[S1]'); expect(p({ base: 'book', labels: ['page 1'] })).toContain('never copy whole sentences'); expect(p({ labels: ['page 1'] })).toContain('terms as the lecturer'); expect(prompt({ mode: 'hint', lang: 'en', title: '', labels: [], textual: true, hasSolution: true })).toContain('cannot see the model solution')
+  })
+})

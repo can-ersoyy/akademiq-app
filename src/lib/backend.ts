@@ -72,6 +72,12 @@ export const backend = {
     if (r.error) throw new ApiError(r.error, 502, r.retryAt)
     return r
   },
+  /** Open sources about a topic. */
+  async sources(q: string, lang: 'de' | 'en'): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}`)).json() },
+  async arxiv(id: string): Promise<{ title: string; blob: Blob }> {
+    const [info, pdf] = await Promise.all([call(`arxiv?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ title: '' })), call(`arxiv/pdf?id=${encodeURIComponent(id)}`)])
+    return { title: info.title, blob: new Blob([await pdf.arrayBuffer()], { type: 'application/pdf' }) }
+  },
   async admin(): Promise<any> { return (await call('admin')).json() },
   async adminModels(): Promise<{ models: { id: string; name: string }[]; openrouterToday: any }> { return (await call('admin/models')).json() },
   async adminSet(what: 'settings' | 'user' | 'test', body: object): Promise<any> { return post(`admin/${what}`, body) },

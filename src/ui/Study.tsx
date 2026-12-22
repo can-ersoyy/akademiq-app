@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
-import { answerOf, pretty, problemsOf, regionOf, wholeFile, workInk, type Problem } from '../lib/course'
+import { answerOf, isPractice, pretty, problemsOf, regionOf, wholeFile, workInk, type Problem } from '../lib/course'
 import { aiError, askHint, checkWork, writeSolution, writtenPages } from '../lib/check'
 import { syncSoon } from '../lib/sync'
 import { Surface, type PageSpec } from '../pen/surface'
@@ -70,7 +70,7 @@ export function useSplitPane() {
 }
 
 function Desk({ course, files, problems, problem, onAccount }: { course: NonNullable<Awaited<ReturnType<typeof db.get<'course'>>>>; files: FileRec[]; problems: Problem[]; problem: Problem; onAccount: () => void }) {
-  const { file, marker } = problem
+  const { file, marker } = problem, practice = isPractice(file)
   const linked = files.filter(f => f.forId === file.id)
   const solutions = linked.filter(f => f.category === 'solution'), hints = linked.filter(f => f.category === 'hint'), extras = linked.filter(f => f.category === 'supplement')
   const solution = solutions.find(f => f.mime === 'application/pdf') ?? null
@@ -158,18 +158,18 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) setInked(w.length) }, () => {}); run(); const off = db.onChange(k => { if (k === 'ink') run() }); return () => { live = false; off() } }, [problem, work])
 
   const [wait, setWait] = useState(false)
-  useEffect(() => { if (typeset === undefined && backend.signedIn() && course.ai !== false) { const t = setTimeout(() => void preferNow(problem).then(on => { if (on) setWait(true) }), 900); return () => clearTimeout(t) } }, [typeset, problem, course.ai])
+  useEffect(() => { if (!practice && typeset === undefined && backend.signedIn() && course.ai !== false) { const t = setTimeout(() => void preferNow(problem).then(on => { if (on) setWait(true) }), 900); return () => clearTimeout(t) } }, [typeset, problem, course.ai])
   const resize = (d: number) => { const n = Math.round((size + d) * 10) / 10; setSize(n); localStorage.setItem('akademiq-text', String(n)) }
   const at = problems.indexOf(problem), done = progress?.status === 'done'
-  const tabs: [string, string][] = [['problem', 'Problem'], ['sheet', file.category === 'exam' ? 'Whole exam' : 'Whole sheet'], ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
-  const written = (tab === 'problem' && typeset?.text) || (tab === 'solution' && solution && typeset?.solutionSha === solution.sha && typeset.solution) || ''
-  const reading = !!written && !(original ?? typeset!.doubt)
+  const tabs: [string, string][] = [['problem', 'Problem'], ...(practice ? [] : [['sheet', file.category === 'exam' ? 'Whole exam' : file.part ? 'Whole chapter' : 'Whole sheet'] as [string, string]]), ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
+  const written = (tab === 'problem' && typeset?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && typeset?.solution) || ''
+  const reading = !!written && (practice || !(original ?? typeset!.doubt))
   const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
   return <main className="study">
     <header className="bar">
       <HomeButton />
       <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
-      <div className="where"><b>{marker.label} {marker.title}</b><span>{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
+      <div className="where"><b>{marker.label} {marker.title}</b><span>{practice && 'AI practice, '}{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
       <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>
       <span className="pos">{at + 1} / {problems.length}</span>
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}><Icon name="next" /></button>
@@ -182,12 +182,13 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     <div className="panes" ref={box}>
       <section className="pane" style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-        {(written || (tab === 'problem' && backend.signedIn())) && <div className="pane-tools">{written ? <><span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>{reading && <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
-        {reading && <div className="read" style={{ fontSize: `${size}rem` }}><Content text={written} images={typeset!.images} /></div>}
+        {(written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Content text={written} images={typeset!.images} /></div>}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
-        {!text && <Board pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
+        {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
+        {!text && !practice && <Board pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
         {tab === 'check' && <Checks list={checks ?? []} />}
-        {!reading && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
+        {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
         {tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => setTip(false)} />}
       </section>

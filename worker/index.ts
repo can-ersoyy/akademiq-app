@@ -6,6 +6,7 @@ import { files } from './files'
 import { HttpError, json, readText } from './http'
 import { limitsOf, usageOf } from './limits'
 import { records } from './records'
+import { paper, sources } from './sources'
 
 /** The Android app runs on its own local origin and signs in with a token, not a cookie. */
 const ORIGINS = new Set(['https://akademiq.app', 'https://localhost', 'http://localhost:5173', 'http://localhost:4173'])
@@ -54,6 +55,8 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
     case 'records': return records(req, env, user, url)
     case 'files': return files(req, env, user, path.slice(1))
     case 'ai': return ai(req, env, user, ctx)
+    case 'sources': return sources(url)
+    case 'arxiv': return paper(url, path[1])
     case 'admin': return admin(req, env, user, path.slice(1))
   }
   throw new HttpError(404, 'notfound')

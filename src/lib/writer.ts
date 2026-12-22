@@ -3,7 +3,8 @@ import * as db from './db'
 import { problemsOf, pretty, type Problem } from './course'
 import { pdfOf } from './pdf'
 import { readText } from './pdftext'
-import { coverage, readLesson, readPlan, readTypeset } from './parse'
+import { cite, coverage, readLesson, readPlan, readTypeset } from './parse'
+import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
 import { syncSoon } from './sync'
 import type { CourseRec, FileRec, PlanRec, Source, Topic, TypesetRec } from './types'
@@ -20,7 +21,7 @@ export const onWriter = (f: () => void) => { subs.add(f); return () => { subs.de
 const set = (s: Partial<WriterState>) => { state = { ...state, ...s }; subs.forEach(f => f()) }
 
 type Unit = { id: string; label: string; run: () => Promise<void>; /** Cannot be divided any further. */ last?: boolean }
-export interface Progress { planned: boolean; topics: number; topicsDone: number; problems: number; problemsDone: number; failed: number }
+export interface Progress { planned: boolean; topics: number; topicsDone: number; problems: number; problemsDone: number; failed: number; /** Topics that get practice problems, and those that have them. */ sets: number; setsDone: number }
 
 const PAGES = 16
 let first: string | null = null
@@ -119,6 +120,11 @@ async function nextUnit(course: CourseRec): Promise<Unit | null> {
   const fresh = (t: Topic) => { const l = lessons.get(`${course.id}/${t.id}`); return !!l && (!l.from || l.from === pagesKey(t)) }
   const topic = plan?.topics.find(t => !fresh(t) && ok(`${course.id}/${t.id}`))
   const lessonUnit = topic && { id: `${course.id}/${topic.id}`, label: `Writing “${topic.title}”`, run: () => writeLesson(course, topic, s.files) }
+  if (course.practice && plan) {
+    const have = new Set((await db.list('file', course.id)).map(f => f.id))
+    const t = plan.topics.find(t => fresh(t) && !have.has(firstSet(t, course.id)) && ok(`practice:${course.id}/${t.id}`))
+    if (t) return { id: `practice:${course.id}/${t.id}`, label: `Making practice problems for “${t.title}”`, run: () => writePractice(course, t) }
+  }
   // Topics and the problems that belong to them grow together.
   if (topic && plan) {
     const before = new Set(plan.topics.slice(0, plan.topics.indexOf(topic)).flatMap(t => t.problems))
@@ -165,7 +171,8 @@ export async function progressOf(courseId: string): Promise<Progress & { added: 
   const done = (t: Topic) => { const l = lessons.get(`${courseId}/${t.id}`); return !!l && (!l.from || l.from === pagesKey(t)) }
   const problems = [...s.sheets, ...s.exams].flatMap(f => problemsOf(f).map(p => current(typeset.get(p.key), f, s.solutionOf(f))))
   const fails = (await db.meta<Record<string, number>>(`fails:${courseId}`)) ?? {}
-  return { planned: !!plan, topics: plan?.topics.length ?? 0, topicsDone: plan?.topics.filter(done).length ?? 0, added: plan ? newFiles(plan, [...s.lectures, ...s.sheets, ...s.exams]).length : 0, problems: problems.length, problemsDone: problems.filter(Boolean).length, failed: Object.values(fails).filter(n => n >= 3).length }
+  const have = new Set((await db.list('file', courseId)).map(f => f.id)), course = await db.get('course', courseId), sets = course?.practice && plan ? plan.topics : []
+  return { sets: sets.length, setsDone: sets.filter(t => have.has(firstSet(t, courseId))).length, planned: !!plan, topics: plan?.topics.length ?? 0, topicsDone: plan?.topics.filter(done).length ?? 0, added: plan ? newFiles(plan, [...s.lectures, ...s.sheets, ...s.exams]).length : 0, problems: problems.length, problemsDone: problems.filter(Boolean).length, failed: Object.values(fails).filter(n => n >= 3).length }
 }
 
 // The steps ---------------------------------------------------------------
@@ -180,9 +187,11 @@ export async function shoot(src: Source, width: number, quality: number): Promis
   return out
 }
 const texts = new Map<string, DocText>()
-async function textOf(sha: string): Promise<DocText> {
-  let t = texts.get(sha)
-  if (!t) { t = await readText(await pdfOf(sha)); if (texts.size > 6) texts.clear(); texts.set(sha, t) }
+/** The text of a file. Of long books only the given pages are read. */
+async function textOf(sha: string, from = 1, to = 400): Promise<DocText> {
+  const pdf = await pdfOf(sha), some = pdf.numPages > 150, key = some ? `${sha}:${from}-${to}` : sha
+  let t = texts.get(key)
+  if (!t) { t = some ? await readText(pdf, to - from + 1, from) : await readText(pdf); if (texts.size > 6) texts.clear(); texts.set(key, t) }
   return t
 }
 const strip = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -224,25 +233,29 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[]) {
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)
     if (!f) continue
-    const doc = await textOf(f.sha)
+    const doc = await textOf(f.sha, s.from, s.to)
     for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) { pages.push({ sha: f.sha, page: p }); text.push(`[${pretty(f.name)}, page ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, 1800)}`) }
   }
+  const web = topic.look && !pages.length ? await backend.sources(topic.look, course.lang).catch(e => { if (e instanceof ApiError && e.message !== 'signin') return []; throw e }) : []
   const MAX = 32, step = Math.max(1, pages.length / MAX)
   const images = pages.length <= MAX ? pages : Array.from({ length: MAX }, (_, i) => pages[Math.floor(i * step)])
   const shots: string[] = []
   for (const i of images) shots.push(await shoot(i, 1000, 0.6))
   const problems = topic.problems.slice(0, 40).map(k => { const [fileId, id] = [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1)]; const f = files.find(x => x.id === fileId); return f?.markers.find(m => m.id === id)?.title }).filter(Boolean)
-  const context = [topic.summary, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), pages.length ? 'TEXT OF THE LECTURE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
-  const r = await backend.ai({ mode: 'lesson', lang: course.lang, title: topic.title, context, labels: images.map(i => `lecture page ${i.page}`) }, shots)
+  const context = [topic.summary, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), web.length ? `SOURCES:\n${web.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}`).join('\n\n')}` : topic.look ? 'No sources were found. Use well-established textbook knowledge only.' : pages.length ? 'TEXT OF THE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
+  const base = topic.look && !pages.length ? 'web' : course.from === 'book' || course.from === 'paper' ? course.from : 'lecture'
+  const r = await backend.ai({ mode: 'lesson', base, lang: course.lang, title: topic.title, context, labels: images.map(i => `page ${i.page}`) }, shots)
   const lesson = readLesson(r.text)
   if (!lesson) throw new Error('unreadable lesson')
-  await db.put('lesson', { id: `${course.id}/${topic.id}`, courseId: course.id, ...lesson, images, from: pagesKey(topic), model: r.model, at: Date.now() })
+  await db.put('lesson', { id: `${course.id}/${topic.id}`, courseId: course.id, ...lesson, ...(base === 'web' ? cited(lesson.sections, web) : {}), images, from: pagesKey(topic), model: r.model, at: Date.now() })
 }
+
+function cited(sections: Parameters<typeof cite>[0], web: { title: string; url: string }[]) { const c = cite(sections, web); return { sections: c.sections, web: c.used.map(s => ({ title: s.title, url: s.url })) } }
 
 async function typesetChunk(course: CourseRec, file: FileRec, solution: FileRec | null, problems: Problem[]) {
   const images: Source[] = [], labels: string[] = []
   const add = (sha: string, page: number, label: string) => { if (!images.some(i => i.sha === sha && i.page === page)) { images.push({ sha, page }); labels.push(`${label}, page ${page}`) } }
-  if (problems[0].index === 0) add(file.sha, 1, 'SHEET')
+  if (problems[0].index === 0 && !file.part) add(file.sha, 1, 'SHEET')
   for (const p of problems) for (const n of regionPages(file, p.index)) add(file.sha, n, 'SHEET')
   const inSheet = images.length
   if (solution) for (const p of problems) for (const n of answerPages(p, solution)) add(solution.sha, n, 'OFFICIAL SOLUTION')
@@ -252,7 +265,7 @@ async function typesetChunk(course: CourseRec, file: FileRec, solution: FileRec 
   const r = await backend.ai({ mode: 'typeset', lang: course.lang, title: pretty(file.name), context, hasSolution: images.length > inSheet, labels }, shots)
   const done = readTypeset(r.text, r.cut)
   if (!done.size) throw new Error('nothing transcribed')
-  const doc = await textOf(file.sha)
+  const doc = await textOf(file.sha, file.part?.from, file.part?.to)
   const recs: TypesetRec[] = []
   problems.forEach((p, i) => {
     const t = done.get(i + 1)

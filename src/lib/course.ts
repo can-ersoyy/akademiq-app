@@ -6,6 +6,10 @@ import type { PageSpec } from '../pen/surface'
 export const pretty = (name: string) => name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_+/g, ' ')
   .replace(/\b(Angabe|Aufgabenstellung)\b/g, '').replace(/Uebung/g, 'Übung').replace(/uebung/g, 'übung').replace(/Loesung/g, 'Lösung').replace(/\s*-\s*$/, '').replace(/\s+/g, ' ').trim()
 
+/** Practice problems that AI wrote. They have text instead of PDF pages. */
+export const PRACTICE = 'text/x-practice'
+export const isPractice = (f: FileRec) => f.mime === PRACTICE
+
 export interface Problem { key: string; file: FileRec; marker: Marker; index: number }
 
 /** Problems of a sheet. A sheet without recognised problems counts as one. */
@@ -18,21 +22,23 @@ export function problemsOf(file: FileRec): Problem[] {
 export const pageInk = (f: FileRec, page: number) => `p:${f.courseId}:${f.sha}:${page}`
 export const workInk = (problemKey: string, n: number) => `w:${problemKey}:${n}`
 
-async function sizes(sha: string): Promise<{ w: number; h: number }[]> {
-  const pdf = await pdfOf(sha)
-  const out: { w: number; h: number }[] = []
-  for (let i = 1; i <= pdf.numPages; i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); out.push({ w: v.width, h: v.height }) }
+/** Sizes of the pages from..to. Books are long, so only what is needed gets opened. */
+async function sizes(sha: string, from = 1, to = Infinity): Promise<Map<number, { w: number; h: number }>> {
+  const pdf = await pdfOf(sha), out = new Map<number, { w: number; h: number }>()
+  for (let i = Math.max(1, from); i <= Math.min(pdf.numPages, to); i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); out.set(i, { w: v.width, h: v.height }) }
   return out
 }
 
 export async function wholeFile(f: FileRec): Promise<PageSpec[]> {
-  return (await sizes(f.sha)).map((s, i) => ({ ...s, key: pageInk(f, i + 1), pdf: { sha: f.sha, page: i + 1 } }))
+  if (isPractice(f)) return []
+  return [...(await sizes(f.sha, f.part?.from, f.part?.to))].map(([page, s]) => ({ ...s, key: pageInk(f, page), pdf: { sha: f.sha, page } }))
 }
 export async function regionOf(f: FileRec, index: number): Promise<PageSpec[]> {
-  const all = await sizes(f.sha)
-  if (index < 0 || !f.markers.length) return wholeFile(f)
-  const bands: PageBand[] = all.map((_, i) => f.bands[i] ?? { top: 0, bottom: 1 })
-  return slicesOf(f.markers, index, bands).filter(s => all[s.page - 1]).map(s => ({ ...all[s.page - 1], key: pageInk(f, s.page), y0: s.y0, y1: s.y1, pdf: { sha: f.sha, page: s.page }, gap: 4 }))
+  if (index < 0 || !f.markers.length || isPractice(f)) return wholeFile(f)
+  const count = f.part?.to ?? (await pdfOf(f.sha)).numPages
+  const bands: PageBand[] = Array.from({ length: count }, (_, i) => f.bands[i] ?? { top: 0, bottom: 1 })
+  const cuts = slicesOf(f.markers, index, bands), all = await sizes(f.sha, cuts[0].page, cuts[cuts.length - 1].page)
+  return cuts.filter(s => all.has(s.page)).map(s => ({ ...all.get(s.page)!, key: pageInk(f, s.page), y0: s.y0, y1: s.y1, pdf: { sha: f.sha, page: s.page }, gap: 4 }))
 }
 /** The part of a solution or hint file that belongs to a problem. null: this file does not cover it. */
 export async function answerOf(p: Problem, answer: FileRec): Promise<PageSpec[] | null> {
