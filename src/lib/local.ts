@@ -131,7 +131,7 @@ function send(system: string, user: string, max: number, schema?: object): Promi
   return new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user, max, schema }) }).finally(unmark)
 }
 /** Asks the model on this device. It never passes a task on to the cloud by itself: that was the person's choice. */
-export async function askLocal(system: string, user: string, max = 400, schema?: object): Promise<{ text: string; model: string }> {
+export async function askLocal(system: string, user: string, max = 400, schema?: object, least = 20): Promise<{ text: string; model: string }> {
   const size = now.size
   if (!size) throw new Error('local')
   let late = 0
@@ -142,7 +142,7 @@ export async function askLocal(system: string, user: string, max = 400, schema?:
     ])
     rest()
     const t = text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
-    if (t.length <= 20) throw new Error('empty answer')
+    if (t.length <= least) throw new Error('empty answer')
     return { text: t, model: `device:${MODELS[size].id}` }
   } catch (e) { console.warn('akademiq local', e); sleep(); throw new Error('local') } finally { clearTimeout(late) }
 }

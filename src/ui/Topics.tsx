@@ -2,10 +2,13 @@ import { useState, useSyncExternalStore } from 'react'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
-import type { CourseRec, FileRec, LessonRec, PlanRec, SectionKind } from '../lib/types'
+import type { CourseRec, FileRec, LessonRec, PlanRec } from '../lib/types'
 import { addExtras, isOn, onWriter, progressOf, startWriting, stopWriting, writeBy, writerState } from '../lib/writer'
 import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, type Hardness } from '../lib/practice'
+import { shownOf } from '../lib/translate'
+import { HEADINGS } from '../lib/languages'
+import { LanguageButton } from './Languages'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
 import { modelName } from './Which'
@@ -16,10 +19,6 @@ import { link } from './Course'
 import { go, useLive } from './hooks'
 
 export const useWriter = () => useSyncExternalStore(onWriter, writerState)
-const NAMES: Record<'de' | 'en', Record<SectionKind | 'cards' | 'practise', string>> = {
-  en: { idea: 'The idea', explanation: 'Explanation', formulas: 'Formulas to know', example: 'Example', mistakes: 'Typical mistakes', cards: 'Test yourself', practise: 'Practise' },
-  de: { idea: 'Die Idee', explanation: 'Erklärung', formulas: 'Wichtige Formeln', example: 'Beispiel', mistakes: 'Typische Fehler', cards: 'Teste dich selbst', practise: 'Üben' },
-}
 
 /** Shows how far the AI is with writing the course, and starts or pauses it. */
 export function WriterPanel({ course }: { course: CourseRec }) {
@@ -56,8 +55,9 @@ export function TopicList({ course, plan, files, done, lessons }: { course: Cour
 export function TopicPage({ courseId, topicId }: { courseId: string; topicId: string }) {
   const d = useLive(async () => {
     const [course, plan, lesson, files, progress] = await Promise.all([db.get('course', courseId), db.get('plan', courseId), db.get('lesson', `${courseId}/${topicId}`), db.list('file', courseId), db.list('progress', courseId)])
-    return { course, plan, lesson, files: files.filter(f => !f.deleted), progress: new Map(progress.map(p => [p.id, p.status])) }
-  }, ['course', 'plan', 'lesson', 'file', 'progress'], [courseId, topicId])
+    const shown = await shownOf(course), mine = lesson && shown.lesson(lesson), other = mine !== lesson
+    return { shown, tongue: other ? shown.lang : '' as const, source: plan?.topics.find(t => t.id === topicId), course, plan: course && plan && shown.plan(course, plan), lesson: mine, files: files.filter(f => !f.deleted), progress: new Map(progress.map(p => [p.id, p.status])) }
+  }, ['course', 'plan', 'lesson', 'file', 'progress', 'translation'], [courseId, topicId])
   if (!d) return null
   const at = d.plan?.topics.findIndex(t => t.id === topicId) ?? -1, topic = d.plan?.topics[at]
   if (!d.course || !topic || !d.plan) return <main className="home"><div className="home-in"><p>This topic is no longer in the course.</p><button onClick={() => go(`/c/${courseId}`)}>Back to the course</button></div></main>
@@ -65,18 +65,19 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
   const problems = [...topic.problems.map(k => all.get(k)).filter((p): p is Problem => !!p), ...d.files.filter(f => f.topicId === topic.id && isPractice(f)).sort((a, b) => a.order - b.order).flatMap(problemsOf)]
   const bySheet = new Map<string, Problem[]>()
   for (const p of problems) bySheet.set(p.file.id, [...(bySheet.get(p.file.id) ?? []), p])
-  const name = NAMES[d.course.lang], next = d.plan.topics[at + 1]
-  return <main className="course" lang={d.course.lang}>
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${courseId}`)}><Icon name="back" /></button><span className="grow" /><button className="icon" aria-label="Previous topic" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)}><Icon name="back" /></button><span className="pos">{at + 1} / {d.plan.topics.length}</span><button className="icon" aria-label="Next topic" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)}><Icon name="next" /></button></header>
+  const lang = d.tongue || d.course.lang, name = HEADINGS[lang], topicHere = d.source!, next = d.plan.topics[at + 1]
+  return <main className="course" lang={lang}>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${courseId}`)}><Icon name="back" /></button><span className="grow" /><LanguageButton course={d.course} small /><button className="icon" aria-label="Previous topic" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)}><Icon name="back" /></button><span className="pos">{at + 1} / {d.plan.topics.length}</span><button className="icon" aria-label="Next topic" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)}><Icon name="next" /></button></header>
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
+      {d.lesson && d.shown.lang && !d.tongue && <p className="note">This topic is not translated yet, so you see the original.</p>}
       {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}
-      {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topic} />}
-      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Explain place={`${courseId}/${topicId}/${s.kind}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
+      {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topicHere} />}
+      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
-      {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0])}><b>{pretty(ps[0].file.name)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p)} title={p.marker.title}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
-      {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topic} first={!problems.length} />}
-      {!!d.lesson?.web?.length && <section className="part web"><h2>{d.course.lang === 'de' ? 'Quellen' : 'Sources'}</h2><ol>{d.lesson.web.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol></section>}
+      {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0])}><b>{d.shown.name(ps[0].file)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p)} title={d.shown.marker(p.file, p.marker)}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
+      {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topicHere} first={!problems.length} />}
+      {!!d.lesson?.web?.length && <section className="part web"><h2>{name.sources}</h2><ol>{d.lesson.web.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol></section>}
       {d.lesson && <p className="fine">Written by AI ({modelName(d.lesson.model)}){topic.sources.length ? ` from your ${d.course.from === 'book' ? 'book' : d.course.from === 'paper' ? 'papers' : 'lecture files'}: ` : d.lesson.web?.length ? ', partly from the sources above' : ' from general knowledge, without sources'}{[...new Set(topic.sources.map(s => { const f = d.files.find(x => x.id === s.fileId); return f && `${pretty(f.name)}, pages ${s.from} to ${s.to}` }))].filter(Boolean).join('; ')}. {d.lesson.model.startsWith('device:') ? 'A small AI makes mistakes more often, so check what matters.' : 'It can contain mistakes.'} <button className="text" onClick={() => void rewrite(courseId, d.lesson!)}>Write this topic again</button>{d.lesson.model.startsWith('device:') && backend.signedIn() && <> <button className="text" onClick={() => void rewrite(courseId, d.lesson!, true)}>Write it with the cloud AI</button></>}</p>}
       {next && <a className="button main-link" href={`#/c/${courseId}/t/${next.id}`}>Next: {next.title}</a>}
     </article>

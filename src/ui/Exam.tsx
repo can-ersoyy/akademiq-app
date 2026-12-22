@@ -9,6 +9,7 @@ import type { PageSpec, Surface } from '../pen/surface'
 import { Icon, Rich, Sheet } from './bits'
 import { go, useLive } from './hooks'
 import { HomeButton } from './Main'
+import { shownOf } from '../lib/translate'
 import { Content } from './Reader'
 import { Board, useSplitPane } from './Study'
 import { PhoneBottom, PhoneTools, usePhone, type View } from './Phone'
@@ -92,8 +93,9 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   const { part, setPart, box, drag } = useSplitPane()
   const extra = useLive(async () => {
     const [t, files] = await Promise.all([db.get('typeset', problem.key), db.list('file', a.courseId)])
-    return { typeset: t?.sha === a.file.sha && (!t.area || t.area === areaOf(a.file, problem.index)) ? t : undefined, solution: files.find(f => !f.deleted && f.forId === a.file.id && f.category === 'solution' && f.mime === 'application/pdf') }
-  }, ['typeset', 'file'], [problem.key, a.file.sha])
+    const shown = await shownOf(await db.get('course', a.courseId))
+    return { shown, typeset: t?.sha === a.file.sha && (!t.area || t.area === areaOf(a.file, problem.index)) ? shown.typeset(t) : undefined, solution: files.find(f => !f.deleted && f.forId === a.file.id && f.category === 'solution' && f.mime === 'application/pdf') }
+  }, ['typeset', 'file', 'course', 'translation'], [problem.key, a.file.sha])
   const covered = !review && (over || a.state === 'up' || a.since === null)
   // The paper is gone from the screen by now, so its last stroke is already saved.
   useEffect(() => { if (over && a.state === 'running') void timeUp(id) }, [over, a.state, id])
@@ -133,7 +135,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
     <header className="bar">
       <HomeButton />
       <button className="icon" aria-label={review ? 'Back to the result' : 'Back to the course'} onClick={() => go(review ? `/c/${a.courseId}/a/${id}` : `/c/${a.courseId}/exams`)}><Icon name="back" /></button>
-      <div className="where"><b>{covered ? pretty(a.file.name) : `${marker.label} ${marker.title}`}</b><span>{covered ? 'Exam mode' : `${pretty(a.file.name)}, ${num(max)} points`}</span></div>
+      <div className="where"><b>{covered ? pretty(a.file.name) : `${marker.label} ${extra?.shown.marker(a.file, marker) ?? marker.title}`}</b><span>{covered ? 'Exam mode' : `${pretty(a.file.name)}, ${num(max)} points`}</span></div>
       {!phone && <><button className="icon" aria-label="Previous problem" disabled={at < 1 || covered} onClick={() => go(to(problems[at - 1]), true)}><Icon name="back" /></button>
       {list}
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)}><Icon name="next" /></button></>}

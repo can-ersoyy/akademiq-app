@@ -11,6 +11,7 @@ import { syncNow, syncSoon } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
 import { CourseGrid } from './CourseGrid'
+import { shownOf } from '../lib/translate'
 import { MainTop } from './Main'
 import { go, useLive, useSync } from './hooks'
 
@@ -30,9 +31,10 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       const files = (await db.list('file', course.id)).filter(f => !f.deleted && !f.replacedBy)
       const done = new Map((await db.list('progress', course.id)).map(p => [p.id, p.status]))
       const problems = files.filter(f => f.category === 'exercise' || f.category === 'exam').flatMap(problemsOf)
-      return { course, all: problems.length, done: problems.filter(p => done.get(p.key) === 'done').length, exams: files.filter(f => f.category === 'exam').length, sheets: files.filter(f => f.category === 'exercise' && !isPractice(f)).length, topics: (await db.get('plan', course.id))?.topics.length ?? 0 }
+      const plan = await db.get('plan', course.id), shown = await shownOf(course)
+      return { title: shown.title(course, plan), course, all: problems.length, done: problems.filter(p => done.get(p.key) === 'done').length, exams: files.filter(f => f.category === 'exam').length, sheets: files.filter(f => f.category === 'exercise' && !isPractice(f)).length, topics: plan?.topics.length ?? 0 }
     }))
-  }, ['course', 'file', 'progress', 'plan'], [user?.id])
+  }, ['course', 'file', 'progress', 'plan', 'translation'], [user?.id])
   const take = (f?: FileList | null) => { if (f?.length) setZip([...f]) }
   return <main className={'home' + (drop ? ' dropping' : '')}
     onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>

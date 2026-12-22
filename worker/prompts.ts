@@ -1,5 +1,7 @@
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'extras' | 'draw'
-export interface Ask { v?: number; mode: Mode; lang: 'de' | 'en'; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
+import { languageName } from '../src/lib/languages'
+
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'extras' | 'draw' | 'translate'
+export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper';
   /** The problem and an AI-written solution are in the material as text instead of images. */
@@ -40,7 +42,7 @@ A diagram shows steps, parts, states or dependencies. 3 to 10 nodes with labels 
 Use a visual only where it shows something that is hard to say in words: the shape of a function, a comparison, a process, a structure. It must be correct and fit the text around it. Many topics need only one, some none. Labels and titles are plain text without LaTeX. The JSON must be valid.`
 
 export function prompt(a: Ask): string {
-  const language = a.lang === 'de' ? 'German' : 'English'
+  const language = languageName(a.lang)
   if (a.mode === 'check') return `You are a careful, encouraging university tutor who corrects a student's handwritten solution.
 The images below are labelled. ${SAFE}
 
@@ -108,6 +110,23 @@ The material gives the course, the chapter or problem, the selected text and the
 - If a whole sentence or formula is selected, explain it step by step in plain words.
 ${a.problem ? '- The text is a problem that the student still has to solve. Explain only the words. Do not say how to solve it, and give no result.\n' : ''}- If there is an earlier explanation that did not help, explain it in another way, for example with a comparison or an example.
 Write in ${language}, in Markdown, without a heading and without a preamble. ${MATHS}`
+
+  if (a.mode === 'translate') return `You translate the texts of a university course into ${language}. ${SAFE}
+The material has numbered texts that belong to the same course. Sometimes it first lists titles that are translated already.
+
+- Translate every text completely and precisely, in the clear style of a good textbook in ${language}. Address the student informally where the original does.
+- Use the technical terms that universities use in ${language}. Where the English term is usual there, keep it. Translate a term the same way everywhere.
+- Formulas, figures and code stand between tags like <m1> and </m1>. Copy each of them exactly once, with its tags and its number, to the place where it belongs in the sentence. Inside a formula translate only words in \\text{...}.
+- Keep the Markdown: headings, bold text, lists, tables, line breaks. Keep numbers like [1].
+- Keep names of people, methods, files and products.
+- If a text already is in ${language}, repeat it unchanged. Do not correct, shorten, explain or solve anything.
+
+Answer with every text in the same order and with the same number, in exactly this form:
+=== 1 ===
+translation of text 1
+=== 2 ===
+translation of text 2
+=== END ===`
 
   if (a.mode === 'draw') return `A university student selected a term in a course and wants to see it drawn as a ${a.kind === 'diagram' ? 'diagram' : 'plot'}. ${SAFE}
 The material gives the course, the chapter, the selected text, its explanation and the text around it.

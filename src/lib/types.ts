@@ -32,6 +32,10 @@ export interface CourseRec {
   extras?: boolean
   /** AI adds practice problems to every topic. */
   practice?: boolean
+  /** The language in which the course is read. Empty or missing: the original. */
+  show?: string
+  /** Languages into which it was translated, at least in part. */
+  langs?: string[]
   /** Written by the AI on a device, not by the cloud. */
   by?: 'device'
   /** What the person says about the course. The AI takes it into account. */
@@ -162,6 +166,11 @@ export interface TermRec { id: string; courseId: string;
   /** Which text, and which paragraph block of it. */
   place: string; start: number; quote: string; term: string; around: string; text: string; model: string; at: number }
 
+/** One text of a course in another language. `what` names the original, `sig` says from which version of it. */
+export interface TranslationRec { id: string; courseId: string; lang: string; what: string; sig: string;
+  /** The pieces in order. null: could not be translated, so the original is shown. */
+  texts: (string | null)[]; model: string; at: number }
+
 export interface BlobRec { id: string; size: number; parts: number; mime: string }
 
 /** Where a picture in AI-written text comes from. "fig:3" means the third entry. */
@@ -215,5 +224,6 @@ export interface Kinds {
   hint: HintRec
   attempt: AttemptRec
   term: TermRec
+  translation: TranslationRec
 }
 export type Kind = keyof Kinds

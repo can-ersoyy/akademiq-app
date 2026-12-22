@@ -1,0 +1,50 @@
+// Courses in other languages. The AI is a stand-in that writes "[de] " in front of everything. Needs `npm run server`.
+import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+const { chromium } = createRequire('/opt/npm-tools/')('playwright')
+const code = 'E2E' + String(Date.now()).padStart(22, '0'); execFileSync('npx', ['wrangler', 'd1', 'execute', 'akademiq', '--local', '--command', `INSERT INTO invites VALUES ('${createHash('sha256').update(code).digest('hex')}', ${Date.now()}, 1); DELETE FROM attempts`], { stdio: 'pipe' })
+const U = 'http://localhost:8787/', mail = `x${Date.now()}@example.com`, errs = [], asks = []
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-proxy-server'] }), c = await b.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 800 } }), p = await c.newPage(); p.on('pageerror', e => errs.push(e.message))
+let lose = true
+const ai = ctx => ctx.route('**/api/ai', async r => {
+  const a = JSON.parse(r.request().postData().split('\n')[0]); asks.push(a)
+  if (a.mode !== 'translate') return r.fulfill({ json: { text: `Answer in ${a.lang}.`, model: 'fake' } })
+  await new Promise(f => setTimeout(f, 200))
+  // The first answer damages one formula and forgets nothing else.
+  const parts = a.context.split(/^=== (\d+) ===$/m); let out = ''
+  for (let i = 1; i < parts.length; i += 2) { let t = `[${a.lang}] ` + parts[i + 1].trim(); if (lose && /<m1>/.test(t)) { t = t.replace(/<\/?m1>/g, ''); lose = false } out += `=== ${parts[i]} ===\n${t}\n` }
+  return r.fulfill({ json: { text: out + '=== END ===', model: 'fake' } })
+})
+await ai(c)
+const signIn = async (q, first) => { await q.goto(U + (first ? '#/invite/' + code : '#/')); if (!first) await q.click('text=Sign in'); await q.fill('input[type=email]', mail); await q.fill('input[type=password]', 'correct horse battery'); await q.click('dialog button.main'); if (first) await q.click('text=I saved it') }
+await signIn(p, true); await p.waitForSelector('.empty')
+await p.evaluate(async () => {
+  const name = (await indexedDB.databases()).map(d => d.name).find(n => /^akademiq-(?!local)/.test(n)), db = await new Promise(r => { const q = indexedDB.open(name); q.onsuccess = () => r(q.result) }), tx = db.transaction('records', 'readwrite'), now = Date.now()
+  const put = (kind, data) => tx.objectStore('records').put({ key: `${kind}:${data.id}`, kind, id: data.id, courseId: data.courseId ?? '', data, rev: 0, dirty: 1 })
+  put('course', { id: 'c1', title: 'Deep Learning', lang: 'en', moodleKey: null, createdAt: now, importedAt: now, ai: false, from: 'topic' })
+  put('plan', { id: 'c1', courseId: 'c1', model: 'x', at: now, known: [], topics: ['Activation functions', 'Training'].map((title, i) => ({ id: 't' + (i + 1), title, summary: 'About ' + title, sources: [], problems: [] })) })
+  for (const n of [1, 2]) put('lesson', { id: 'c1/t' + n, courseId: 'c1', model: 'x', at: now, images: [], extras: true, cards: [{ q: 'Why nonlinear?', a: 'Otherwise it is linear.' }], sections: [{ kind: 'idea', text: 'Networks need nonlinear functions.' }, { kind: 'explanation', text: 'A **LeakyReLU** keeps a slope $\\alpha x$ for negative inputs.\n\n```diagram\n{"title":"A unit","nodes":[{"id":"a","label":"Input"},{"id":"b","label":"Output"}],"edges":[{"from":"a","to":"b","label":""}]}\n```' }] })
+  put('file', { id: 'q1', courseId: 'c1', path: 'practice/q1', name: 'Activation functions', folder: 'AI practice', order: 1, sha: 'practice-q1', size: 0, mime: 'text/x-practice', category: 'exercise', forId: null, topicId: 't1', bands: [], markers: [{ id: '1', label: '1', title: 'Slope', points: 4, page: 1, y: 0 }] })
+  put('typeset', { id: 'q1/1', courseId: 'c1', sha: 'practice-q1', solutionSha: 'ai', text: 'Compute the slope at $x=-2$.', solution: 'It is $\\alpha$.', images: [], doubt: false, model: 'x', at: now })
+  await new Promise(r => { tx.oncomplete = r }); db.close()
+})
+const dump = () => p.evaluate(async () => { const n = (await indexedDB.databases()).map(d => d.name).find(n => /^akademiq-(?!local)/.test(n)), db = await new Promise(r => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }), all = await new Promise(r => { const q = db.transaction('records').objectStore('records').getAll(); q.onsuccess = () => r(q.result) }); db.close(); return JSON.stringify(all.filter(x => ['plan', 'lesson', 'typeset', 'file'].includes(x.kind)).map(x => [x.key, x.data])) })
+const before = await dump()
+await p.goto(U + '#/c/c1'); await p.reload(); await p.click('button.language'); await p.waitForSelector('.languages'); await p.selectOption('.add-language select', 'de'); await p.screenshot({ path: '/tmp/shots/lang-add.png' }); await p.click('.add-language button.main'); await p.waitForSelector('.languages >> text=Complete'); await p.screenshot({ path: '/tmp/shots/lang-done.png' })
+console.log('requests', asks.length, asks.map(a => a.mode + ' ' + a.lang).join(), '| second only for the damaged one:', (asks[1].context.match(/^=== \d/gm) ?? []).length, '| formulas in the request are tagged:', /<m1>\$\\alpha x\$<\/m1>/.test(asks[0].context))
+await p.keyboard.press('Escape'); console.log('course page:', (await p.locator('.course-in').innerText()).replace(/\s+/g, ' ').slice(0, 170))
+await p.locator('.topics a').first().click(); await p.waitForSelector('.lesson .explanation'); const t = (await p.locator('.lesson').innerText()).replace(/\s+/g, ' '); console.log('topic:', t.includes('Erklärung'), t.includes('[de] Networks need'), t.includes('[de] Input'), t.includes('[de] Why nonlinear'), '| formula drawn', await p.locator('.explanation [data-tex="\\\\alpha x"]').count()); await p.screenshot({ path: '/tmp/shots/lang-topic.png', fullPage: true })
+// A term in the translation is explained in that language and stays with it.
+await p.evaluate(() => { const w = document.createTreeWalker(document.querySelector('.explanation [data-rich]'), NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const i = n.data.indexOf('LeakyReLU'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 9); getSelection().removeAllRanges(); getSelection().addRange(r); return } } }); await p.click('.explain-button'); await p.waitForSelector('.explain-card .rich'); console.log('explained:', await p.locator('.explain-text').innerText(), '| underlined', await p.locator('.explanation .term').count()); await p.keyboard.press('Escape')
+await p.locator('.sheets .chip').first().click(); await p.waitForSelector('.study .read'); console.log('problem:', (await p.locator('.study .read').innerText()).replace(/\s+/g, ' ').slice(0, 60), '|', await p.locator('.where b').innerText()); await p.click('[aria-label="More"]'); await p.screenshot({ path: '/tmp/shots/lang-phone.png' }); await p.keyboard.press('Escape'); await p.click('.hint-icon'); await p.waitForSelector('.tip-text .rich'); console.log('hint:', await p.locator('.tip-text').innerText())
+await p.goto(U + '#/c/c1/t/t1'); await p.click('[aria-label^="Language"]'); await p.click('.languages >> text=Original'); await p.keyboard.press('Escape'); await p.waitForFunction(() => /The idea/.test(document.querySelector('.lesson')?.innerText ?? '')); console.log('original again:', !/\[de\]/.test(await p.locator('.lesson').innerText()), '| terms of the translation hidden:', await p.locator('.explanation .term').count() === 0, '| originals unchanged:', before === await dump())
+// A text that changes counts as not translated. The rest stays.
+await p.evaluate(async () => { const n = (await indexedDB.databases()).map(d => d.name).find(n => /^akademiq-(?!local)/.test(n)), db = await new Promise(r => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }), tx = db.transaction('records', 'readwrite'), s = tx.objectStore('records'); await new Promise(r => { const q = s.get('lesson:c1/t2'); q.onsuccess = () => { const x = q.result; x.data.sections[0].text = 'A new idea.'; x.dirty = 1; s.put(x); r() } }); await new Promise(r => { tx.oncomplete = r }); db.close() })
+await p.goto(U + '#/c/c1/t/t2'); await p.reload(); await p.click('[aria-label^="Language"]'); await p.click('.languages >> text=German'); console.log('after a change:', (await p.locator('.languages li').nth(1).innerText()).replace(/\s+/g, ' ')); await p.keyboard.press('Escape'); await p.waitForSelector('text=not translated yet'); console.log('says so, shows the new text:', /A new idea/.test(await p.locator('.lesson').innerText()))
+await p.setViewportSize({ width: 1200, height: 800 }); await p.goto(U + '#/c/c1/p/q1/1'); await p.waitForSelector('.pane-tools .language'); console.log('desktop, language beside the text:', await p.locator('.pane-tools .language').innerText()); await p.goto(U + '#/'); await p.waitForSelector('.courses .in'); console.log('card:', (await p.locator('.courses li').innerText()).replace(/\s+/g, ' ')); await p.screenshot({ path: '/tmp/shots/lang-home.png' })
+// Another device gets the translation without any request.
+await p.waitForTimeout(3500); const n0 = asks.length, c2 = await b.newContext({ serviceWorkers: 'block' }), q = await c2.newPage(); q.on('pageerror', e => errs.push(e.message)); await ai(c2); await signIn(q, false); await q.waitForSelector('.courses .in', { timeout: 15000 }); await q.goto(U + '#/c/c1/t/t1'); await q.waitForFunction(() => /\[de\] Networks/.test(document.querySelector('.lesson')?.innerText ?? ''), null, { timeout: 15000 }); console.log('second device shows it, requests:', asks.length - n0)
+await p.goto(U + '#/c/c1'); await p.click('button.language'); await p.click('.languages >> text=Remove'); await p.click('text=Really remove German'); await p.waitForFunction(() => document.querySelectorAll('.languages li').length === 1); console.log('removed, back to the original:', (await p.locator('h1').innerText()))
+for (const w of [360, 1200]) { await p.setViewportSize({ width: w, height: 800 }); console.log(w, 'too wide', await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) }
+console.log('ERR', errs); await b.close()

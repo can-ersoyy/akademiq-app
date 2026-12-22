@@ -7,6 +7,8 @@ import type { AiSolutionRec, CheckRec, CourseRec, FileRec, Stroke } from './type
 import { syncSoon } from './sync'
 import { askLocal, type By } from './local'
 import { problemText } from './writer'
+import { answerLang } from './translate'
+import { languageName } from './languages'
 
 export const AI_ERRORS: Record<string, string> = {
   signin: 'Sign in to use the AI check. Everything else works without an account.',
@@ -64,7 +66,7 @@ export async function askCheck(course: CourseRec, p: Problem, mine: { page: Page
   const pages: string[] = []
   for (const m of mine.slice(0, 10)) pages.push(await snapshot(m.page, m.strokes))
   const r = await backend.ai({
-    mode: 'check', lang: course.lang, title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    mode: 'check', lang: answerLang(course), title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
     hasSolution: !!solved.images.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK (check this)")],
   }, [...problem, ...solved.images, ...pages])
   return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official'>
@@ -92,17 +94,17 @@ export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], s
   const pages: string[] = []
   for (const m of mine.slice(-8)) pages.push(await snapshot(m.page, m.strokes))
   const r = await backend.ai({
-    mode: 'hint', lang: course.lang, title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    mode: 'hint', lang: answerLang(course), title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined,
     hasSolution: !!solved.images.length, ...(await asText(p)), earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
     labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK so far")],
   }, [...problem, ...solved.images, ...pages])
   await keep(String(r.text), String(r.model))
 }
 
-const language = (c: CourseRec) => (c.lang === 'de' ? 'German' : 'English')
+const language = (c: CourseRec) => languageName(answerLang(c))
 export async function writeSolution(course: CourseRec, p: Problem, by: By = 'cloud'): Promise<AiSolutionRec> {
   const problem = by === 'device' ? [] : await shots(await regionOf(p.file, p.index), 6)
-  const r = by === 'device' ? await askLocal(`You are a university tutor. Solve the problem step by step in ${language(course)}, part by part, and state the result of each part. If information is missing, say so. Write formulas in LaTeX between $ signs.`, await problemText(p), 900) : await backend.ai({ mode: 'solve', lang: course.lang, title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
+  const r = by === 'device' ? await askLocal(`You are a university tutor. Solve the problem step by step in ${language(course)}, part by part, and state the result of each part. If information is missing, say so. Write formulas in LaTeX between $ signs.`, await problemText(p), 900) : await backend.ai({ mode: 'solve', lang: answerLang(course), title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
   const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.text, model: r.model, at: Date.now() }
   await db.put('aisolution', rec)
   syncSoon()

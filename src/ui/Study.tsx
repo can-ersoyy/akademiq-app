@@ -17,6 +17,8 @@ import { Left, QuotaPill } from './Quota'
 import { modelName, Which } from './Which'
 import { route, type By } from '../lib/local'
 import { Content } from './Reader'
+import { shownOf, type Shown } from '../lib/translate'
+import { LanguageButton } from './Languages'
 import { useWriter } from './Topics'
 import { areaOf } from '../lib/match'
 import { preferNow, repairTexts, writeNow } from '../lib/writer'
@@ -51,14 +53,14 @@ export function Board({ locked = false, late = false, pages, courseId, resetKey,
 export function Study({ courseId, fileId, markerId, onAccount }: { courseId: string; fileId: string; markerId?: string; onAccount: () => void }) {
   const data = useLive(async () => {
     const [course, files] = await Promise.all([db.get('course', courseId), db.list('file', courseId)])
-    return { course, files: files.filter(f => !f.deleted) }
-  }, ['course', 'file'], [courseId])
+    return { course, shown: await shownOf(course), files: files.filter(f => !f.deleted) }
+  }, ['course', 'file', 'translation'], [courseId])
   const file = data?.files.find(f => f.id === fileId)
   const problems = useMemo(() => (file ? problemsOf(file) : []), [file])
   const problem = problems.find(p => p.marker.id === markerId) ?? problems[0]
   if (!data) return null
   if (!data.course || !file || !problem) return <main className="home"><div className="home-in"><p>This sheet is no longer in the course.</p><button onClick={() => go(`/c/${courseId}`)}>Back to the course</button></div></main>
-  return <Desk key={problem.key} course={data.course} files={data.files} problems={problems} problem={problem} onAccount={onAccount} />
+  return <Desk key={problem.key} shown={data.shown} course={data.course} files={data.files} problems={problems} problem={problem} onAccount={onAccount} />
 }
 
 export function useSplitPane() {
@@ -76,7 +78,7 @@ export function useSplitPane() {
   return { part, setPart, box, drag }
 }
 
-function Desk({ course, files, problems, problem, onAccount }: { course: NonNullable<Awaited<ReturnType<typeof db.get<'course'>>>>; files: FileRec[]; problems: Problem[]; problem: Problem; onAccount: () => void }) {
+function Desk({ shown, course, files, problems, problem, onAccount }: { shown: Shown; course: NonNullable<Awaited<ReturnType<typeof db.get<'course'>>>>; files: FileRec[]; problems: Problem[]; problem: Problem; onAccount: () => void }) {
   const { file, marker } = problem, practice = isPractice(file)
   const linked = files.filter(f => f.forId === file.id)
   const solutions = linked.filter(f => f.category === 'solution'), hints = linked.filter(f => f.category === 'hint'), extras = linked.filter(f => f.category === 'supplement')
@@ -178,7 +180,9 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const resize = (d: number) => { const n = Math.round((size + d) * 10) / 10; setSize(n); localStorage.setItem('akademiq-text', String(n)) }
   const at = problems.indexOf(problem), done = progress?.status === 'done'
   const tabs: [string, string][] = [['problem', 'Problem'], ...(practice ? [] : [['sheet', file.category === 'exam' ? 'Whole exam' : file.part ? 'Whole chapter' : 'Whole sheet'] as [string, string]]), ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
-  const written = (tab === 'problem' && typeset?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && typeset?.solution) || ''
+  // The original decides what there is to read, the translation only how it reads.
+  const read = useMemo(() => typeset && shown.typeset(typeset), [typeset, shown]), tongue = read !== typeset ? '@' + shown.lang : '', title = `${marker.label} ${shown.marker(file, marker)}`.trim()
+  const written = (tab === 'problem' && read?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && read?.solution) || ''
   const reading = !!written && (practice || !(original ?? typeset!.doubt))
   const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
   const toggleHint = () => { if (tip) { setTip(false); setAsking('') } else if (given?.list.length) setTip(true); else void hint() }
@@ -190,7 +194,7 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     <header className="bar">
       <HomeButton />
       <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
-      <div className="where"><b>{marker.label} {marker.title}</b><span>{practice && 'AI practice, '}{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
+      <div className="where"><b>{title}</b><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
       {phone ? <><QuotaPill /><button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button></> : <>
       <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>
       <span className="pos">{at + 1} / {problems.length}</span>
@@ -205,9 +209,9 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     <div className="panes" ref={box}>
       <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
-        {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}`, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
+        {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
         {!text && !practice && <Board pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
@@ -223,10 +227,11 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     {phone && <PhoneBottom view={view} onView={setView} tools={(view === 'work' || !text) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>
       <button className="icon hint-icon" aria-label="Hint" aria-pressed={tip} disabled={!!busy} onClick={toggleHint}><Icon name="bulb" /></button>
       <button className="main" disabled={!!busy || !inked} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</button></PhoneBottom>}
-    {menu && <Sheet title={`${marker.label} ${marker.title}`} onClose={() => setMenu(false)}>
+    {menu && <Sheet title={title} onClose={() => setMenu(false)}>
       <div className="menu-step"><button disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span><button disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}>Next<Icon name="next" size={18} /></button></div>
       <button onClick={() => { markDone(); setMenu(false) }}><Icon name="check" size={18} />{done ? 'Not done yet' : 'Mark done'}</button>
       {written && !practice && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
+      <div className="menu-step"><span>Language</span><LanguageButton course={course} /></div>
       {reading && <div className="menu-step"><span>Text size</span>{sizes}</div>}
     </Sheet>}
   </main>

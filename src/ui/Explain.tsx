@@ -113,7 +113,7 @@ export function Explain({ place, where, children }: { place: string; where: Wher
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
   async function run(p: Picked, again?: TermRec, by?: By) {
     // A term that this course already explained needs no AI, so there is nothing to ask.
-    const who = by ?? (!again && await knownTerm(where.courseId, p.term) ? 'cloud' : route())
+    const who = by ?? (!again && await knownTerm(where.courseId, p.term, p.place) ? 'cloud' : route())
     if (who === 'ask') { setOpen({ ask: p, term: p.term }); return }
     const mine: Open = { busy: true, term: p.term }
     setOpen(mine)

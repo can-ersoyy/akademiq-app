@@ -12,6 +12,7 @@
 - **Written by AI:** topics with explanations, examples, tips, exact plots and diagrams, and all problems as clean text.
 - **Room to write:** a pen area next to every problem, with zoom, palm rejection and a pressure eraser.
 - **Feedback:** hints, checked handwriting with points, solutions where no official one exists, and AI practice problems.
+- **Languages:** any course can be translated into 15 languages, with a language menu for each course.
 - **Exam mode:** past exams against the clock, with points at the end.
 - **Explain and draw:** select any term to have it explained, or drawn as a plot or diagram.
 - **AI on the device (experiment):** small models explain, draw, give hints and write courses without using cloud requests.
@@ -32,6 +33,7 @@
 | AI on the device (experiment) | `src/lib/local.ts`, `local.worker.ts`, `bit.worker.ts` (models with 1 or 2 bits per weight), `store.ts` (their downloads) |
 | Drawing test: which small AI can draw on this device | `src/lib/drawing.ts` (tasks and checks), `lab.ts`, `src/ui/Lab.tsx`; model descriptions in `public/models/` come from bitgpu (MIT), same version as the package |
 | Courses written on the device: small steps, from Wikipedia | `src/lib/small.ts` |
+| Courses in other languages | `src/lib/translate.ts`, `languages.ts`, `src/ui/Languages.tsx`. Kept beside the originals, which never change |
 | Tips, plots and diagrams in topics | `src/lib/visuals.ts`, `src/ui/Visual.tsx` |
 | AI practice problems | `src/lib/practice.ts` |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |
@@ -84,6 +86,8 @@ Ideas, not promises. The order inside each group is roughly by value for studyin
 - [ ] Export solutions with handwriting as a PDF, for example to hand them in
 
 **Courses**
+- [ ] Languages written from right to left, such as Arabic
+- [ ] Both languages next to each other, paragraph by paragraph
 - [ ] Share a course with a friend by link, without handwriting and results
 - [ ] Export questions to Anki
 - [ ] Download everything as one backup file, and restore it

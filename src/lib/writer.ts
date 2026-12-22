@@ -11,6 +11,9 @@ import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
 import { lessonHere } from './small'
 import { hasLocal } from './local'
+import { nextBatch, queue, waiting } from './translate'
+import type { Lang } from './languages'
+import type { By } from './local'
 import { syncSoon } from './sync'
 import type { CourseRec, FileRec, PlanRec, Source, Topic, TypesetRec } from './types'
 
@@ -76,7 +79,7 @@ async function work() {
     if (!backend.signedIn() || db.account() !== account) return
     let course: CourseRec | undefined
     for (const c of await db.list('course')) if (!c.deleted && (await isOn(c.id))) { course = c; break }
-    if (!course) return
+    if (!course) { if (await translateNext(account)) continue; return }
     // After a crash the model is turned off, so this also keeps a course from closing the app again and again.
     if (course.by === 'device' && !hasLocal()) { await db.setMeta(`write:${course.id}`, false); set({ note: 'nomodel' }); return }
     const unit = await nextUnit(course)
@@ -86,20 +89,42 @@ async function work() {
       await unit.run()
       syncSoon()
     } catch (e) {
-      if (db.account() !== account) return
-      const refused = e instanceof ApiError && e.message === 'refused'
-      const wait = e instanceof ApiError && ['busy', 'daily'].includes(e.message)
-      if (e instanceof ApiError && ['nokey', 'blocked', 'signin'].includes(e.message)) { await db.setMeta(`write:${course.id}`, false); set({ note: e.message }); return }
-      if (wait) await pause(Math.max(15_000, (e.retryAt || Date.now() + 60_000) - Date.now()), e.message === 'daily' ? 'Today’s limit is reached' : 'The free AI models need a break')
-      else if (e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && e.message !== 'server' && !refused)) await pause(30_000, 'Waiting for the internet')
-      else {
-        console.warn('akademiq writer', unit.id, e)
-        const fails = (await db.meta<Record<string, number>>(`fails:${course.id}`)) ?? {}
-        await db.setMeta(`fails:${course.id}`, { ...fails, [unit.id]: refused && unit.last ? 3 : (fails[unit.id] ?? 0) + 1 })
-      }
+      if (!(await failed(e, course.id, unit, account, () => db.setMeta(`write:${course.id}`, false)))) return
     }
   }
 }
+/** Waits or counts, whatever fits the problem. false: the work has to stop. */
+async function failed(e: unknown, courseId: string, unit: { id: string; last?: boolean }, account: string, giveUp: () => Promise<unknown>): Promise<boolean> {
+  if (db.account() !== account) return false
+  const refused = e instanceof ApiError && e.message === 'refused'
+  const wait = e instanceof ApiError && ['busy', 'daily'].includes(e.message)
+  if (e instanceof ApiError && ['nokey', 'blocked', 'signin'].includes(e.message)) { await giveUp(); set({ note: e.message }); return false }
+  if (wait) await pause(Math.max(15_000, (e.retryAt || Date.now() + 60_000) - Date.now()), e.message === 'daily' ? 'Today’s limit is reached' : 'The free AI models need a break')
+  else if (e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && e.message !== 'server' && !refused)) await pause(30_000, 'Waiting for the internet')
+  else {
+    console.warn('akademiq writer', unit.id, e)
+    const fails = (await db.meta<Record<string, number>>(`fails:${courseId}`)) ?? {}
+    await db.setMeta(`fails:${courseId}`, { ...fails, [unit.id]: refused && unit.last ? 3 : (fails[unit.id] ?? 0) + 1 })
+  }
+  return true
+}
+/** Translates the next texts of any course. Courses that are still being written come first. false: there is nothing to do. */
+async function translateNext(account: string): Promise<boolean> {
+  for (const course of await db.list('course')) {
+    const w = course.deleted ? undefined : await waiting(course.id)
+    if (!w) continue
+    const [lang, by] = w, giveUp = () => queue(course.id, lang, null)
+    // After a crash the model is turned off, so this does not close the app again and again.
+    if (by === 'device' && !hasLocal()) { await giveUp(); set({ note: 'nomodel' }); return true }
+    const unit = await nextBatch(course, lang, (await db.meta<Record<string, number>>(`fails:${course.id}`)) ?? {})
+    if (!unit) { await giveUp(); return true }
+    set({ courseId: course.id, label: unit.label, until: 0, note: '' })
+    try { await unit.run(by); syncSoon(); return true } catch (e) { return failed(e, course.id, unit, account, giveUp) }
+  }
+  return false
+}
+export async function startTranslating(courseId: string, lang: Lang, by: By) { await queue(courseId, lang, by); wake?.(); go() }
+export async function pauseTranslating(courseId: string, lang: Lang) { await queue(courseId, lang, null); wake?.() }
 async function pause(ms: number, note: string) {
   set({ until: Date.now() + ms, note })
   await new Promise<void>(r => { const t = setTimeout(r, Math.min(ms, 2 ** 31 - 1)); wake = () => { clearTimeout(t); r() } })
@@ -198,7 +223,7 @@ export async function progressOf(courseId: string): Promise<Progress & { added: 
   const fails = (await db.meta<Record<string, number>>(`fails:${courseId}`)) ?? {}
   const have = new Set((await db.list('file', courseId)).map(f => f.id)), course = await db.get('course', courseId), sets = course?.practice && plan ? plan.topics : []
   const late = course?.extras && plan ? plan.topics.flatMap(t => lessons.get(`${courseId}/${t.id}`) ?? []) : []
-  return { extras: late.length, extrasDone: late.filter(l => l.extras).length, sets: sets.length, setsDone: sets.filter(t => have.has(firstSet(t, courseId))).length, planned: !!plan, topics: plan?.topics.length ?? 0, topicsDone: plan?.topics.filter(done).length ?? 0, added: plan ? newFiles(plan, [...s.lectures, ...s.sheets, ...s.exams]).length : 0, problems: problems.length, problemsDone: problems.filter(Boolean).length, failed: Object.values(fails).filter(n => n >= 3).length }
+  return { extras: late.length, extrasDone: late.filter(l => l.extras).length, sets: sets.length, setsDone: sets.filter(t => have.has(firstSet(t, courseId))).length, planned: !!plan, topics: plan?.topics.length ?? 0, topicsDone: plan?.topics.filter(done).length ?? 0, added: plan ? newFiles(plan, [...s.lectures, ...s.sheets, ...s.exams]).length : 0, problems: problems.length, problemsDone: problems.filter(Boolean).length, failed: Object.entries(fails).filter(([k, n]) => n >= 3 && !k.startsWith('t:')).length }
 }
 
 // The steps ---------------------------------------------------------------

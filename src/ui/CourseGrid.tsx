@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { moved, saveOrder } from '../lib/order'
 import type { CourseRec } from '../lib/types'
+import { languageName } from '../lib/languages'
 import { Icon } from './bits'
 
-export interface CourseCard { course: CourseRec; all: number; done: number; exams: number; sheets: number; topics: number }
+export interface CourseCard { /** In the language that is shown. */ title: string; course: CourseRec; all: number; done: number; exams: number; sheets: number; topics: number }
 interface Drag { from: number; to: number; x: number; y: number }
 
 /** The courses. Drag the handle, or press the arrow keys on it, to change their order. */
@@ -59,10 +60,11 @@ export function CourseGrid({ list }: { list: CourseCard[] }) {
     const a = boxes.current[i], b = boxes.current[to]
     return a && b ? { transform: `translate(${b.x - a.x}px,${b.y - a.y}px)` } : undefined
   }
-  return <ul className={'courses' + (drag ? ' moving' : '')} ref={ul}>{cards.map(({ course, all, done, exams, sheets, topics }, i) => <li key={course.id} className={(drag?.from === i ? 'held' : '') + (cards.length > 1 ? ' movable' : '')} style={shift(i)}>
+  return <ul className={'courses' + (drag ? ' moving' : '')} ref={ul}>{cards.map(({ title, course, all, done, exams, sheets, topics }, i) => <li key={course.id} className={(drag?.from === i ? 'held' : '') + (cards.length > 1 ? ' movable' : '')} style={shift(i)}>
     <a href={`#/c/${course.id}`}>
-      <h2>{course.title}</h2>
+      <h2>{title}</h2>
       <p>{!topics || (!course.from && sheets + exams) ? `${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}, ${exams} past ${exams === 1 ? 'exam' : 'exams'}` : `${topics} ${topics === 1 ? 'topic' : 'topics'}`}</p>
+      {!!course.langs?.length && <p className="in"><Icon name="globe" size={15} />{[course.lang, ...course.langs.filter(l => l !== course.lang)].map(languageName).join(', ')}</p>}
       {all > 0 && <div className="meter" role="img" aria-label={`${done} of ${all} problems done`}><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div>}
       {all > 0 && <p className="count">{done} of {all} problems done</p>}
     </a>

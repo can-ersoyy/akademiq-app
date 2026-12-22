@@ -234,3 +234,27 @@ describe('courses from a small model', () => {
   })
   it('reads questions', () => { expect(readCards('{"cards":[{"q":"What?","a":"That."},{"q":"What?","a":"Again."},{"q":"","a":"x"}]}')).toEqual([{ q: 'What?', a: 'That.' }]) })
 })
+
+import { batches, guard, mapText, mark as print, readNumbered, unguard, view } from '../src/lib/translate'
+import { HEADINGS, LANGUAGES } from '../src/lib/languages'
+describe('courses in other languages', () => {
+  const text = '### Rule\n\nThe slope $\\alpha x$ is **small**, see [1].\n\n$$\nf(x)=x\n\n$$\n\n```plot\n{"title":"Two curves","x":[0,1],"curves":[{"name":"ReLU","f":"max(0,x)"}]}\n```\n\n```tip\n**Trick:** check the sign.\n```\n\n![a net](fig:1:0,0,9,9)'
+  const pieces = (t: string) => { const l: string[] = []; mapText(t, s => { l.push(s); return s }); return l }
+  it('takes a text apart and puts it together', () => {
+    expect(pieces(text)).toEqual(['### Rule', 'The slope $\\alpha x$ is **small**, see [1].', 'Two curves', 'ReLU', '**Trick:** check the sign.']); expect(pieces(mapText(text, s => s))).toEqual(pieces(text))
+    const up = mapText(text, s => s.toUpperCase()); expect(up).toContain('"f":"max(0,x)"'); expect(up).toContain('![a net](fig:1:0,0,9,9)'); expect(up).toContain('$$\nf(x)=x\n\n$$'); expect(cleanVisuals(up)).toContain('TWO CURVES')
+  })
+  it('never lets a formula change', () => {
+    const s = 'If $x<0$ then $y=1$.', g = guard(s); expect(g.text).toBe('If <m1>$x<0$</m1> then <m2>$y=1$</m2>.')
+    expect(unguard('Dann ist <m2>$y=1$</m2>, wenn <m1>$x < 0$</m1>.', g.parts, s)).toBe('Dann ist $y=1$, wenn $x < 0$.'); expect(unguard('Wenn <m1>$x>0$</m1>, dann <m2/>.', g.parts, s)).toBe('Wenn $x<0$, dann $y=1$.')
+    for (const bad of ['Wenn <m1>$x<0$</m1>.', 'Wenn <m1/> <m1/> <m2/>', 'a <m1/> <m2/> <m3/>', 'a <m1/> <m2/> <m2>', '']) expect(unguard(bad, g.parts, s)).toBeNull()
+    const t = guard('$f=1 \\text{ if } x>0$'); expect(unguard('<m1>$f=1 \\text{ falls } x>0$</m1>', t.parts, 'x')).toBe('$f=1 \\text{ falls } x>0$')
+  })
+  it('reads numbered answers', () => { expect([...readNumbered('=== 1 ===\nEins\n\n=== 2 ===\nZwei', true)]).toEqual([[1, 'Eins']]); expect([...readNumbered('=== 1 ===\nEins\n=== 2 ===\nZwei\n=== END ===', false)]).toEqual([[1, 'Eins'], [2, 'Zwei']]) })
+  it('shows a translation only for the same original', () => {
+    const l: any = { id: 'c/t1', sections: [{ kind: 'idea', text: 'One idea.' }], cards: [{ q: 'Why?', a: '$x$' }] }, r: any = { what: 'lesson/c/t1', lang: 'de', sig: print(['One idea.', 'Why?']), texts: ['Eine Idee.', null] }, v = view('de', new Map([[r.what, r]]))
+    expect(v.lesson(l)).toMatchObject({ sections: [{ text: 'Eine Idee.' }], cards: [{ q: 'Why?', a: '$x$' }] }); const n = { ...l, sections: [{ kind: 'idea', text: 'A new idea.' }] }; expect(v.lesson(n)).toBe(n)
+  })
+  it('puts small texts into one request', () => { const p = (n: number) => ({ what: '', sig: '', texts: ['x'.repeat(n)] }); expect(batches([p(4000), p(4000), p(4000), p(20000), p(10)]).map(b => b.length)).toEqual([2, 1, 1, 1]) })
+  it('has headings and prompts for every language', () => { expect(Object.keys(HEADINGS)).toEqual(Object.keys(LANGUAGES)); expect(prompt({ mode: 'translate', lang: 'tr', title: 'x', labels: [] })).toContain('into Turkish'); expect(prompt({ mode: 'hint', lang: 'tr', title: 'x', labels: [] })).toContain('Turkish'); expect(prompt({ mode: 'hint', lang: 'xx', title: 'x', labels: [] })).toContain('English') })
+})
