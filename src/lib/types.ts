@@ -24,6 +24,8 @@ export interface CourseRec {
   moodleKey: string | null
   createdAt: number
   importedAt: number
+  /** What the person says about the course. The AI takes it into account. */
+  info?: string
   /** False if the person does not want AI to write this course. */
   ai?: boolean
   deleted?: boolean

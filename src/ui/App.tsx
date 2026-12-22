@@ -11,6 +11,7 @@ import { Account } from './Account'
 import { Course } from './Course'
 import { Admin } from './Admin'
 import { Home } from './Home'
+import { NewCourse } from './NewCourse'
 import { Settings } from './Settings'
 import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
@@ -58,6 +59,7 @@ export function App() {
   const key = `${user?.id ?? 'local'}`
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
+  if (a === 'new') page = <NewCourse key={key} onAccount={() => setDialog('account')} />
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
     if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} onAccount={() => setDialog('account')} />

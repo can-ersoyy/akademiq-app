@@ -17,6 +17,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const [drop, setDrop] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const [local, setLocal] = useState(0)
+  const [choose, setChoose] = useState(false)
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
   const courses = useLive(async () => {
     const list = (await db.list('course')).filter(c => !c.deleted).sort((a, b) => b.importedAt - a.importedAt)
@@ -35,12 +36,12 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
       {courses?.length === 0 && <section className="empty">
         <h1>Turn your course files into a course you can write in</h1>
-        <ol><li>In Moodle, open the course and choose Download Center, then download everything. Without Moodle, just take your PDFs, photos or zips.</li><li>Add them here. akademiq finds out what is a lecture, a sheet, a solution or an exam.</li></ol>
-        <button className="main" onClick={() => pick.current?.click()}>Choose files</button>
+        <ol><li>In Moodle, open the course and choose Download Center, then download everything. Without Moodle, take your PDFs or photos.</li><li>Add them here. akademiq finds out what is a lecture, a sheet, a solution or an exam.</li></ol>
+        <Options onZip={() => pick.current?.click()} />
         {!user && <p>Works without an account. <button className="text" onClick={onAccount}>Sign in</button> to sync your devices and use the AI check.</p>}
       </section>}
       {!!courses?.length && <>
-        <div className="title-row"><h1>Courses</h1><button className="main" onClick={() => pick.current?.click()}><Icon name="plus" />Add course</button></div>
+        <div className="title-row"><h1>Courses</h1><button className="main" onClick={() => setChoose(true)}><Icon name="plus" />Add course</button></div>
         <ul className="courses">{courses.map(({ course, all, done, exams, sheets }) => <li key={course.id}><a href={`#/c/${course.id}`}>
           <h2>{course.title}</h2>
           <p>{sheets} {sheets === 1 ? 'sheet' : 'sheets'}, {exams} past {exams === 1 ? 'exam' : 'exams'}</p>
@@ -50,7 +51,8 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       </>}
       {android && <p>Using a tablet? <button className="text" onClick={() => go('/settings')}>Get the Android app</button></p>}
     </div>
-    <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={e => { take(e.target.files); e.target.value = '' }} />
+    <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { take(e.target.files); e.target.value = '' }} />
+    {choose && <Sheet title="Add course" onClose={() => setChoose(false)}><Options onZip={() => { setChoose(false); pick.current?.click() }} /></Sheet>}
     {zip && <ImportDialog files={zip} onClose={() => setZip(null)} />}
   </main>
 }
@@ -64,6 +66,13 @@ export function SyncBadge({ user, onAccount }: { user: User | null; onAccount: (
 }
 
 const MB = (n: number) => `${Math.round(n / 1024 ** 2)} MB`
+
+function Options({ onZip }: { onZip: () => void }) {
+  return <div className="options">
+    <button className="option" onClick={onZip}><b>From a Moodle zip</b><span>Everything from the Download Center at once. Sorted by itself.</span></button>
+    <a className="option" href="#/new"><b>Create manually</b><span>Name the course and upload single files: PDFs, photos, notes.</span></a>
+  </div>
+}
 
 export const ACCEPT = '.zip,.imscc,.pdf,.jpg,.jpeg,.png,.webp,.txt,.md,.ipynb,.docx,.pptx,application/zip,application/pdf,image/*'
 

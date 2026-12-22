@@ -32,7 +32,7 @@ export const isOn = async (courseId: string) => (await db.meta<boolean>(`write:$
 export async function autoStart(courseId: string) {
   if (!backend.signedIn() || (await db.meta(`write:${courseId}`)) !== undefined) return
   const c = await db.get('course', courseId)
-  if (!c || c.deleted || c.ai === false || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
+  if (!c || c.deleted || c.ai === false || !(await db.list('file', courseId)).length || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
   await startWriting(courseId)
 }
 export async function startWriting(courseId: string) { await db.setMeta(`write:${courseId}`, true); await db.setMeta(`fails:${courseId}`, {}); wake?.(); go() }
@@ -205,6 +205,7 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
     }
     lines.push(out.slice(0, room))
   }
+  if (course.info) lines.unshift('NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info, '')
   set({ label: 'Planning the topics' })
   const problems = sheets.flatMap(problemsOf)
   lines.push('', 'PROBLEMS:')
@@ -230,7 +231,7 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[]) {
   const shots: string[] = []
   for (const i of images) shots.push(await shoot(i, 1000, 0.6))
   const problems = topic.problems.slice(0, 40).map(k => { const [fileId, id] = [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1)]; const f = files.find(x => x.id === fileId); return f?.markers.find(m => m.id === id)?.title }).filter(Boolean)
-  const context = [topic.summary, pages.length ? 'TEXT OF THE LECTURE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
+  const context = [topic.summary, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), pages.length ? 'TEXT OF THE LECTURE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
   const r = await backend.ai({ mode: 'lesson', lang: course.lang, title: topic.title, context, labels: images.map(i => `lecture page ${i.page}`) }, shots)
   const lesson = readLesson(r.text)
   if (!lesson) throw new Error('unreadable lesson')

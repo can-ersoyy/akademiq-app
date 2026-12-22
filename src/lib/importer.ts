@@ -7,7 +7,7 @@ import { photoToPdf } from './photo'
 import { sortWithAi, type Draft } from './sorter'
 import { readText } from './pdftext'
 import { findBands, introOf, splitProblems, type DocText } from './split'
-import type { CourseRec, FileRec, InkRec } from './types'
+import type { Category, CourseRec, FileRec, InkRec } from './types'
 
 export interface ZipInfo { title: string; moodleKey: string | null; stamp: string; size: number; files: { path: string; size: number }[] }
 export interface ImportResult { courseId: string; added: number; changed: number; same: number; moved: number; /** Files the AI did not look at. */ byName?: number }
@@ -104,6 +104,13 @@ export async function splitFile(blob: Blob): Promise<Pick<FileRec, 'markers' | '
   } finally { void pdf.loadingTask.destroy() }
 }
 
+/** A course without files yet. They can be added at any time. */
+export async function emptyCourse(title: string, info: string, lang: 'de' | 'en'): Promise<string> {
+  const id = 'c' + (await shortId(crypto.randomUUID())), now = Date.now()
+  await db.put('course', { id, title, lang, info, moodleKey: null, createdAt: now, importedAt: now, ai: true })
+  return id
+}
+
 /** All files of the selection. Single files go into a folder of their own, photos become PDFs. */
 async function* collect(files: File[], skip: Set<string>): AsyncGenerator<{ item: Item; part: number; loose: boolean }> {
   for (let i = 0; i < files.length; i++) {
@@ -128,7 +135,7 @@ async function* collect(files: File[], skip: Set<string>): AsyncGenerator<{ item
  * Creates a course from files, or adds them to one. Moodle zips are sorted by their names and folders;
  * the AI looks into all other files, because their names often say little.
  */
-export async function importFiles(selection: File[], into: CourseRec | null, step: (label: string, part: number) => void, skip = new Set<string>(), wish = '', ai = true): Promise<ImportResult> {
+export async function importFiles(selection: File[], into: CourseRec | null, step: (label: string, part: number) => void, skip = new Set<string>(), wish = '', ai = true, extra: { info?: string; lang?: 'de' | 'en'; types?: Map<string, Category> } = {}): Promise<ImportResult> {
   step('Opening the files', 0)
   const info = await readSelection(selection)
   const courseId = into?.id ?? 'c' + (await shortId(info.moodleKey ?? crypto.randomUUID()))
@@ -211,6 +218,14 @@ export async function importFiles(selection: File[], into: CourseRec | null, ste
   let named = ''
   if (drafts.length) named = await lookInside(drafts, known, files, samples, wish || info.title || into?.title || '', p => step('AI is sorting the files', 0.8 + 0.15 * p), result)
 
+  // Types that the person chose for single files win over what the AI thinks.
+  for (const d of drafts) {
+    const chosen = extra.types?.get(d.rec.path.slice(LOOSE.length + 1).replace(/\.[a-z0-9]+$/i, ''))
+    if (!chosen || chosen === d.rec.category) continue
+    const split = TEXT_FOR.has(chosen) ? d.split : null
+    Object.assign(d.rec, { category: chosen, sortedByAi: true, markers: split?.markers ?? [], intro: split?.intro, forId: ['solution', 'hint', 'supplement'].includes(chosen) ? d.rec.forId : null })
+  }
+
   step('Matching solutions', 0.96)
   const kept = known.filter(f => !files.some(x => x.id === f.id))
   const before = new Map(kept.map(f => [f.id, f.forId]))
@@ -219,9 +234,9 @@ export async function importFiles(selection: File[], into: CourseRec | null, ste
   const rematched = kept.filter(f => f.forId !== before.get(f.id))
   const now = Date.now()
   const old = await db.get('course', courseId)
-  const lang = old && !old.deleted ? old.lang : samples.length ? guessLang(samples.join(' ')) : old?.lang ?? guessLang(files.map(f => f.name).join(' '))
+  const lang = extra.lang ?? (old && !old.deleted ? old.lang : samples.length ? guessLang(samples.join(' ')) : old?.lang ?? guessLang(files.map(f => f.name).join(' ')))
   await db.put('file', ...files, ...archived, ...rematched)
-  await db.put('course', { id: courseId, title: old && !old.deleted ? old.title : wish || info.title || named || 'New course', lang, moodleKey: old?.moodleKey ?? info.moodleKey, ai, createdAt: old?.createdAt ?? now, importedAt: now, deleted: false })
+  await db.put('course', { id: courseId, title: old && !old.deleted ? old.title : wish || info.title || named || 'New course', lang, moodleKey: old?.moodleKey ?? info.moodleKey, ai: old && !old.deleted && !ai ? old.ai : ai, info: extra.info ?? old?.info, createdAt: old?.createdAt ?? now, importedAt: now, deleted: false })
   step('Done', 1)
   return result
 }

@@ -36,12 +36,13 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
     <header className="bar"><button className="icon" aria-label="All courses" onClick={() => go('/')}><Icon name="back" /></button><span className="grow" /><button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
     <div className="course-in">
       <h1>{course.title}</h1>
+      {!live.length && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
-      {active !== 'sort' && active !== 'files' && <WriterPanel course={course} />}
+      {live.length > 0 && active !== 'sort' && active !== 'files' && <WriterPanel course={course} />}
       {active === '' && plan && <TopicList course={course} plan={plan} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} />}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
-      {active === 'sort' && <Sorting files={live} />}
+      {active === 'sort' && live.length > 0 && <Sorting files={live} />}
     </div>
     <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={e => { if (e.target.files?.length) setZip([...e.target.files]); setMenu(false); e.target.value = '' }} />
     {menu && <Options course={course} onClose={() => setMenu(false)} />}
@@ -112,10 +113,11 @@ function Sorting({ files }: { files: FileRec[] }) {
 
 function Options({ course, onClose }: { course: CourseRec; onClose: () => void }) {
   const [title, setTitle] = useState(course.title)
+  const [info, setInfo] = useState(course.info ?? '')
   const [sure, setSure] = useState(false)
   const [keep, setKeep] = useState('')
   return <Sheet title="Course options" onClose={onClose}>
-    <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><button>Save name</button></form>
+    <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title, info: info.trim() }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><label>About this course<textarea rows={3} value={info} onChange={e => setInfo(e.target.value)} /></label><button>Save</button></form>
     <label>Language of the AI feedback<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
     <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
     {!sure ? <button className="danger" onClick={() => setSure(true)}>Delete course</button>
