@@ -6,20 +6,24 @@ import { Capacitor } from '@capacitor/core'
  * The choice belongs to the device and is never synced.
  */
 export const MODELS = {
-  small: { name: 'Small', id: 'Qwen3.5-0.8B', gb: 0.5, about: 'For most tablets. Knows less and makes more mistakes.' },
-  larger: { name: 'Larger', id: 'Qwen3.5-2B', gb: 1.1, about: 'Better answers. Needs a newer device with 8 GB of memory or more.' },
+  // Chosen by the memory they need while running (0.5, 1.0 and 2.2 GB), not by the size of the download.
+  tiny: { name: 'Tiny', id: 'LFM2.5-350M', gb: 0.2, about: 'Runs on most phones, but its answers are often weak.' },
+  light: { name: 'Light', id: 'LFM2.5-1.2B-Instruct', gb: 0.7, about: 'Better answers. For newer phones and tablets.' },
+  larger: { name: 'Larger', id: 'Qwen3.5-2B', gb: 1.1, about: 'For laptops and computers. Closes the browser on most phones.' },
 } as const
 export type Size = keyof typeof MODELS
-export interface Local { size: Size | null; state: 'off' | 'loading' | 'ready' | 'asleep'; progress: number; note: string }
+export interface Local { size: Size | null; state: 'off' | 'loading' | 'ready' | 'asleep'; /** From 0 to 1, of the download or then of the start. */ progress: number; /** Megabytes, while downloading. */ got: number; of: number; note: string }
 
 const KEY = 'akademiq-local', TRY = 'akademiq-local-try'
-const saved = (typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)) as Size | null
-let now: Local = { size: saved && MODELS[saved] ? saved : null, state: saved ? 'asleep' : 'off', progress: 0, note: '' }
+const stored = (typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)), saved = stored && Object.hasOwn(MODELS, stored) ? stored as Size : null
+let now: Local = { size: saved, state: saved ? 'asleep' : 'off', progress: 0, got: 0, of: 0, note: '' }
 const subs = new Set<() => void>()
 export const localState = () => now
 export const onLocal = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 const set = (c: Partial<Local>) => { now = { ...now, ...c }; subs.forEach(f => f()) }
 
+/** What the model was doing when the browser was closed for lack of memory. A normal exit removes the mark. */
+const mark = (what: string) => localStorage.setItem(TRY, what), unmark = () => localStorage.removeItem(TRY)
 type Gpu = { requestAdapter(): Promise<{ features: { has(n: string): boolean } } | null> }
 /** Half precision needs less memory, but not every graphics chip has it. null: this device cannot do it. */
 async function precision(): Promise<'f16' | 'f32' | null> {
@@ -30,6 +34,7 @@ async function precision(): Promise<'f16' | 'f32' | null> {
 }
 export const canRun = async () => (await precision()) !== null
 
+let active = ''
 let worker: Worker | null = null, loading: Promise<void> | null = null, n = 0, idle = 0
 const waiting = new Map<number, { ok: (t: string) => void; no: (e: Error) => void }>()
 function sleep() {
@@ -39,48 +44,53 @@ function sleep() {
 }
 function wake(size: Size): Promise<void> {
   return loading ??= (async () => {
-    set({ state: 'loading', progress: 0, note: '' })
+    set({ state: 'loading', progress: 0, got: 0, of: 0, note: '' })
     const p = await precision()
     if (!p) throw new Error('unsupported')
-    // If the browser is killed for lack of memory, this mark is still there next time.
-    localStorage.setItem(TRY, '1')
+    active = `${MODELS[size].id} ${p}`
     const w = worker = new Worker(new URL('./local.worker.ts', import.meta.url), { type: 'module', name: 'local' })
     await new Promise<void>((ok, no) => {
       w.onerror = () => no(new Error('worker'))
-      w.onmessage = (e: MessageEvent<{ ready?: boolean; progress?: number; ask?: number; answer?: string; error?: string }>) => {
+      w.onmessage = (e: MessageEvent<{ ready?: boolean; got?: number; of?: number; starting?: number; ask?: number; answer?: string; error?: string }>) => {
         const m = e.data
-        if (m.progress !== undefined) set({ progress: m.progress })
+        if (m.got !== undefined) set({ progress: m.got / m.of!, got: Math.round(m.got / 1e6), of: Math.round(m.of! / 1e6) })
+        else if (m.starting !== undefined) { mark(`${active} starting`); set({ progress: m.starting, got: 0, of: 0 }) }
         else if (m.ready) ok()
         else if (m.ask !== undefined) { const x = waiting.get(m.ask); waiting.delete(m.ask); if (m.error !== undefined) x?.no(new Error(m.error)); else x?.ok(m.answer ?? '') }
         else no(new Error(m.error))
       }
       w.postMessage({ load: `${MODELS[size].id}-q4${p}_1-MLC` })
     })
-    localStorage.removeItem(TRY)
+    unmark()
     set({ state: 'ready', progress: 1 })
-  })().catch(e => { localStorage.removeItem(TRY); console.warn('akademiq local', e); sleep(); throw e })
+  })().catch(e => { unmark(); console.warn('akademiq local', e); sleep(); throw e })
 }
 
 /** Downloads the model once and turns it on. */
 export async function turnOn(size: Size): Promise<void> {
   sleep()
-  set({ state: 'loading', progress: 0, note: '' })
+  set({ state: 'loading', progress: 0, got: 0, of: 0, note: '' })
+  // Another model, or parts of one, would only take up room.
+  for (const c of await mine()) { const cache = await caches.open(c); for (const r of await cache.keys()) if (!r.url.includes(MODELS[size].id)) await cache.delete(r) }
   // Asked first, because some browsers give more room to a site that may keep its data.
   await navigator.storage?.persist?.().catch(() => false)
   const room = await navigator.storage?.estimate?.().catch(() => null), free = room?.quota ? room.quota - (room.usage ?? 0) : Infinity
   // Courses and handwriting live in the same storage, so a model may never fill it up. Parts of an earlier download count as used.
   if (free < (MODELS[size].gb + 0.3) * 1e9 && !(await parts())) { set({ state: 'off', note: `The browser gives this website only ${(free / 1e9).toFixed(1)} GB more, and ${(MODELS[size].gb + 0.3).toFixed(1)} GB are needed. This is a limit of the browser, not the free space of your device. A private window has the least.` }); return }
-  try { await wake(size); localStorage.setItem(KEY, size); set({ size }); rest() } catch (e) {
+  // A phone that switches its screen off would interrupt the download.
+  const awake = await (navigator as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen').catch(() => null)
+  // Answers once right away: if this device is too weak, that shows here and not in the middle of studying.
+  try { await wake(size); await put('You explain terms in one short sentence.', 'Explain: derivative'); localStorage.setItem(KEY, size); set({ size }); rest() } catch (e) {
     const why = (e as Error).message
     if (why === 'stopped') return
     const full = /quota/i.test(why)
     if (full) await clear()
     set({ note: why === 'unsupported' ? 'The browser on this device cannot run it.' : full ? 'The browser ran out of room for this website. The download was removed again, your courses are untouched.' : !navigator.onLine ? 'You are offline. The download needs the internet once.' : /exceeds limit|f16|GPU|WebGPU|adapter|device/i.test(why) ? `The graphics chip of this device cannot run it. Details: ${why.slice(0, 220)}` : `It could not be started. Try again: finished parts are kept. Details: ${why.slice(0, 220)}` })
-  }
+  } finally { void awake?.release().catch(() => {}) }
 }
 /** Removes the model. The library keeps it in caches of its own, apart from the courses. */
 export async function turnOff(note = '') {
-  localStorage.removeItem(KEY); localStorage.removeItem(TRY); set({ size: null, note }); sleep()
+  localStorage.removeItem(KEY); unmark(); set({ size: null, note }); sleep()
   await clear()
 }
 const mine = async () => (await caches.keys()).filter(c => c.startsWith('webllm/'))
@@ -89,19 +99,33 @@ const parts = async () => { for (const c of await mine()) if ((await (await cach
 // Frees the memory when nothing was asked for a while.
 function rest() { clearTimeout(idle); idle = window.setTimeout(sleep, 180_000) }
 
+function put(system: string, user: string): Promise<string> {
+  mark(`${active} answering`)
+  return new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user }) }).finally(unmark)
+}
 /** Asks the model on this device. null: it is off, failed or took too long, so the large AI should answer. */
 export async function askLocal(system: string, user: string): Promise<{ text: string; model: string } | null> {
   const size = now.size
   if (!size) return null
-  if (localStorage.getItem(TRY) && !loading) { await turnOff('It was turned off because the browser stopped while it started. This device may have too little memory.'); return null }
   let late = 0
   try {
     const text = await Promise.race([
-      wake(size).then(() => new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user }) })),
+      wake(size).then(() => put(system, user)),
       new Promise<string>((_, no) => { late = window.setTimeout(() => no(new Error('slow')), 90_000) }),
     ])
     rest()
     const t = text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
     return t.length > 20 ? { text: t, model: `device:${MODELS[size].id}` } : null
   } catch (e) { console.warn('akademiq local', e); sleep(); return null } finally { clearTimeout(late) }
+}
+
+if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  const crashed = localStorage.getItem(TRY)
+  addEventListener('pagehide', unmark)
+  if (crashed) {
+    const report = () => window.akademiqTell?.(`local ai: ${crashed}, memory ${(navigator as { deviceMemory?: number }).deviceMemory ?? '?'} GB`)
+    if (navigator.onLine) report(); else addEventListener('online', report, { once: true })
+    void turnOff('The model was too large for this device and closed the app, so it was turned off and deleted. Try a smaller one, or stay with the online AI.')
+  // The first version offered a model that needs too much memory for phones.
+  } else if (stored && !saved) void turnOff('The earlier model needed too much memory and was deleted. The new ones are lighter.')
 }
