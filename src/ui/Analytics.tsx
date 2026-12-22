@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import * as db from '../lib/db'
 import type { User } from '../lib/backend'
 import { pretty } from '../lib/course'
@@ -25,7 +25,7 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
       {!data.courses.length ? <p>Add a course first. Your progress then shows up here. <a href="#/">Go to courses</a></p> : <>
         <dl className="tiles">
           <Tile name="Problems done" value={`${s.done}`} more={`of ${s.all}${s.started ? `, ${s.started} started` : ''}`} />
-          <Tile name="Studied in the last 7 days" value={span(s.week)} more={s.before ? `${span(s.before)} in the 7 days before` : `${span(s.total)} in total`} />
+          <Tile name="Studied, last 7 days" value={span(s.week)} more={s.before ? `${span(s.before)} the week before` : `${span(s.total)} in total`} />
           <Tile name="Average check score" value={s.score === null ? 'None yet' : `${score(s.score)} of 5`} more={s.score === null ? 'Use “Check my work” on a problem' : `from ${s.checked} checked ${s.checked === 1 ? 'problem' : 'problems'}`} />
           <Tile name="Days in a row" value={`${s.streak}`} more={s.streak ? 'Keep it going' : 'Study today to start'} />
         </dl>
@@ -33,13 +33,19 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
         {!at && data.courses.length > 1 && <Parts title="Courses" list={s.courses} to={p => `#/analytics/${p.id}`} />}
         {(at || data.courses.length === 1) && s.kinds.length > 1 && <Parts title="Exercises and exams" list={s.kinds} to={p => `#/c/${s.courses[0].id}/${p.id}`} />}
         {at && s.topics.some(t => t.all) && <Parts title="Topics" list={s.topics.filter(t => t.all)} to={p => `#/c/${at}/t/${p.id}`} />}
-        {s.exams.length > 0 && <section><h2>Exam mode results</h2><p className="fine">What you wrote in time, newest first.</p><ul className="part-list">{s.exams.map(x => <li key={x.id}><a href={`#/c/${x.courseId}/a/${x.id}`}><b>{x.title}</b><span className="meter" role="img" aria-label={`${x.percent} percent`}><i style={{ width: `${x.percent}%` }} /></span><span className="facts"><span>{x.percent} %</span><span>{score(x.points)} of {score(x.max)} points</span><span>{new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span></a></li>)}</ul></section>}
+        {s.exams.length > 0 && <section><h2>Exam mode results</h2><p className="fine">What you wrote in time, newest first.</p><More list={s.exams} first={3} className="part-list">{x => <li key={x.id}><a href={`#/c/${x.courseId}/a/${x.id}`}><b>{x.title}</b><span className="meter" role="img" aria-label={`${x.percent} percent`}><i style={{ width: `${x.percent}%` }} /></span><span className="facts"><span>{x.percent} %</span><span>{score(x.points)} of {score(x.max)} points</span><span>{new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span></a></li>}</More></section>}
         {s.again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 3 points or less in their newest check.</p>
-          <ul className="files">{s.again.map(({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(n)} of 5</span></a></li>)}</ul></section>}
+          <More list={s.again} first={3} className="again">{({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(n)} of 5</span></a></li>}</More></section>}
         {at && <a className="button" href={`#/c/${at}`}>Open course</a>}
       </>}
     </div>}
   </main>
+}
+
+/** The first entries of a list, and the rest on request. */
+function More<T>({ list, first, className, children }: { list: T[]; first: number; className: string; children: (x: T) => ReactNode }) {
+  const [all, setAll] = useState(false)
+  return <><ul className={className}>{(all ? list : list.slice(0, first)).map(children)}</ul>{list.length > first && <button className="text more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}</>
 }
 
 function Tile({ name, value, more }: { name: string; value: string; more: string }) { return <div><dt>{name}</dt><dd><b>{value}</b><span>{more}</span></dd></div> }
@@ -49,7 +55,7 @@ function Days({ days, total }: { days: Stats['days']; total: number }) {
   const [pick, setPick] = useState(-1)
   const most = Math.max(...days.map(d => d.seconds)) / 60
   // The scale ends on a round number of minutes that is easy to halve.
-  const top = [10, 20, 30, 60, 120, 180, 240, 360, 480, 720, 1440].find(n => n >= most) ?? 1440
+  const top = [10, 20, 30, 60, 120, 240, 360, 480, 720, 1440].find(n => n >= most) ?? 1440
   const long = (d: Stats['days'][number]) => `${date(d.day, { weekday: 'long', day: 'numeric', month: 'long' })}: ${span(d.seconds)}`
   return <section><h2>Study time per day</h2>
     <p className="fine" role="status">{pick >= 0 ? long(days[pick]) : total ? 'The last 14 days. Tap a day for its exact time.' : 'Counting starts now, whenever you work in a course.'}</p>
