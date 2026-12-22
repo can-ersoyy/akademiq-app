@@ -64,20 +64,28 @@ function wake(size: Size): Promise<void> {
 /** Downloads the model once and turns it on. */
 export async function turnOn(size: Size): Promise<void> {
   sleep()
-  const room = await navigator.storage?.estimate?.().catch(() => null)
-  // Courses and handwriting live in the same storage, so a model may never fill it up.
-  if (room?.quota && room.quota - (room.usage ?? 0) < (MODELS[size].gb * 2 + 1) * 1e9) { set({ note: 'There is not enough free space on this device.' }); return }
+  set({ state: 'loading', progress: 0, note: '' })
+  // Asked first, because some browsers give more room to a site that may keep its data.
   await navigator.storage?.persist?.().catch(() => false)
+  const room = await navigator.storage?.estimate?.().catch(() => null), free = room?.quota ? room.quota - (room.usage ?? 0) : Infinity
+  // Courses and handwriting live in the same storage, so a model may never fill it up. Parts of an earlier download count as used.
+  if (free < (MODELS[size].gb + 0.3) * 1e9 && !(await parts())) { set({ state: 'off', note: `The browser gives this website only ${(free / 1e9).toFixed(1)} GB more, and ${(MODELS[size].gb + 0.3).toFixed(1)} GB are needed. This is a limit of the browser, not the free space of your device. A private window has the least.` }); return }
   try { await wake(size); localStorage.setItem(KEY, size); set({ size }); rest() } catch (e) {
-    if ((e as Error).message === 'stopped') return
-    set({ note: (e as Error).message === 'unsupported' ? 'The browser on this device cannot run it.' : navigator.onLine ? 'It could not be started. The device may have too little memory, or the download was interrupted.' : 'You are offline. The download needs the internet once.' })
+    const why = (e as Error).message
+    if (why === 'stopped') return
+    const full = /quota/i.test(why)
+    if (full) await clear()
+    set({ note: why === 'unsupported' ? 'The browser on this device cannot run it.' : full ? 'The browser ran out of room for this website. The download was removed again, your courses are untouched.' : !navigator.onLine ? 'You are offline. The download needs the internet once.' : /exceeds limit|f16|GPU|WebGPU|adapter|device/i.test(why) ? `The graphics chip of this device cannot run it. Details: ${why.slice(0, 220)}` : `It could not be started. Try again: finished parts are kept. Details: ${why.slice(0, 220)}` })
   }
 }
 /** Removes the model. The library keeps it in caches of its own, apart from the courses. */
 export async function turnOff(note = '') {
   localStorage.removeItem(KEY); localStorage.removeItem(TRY); set({ size: null, note }); sleep()
-  for (const c of await caches.keys()) if (c.startsWith('webllm/')) await caches.delete(c)
+  await clear()
 }
+const mine = async () => (await caches.keys()).filter(c => c.startsWith('webllm/'))
+async function clear() { for (const c of await mine()) await caches.delete(c) }
+const parts = async () => { for (const c of await mine()) if ((await (await caches.open(c)).keys()).length) return true; return false }
 // Frees the memory when nothing was asked for a while.
 function rest() { clearTimeout(idle); idle = window.setTimeout(sleep, 180_000) }
 

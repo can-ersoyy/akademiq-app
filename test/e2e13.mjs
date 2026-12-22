@@ -30,6 +30,9 @@ const ask = async (q, text, nth = 0) => { await pick(q, X, text, nth); await q.w
 await p.goto(U + '#/settings'); await p.waitForSelector('text=AI on this device'); await p.waitForTimeout(500); console.log('without a graphics chip:', (await p.locator('section:has(h2:text("AI on this device")) p').first().innerText()).slice(0, 60))
 await p.addInitScript(() => Object.defineProperty(navigator, 'gpu', { configurable: true, value: { requestAdapter: async () => ({ features: { has: () => true } }) } }))
 await p.reload(); await p.click('text=Download and turn on'); await p.waitForSelector('section .bad', { timeout: 60000 }); console.log('real library, cannot start:', await p.locator('section .bad').innerText()); const terms = errs.filter(e => /Content Security/.test(e)); console.log('blocked by our own rules:', terms.length, terms[0] ?? ''); errs.length = 0
+// The browser's limit, not a guess with a large reserve.
+const room = gb => p.addInitScript(gb => { navigator.storage.estimate = async () => ({ quota: gb * 1e9, usage: 0 }) }, gb)
+await p.evaluate(async () => { for (const c of await caches.keys()) if (c.startsWith('webllm/')) await caches.delete(c) }); await room(0.6); await p.reload(); await p.click('text=Download and turn on'); await p.waitForSelector('section .bad'); console.log('0.6 GB:', await p.locator('section .bad').innerText()); await room(1.2)
 // 2. A stand-in for the model.
 let broken = false
 await p.route('**/static/local.worker-*.js', r => r.fulfill({ contentType: 'text/javascript', body: `onmessage = async e => { const m = e.data; if (m.load) { for (const x of [.2, .6, 1]) { postMessage({ progress: x, text: '' }); await new Promise(r => setTimeout(r, 150)) } postMessage(${broken ? "{ error: 'out of memory' }" : '{ ready: true }'}) } else postMessage({ ask: m.ask, answer: '<think>\\n\\n</think>\\n\\nLocal answer about ' + m.user.split('Explain: ')[1] + ' with $x^2$ inside.' }) }` }))
