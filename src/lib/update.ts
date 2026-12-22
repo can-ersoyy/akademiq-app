@@ -13,16 +13,16 @@ export function started() { if (Capacitor.isNativePlatform()) void CapacitorUpda
 
 /**
  * Looks for a newer version and downloads it. 'ready': it starts with the next launch, or right away
- * with applyUpdate(). 'apk': the native part changed, so the person has to install a new APK.
+ * with applyUpdate().
  */
-export async function checkUpdate(): Promise<'ready' | 'apk' | null> {
+export async function checkUpdate(): Promise<'ready' | null> {
   if (!Capacitor.isNativePlatform() || busy) return null
   if (ready) return 'ready'
   busy = true
   try {
     const v = (await (await fetch(`${SITE}version.json?${Date.now()}`, { cache: 'no-store' })).json()) as { id: string; time: number; native: string; sha256: string }
     if (v.id === __BUILD__.id || v.time <= __BUILD__.time) return null
-    if (v.native !== (await App.getInfo()).version) return 'apk'
+    if (v.native !== (await App.getInfo()).version) return null
     const { bundles } = await CapacitorUpdater.list()
     const old = bundles.find(b => b.version === v.id)
     if (old?.status === 'error') return null

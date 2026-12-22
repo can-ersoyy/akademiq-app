@@ -1,6 +1,6 @@
 # akademiq
 
-Turns a Moodle course zip, or any PDFs and photos, into a private study course with room to write. Works in the browser and as an Android app, offline first.
+Turns a Moodle course zip, or any PDFs and photos, into a private study course with room to write. Works in the browser and can be installed from there, offline first.
 
 ## How it fits together
 
@@ -30,13 +30,11 @@ Cloudflare builds and deploys every push to `main` (build command `npm run build
 The AI keys are Worker secrets named `GEMINI_API_KEY` and `OPENROUTER_API_KEY`. Never put them in this repo.
 After adding a file to `migrations/`, run `npx wrangler d1 migrations apply akademiq --remote`.
 
-The `Build` action builds the Android app and publishes `akademiq.apk` under Releases and on the website (`/download/akademiq.apk`). It proves its identity to the Worker with a GitHub token, so there is no upload password.
+The `Test` action runs the logic tests and a build.
 
-## Updates of the Android app
+## The former Android app
 
-The site build also packs the web part into `/update/`. The installed app downloads it, checks its hash and switches over on the next start.
-If a new version does not start properly, the app goes back to the last working one by itself.
-Raise `versionName` in `android/app/build.gradle` only when plugins, permissions or other native parts change. The app then offers the new APK instead.
+It ended in December 2026; its code is in the history before that. `/update/` still packs the web part, because apps that are already installed update from it and tell people to switch. Once nobody uses them, `bundle.ts`, `src/lib/update.ts` and the Capacitor packages can go.
 
 ## Develop
 

@@ -1,5 +1,4 @@
 import { execSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -9,7 +8,8 @@ const git = (f: string) => { try { return execSync(`git log -1 --format=${f}`).t
 const build = {
   id: (process.env.WORKERS_CI_COMMIT_SHA || git('%H') || 'dev').slice(0, 12),
   time: Number(git('%ct')) || Math.floor(Date.now() / 1000),
-  native: /versionName "([^"]+)"/.exec(readFileSync('android/app/build.gradle', 'utf8'))![1],
+  // The last Android app that was given out. Apps already installed still take web updates.
+  native: '2',
 }
 
 export default defineConfig({

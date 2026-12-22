@@ -5,7 +5,7 @@ import { flush } from '../pen/ink'
 import { applyUpdate, BUILD, checkUpdate } from './update'
 
 /** One place that knows about new versions, for the note at the bottom and for the settings. */
-export interface VersionState { found: 'ready' | 'apk' | null; later: boolean; checking: boolean }
+export interface VersionState { found: 'ready' | null; later: boolean; checking: boolean }
 let state: VersionState = { found: null, later: false, checking: false }
 const subs = new Set<() => void>()
 const set = (s: Partial<VersionState>) => { state = { ...state, ...s }; subs.forEach(f => f()) }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { canRun, localState, MODELS, onLocal, turnOff, turnOn, type Size } from '../lib/local'
 import { Capacitor } from '@capacitor/core'
-import { APK, backend, type User } from '../lib/backend'
+import { backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
 import { builtAt, checkNow, updateNow, useVersion } from '../lib/version'
 import { install, useInstall } from '../lib/install'
@@ -51,7 +51,6 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <section><h2>Pen</h2><PenSettings /></section>
       <section><h2>Version</h2><Version /></section>
       {!Capacitor.isNativePlatform() && <section><h2>Web app</h2><InstallWeb /></section>}
-      {!Capacitor.isNativePlatform() && <section><h2>Android app</h2><GetApp /></section>}
       <section><h2>AI on this device (experiment)</h2><OnDevice /></section>
       <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
     </div>
@@ -62,7 +61,7 @@ function OnDevice() {
   const s = useSyncExternalStore(onLocal, localState), [can, setCan] = useState<boolean | null>(null), [pick, setPick] = useState<Size>('small')
   useEffect(() => { canRun().then(setCan, () => setCan(false)) }, [])
   if (can === null) return null
-  if (!can && !s.size) return <p>This browser cannot run an AI by itself. It works in current versions of Chrome and Edge on most newer devices, but not in the Android app.</p>
+  if (!can && !s.size) return <p>This browser cannot run an AI by itself. It works in current versions of Chrome and Edge on most newer devices.</p>
   return <div className="stack">
     <p>A small AI that runs on this device explains the terms you select. It works offline, uses none of your AI requests and sends the text to no AI provider. It knows much less than the large AI, which still does everything else.</p>
     {s.state === 'loading' && !s.size ? <><progress max={1} value={s.progress} aria-label="Download" /><p role="status">{Math.round(s.progress * 100)} %. Keep this page open.</p><div className="row"><button onClick={() => void turnOff()}>Cancel</button></div></>
@@ -109,13 +108,6 @@ export function Recovery({ code, onDone }: { code: string; onDone: () => void })
     <div className="row"><button onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy code'}</button><button className="main" onClick={onDone}>I saved it</button></div></div>
 }
 
-export function GetApp() {
-  const [app, setApp] = useState<{ build: number; size: number } | null>(null)
-  useEffect(() => { backend.androidApp().then(setApp, () => {}) }, [])
-  if (!app?.build) return <p>The download is not available right now.</p>
-  return <><p>For tablets and phones with Android. It opens without a browser and works offline.</p><div className="row"><a className="button" href={APK}>Download for Android ({(app.size / 1e6).toFixed(0)} MB)</a></div><p><small>Android asks you once to allow installing apps from your browser. Sign in with the same account and your courses appear. After that, the app updates itself.</small></p></>
-}
-
 function Room() {
   const [r, setR] = useState<Awaited<ReturnType<typeof backend.limits>> | null>(null)
   useEffect(() => { backend.limits().then(setR, () => {}) }, [])
@@ -137,6 +129,5 @@ function Version() {
   const check = async () => { setNote(''); setNote((await checkNow()) ? 'You have the newest version.' : 'Could not check. Are you online?') }
   return <><p>You are using the version from {builtAt.toLocaleString([], { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</p>
     {v.found === 'ready' ? <><p className="good">A new version is ready.</p><div className="row"><button className="main" onClick={() => void updateNow()}>Update now</button></div></>
-      : v.found === 'apk' ? <><p className="good">A new version is ready. It needs a new installation.</p><div className="row"><a className="button" href={APK}>Download</a></div></>
       : <div className="row"><button disabled={v.checking} onClick={() => void check()}>{v.checking ? 'Checking' : 'Check for updates'}</button>{note && !v.checking && <span role="status">{note}</span>}</div>}</>
 }

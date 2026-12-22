@@ -13,7 +13,7 @@ export type Size = keyof typeof MODELS
 export interface Local { size: Size | null; state: 'off' | 'loading' | 'ready' | 'asleep'; progress: number; note: string }
 
 const KEY = 'akademiq-local', TRY = 'akademiq-local-try'
-const saved = localStorage.getItem(KEY) as Size | null
+const saved = (typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)) as Size | null
 let now: Local = { size: saved && MODELS[saved] ? saved : null, state: saved ? 'asleep' : 'off', progress: 0, note: '' }
 const subs = new Set<() => void>()
 export const localState = () => now

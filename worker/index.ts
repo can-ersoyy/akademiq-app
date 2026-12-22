@@ -1,6 +1,5 @@
 import { account, userOf, type User } from './auth'
 import { admin } from './admin'
-import { app, download } from './app'
 import { ai } from './ai'
 import { files } from './files'
 import { HttpError, json, readText } from './http'
@@ -8,13 +7,14 @@ import { limitsOf, usageOf } from './limits'
 import { records } from './records'
 import { paper, sources } from './sources'
 
-/** The Android app runs on its own local origin and signs in with a token, not a cookie. */
+/** Android apps that are still installed run on their own local origin and sign in with a token, not a cookie. */
 const ORIGINS = new Set(['https://akademiq.app', 'https://localhost', 'http://localhost:5173', 'http://localhost:4173'])
 
 export default {
   async fetch(req, env, ctx): Promise<Response> {
     const url = new URL(req.url)
-    if (url.pathname === '/download/akademiq.apk') return download(env)
+    // The Android app is no longer offered. The web app takes its place.
+    if (url.pathname === '/download/akademiq.apk') return Response.redirect('https://akademiq.app/', 302)
     if (!url.pathname.startsWith('/api/')) {
       // Only pages fall back to the app. A missing file must be an error: a page in its place would be
       // stored as if it were the program, and the device then shows nothing.
@@ -46,7 +46,6 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
     await env.DB.batch([env.DB.prepare('INSERT INTO oops (at, text, agent) VALUES (?, ?, ?)').bind(Date.now(), text, (req.headers.get('User-Agent') ?? '').slice(0, 200)), env.DB.prepare('DELETE FROM oops WHERE id <= (SELECT max(id) FROM oops) - 200')])
     return json({})
   }
-  if (path[0] === 'app') return app(req, env)
   const open = await account(req, env, path[0])
   if (open) return open
   const user: User = await userOf(req, env)

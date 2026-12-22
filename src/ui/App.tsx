@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { App as Native } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
-import { APK, backend, type User } from '../lib/backend'
+import { backend, type User } from '../lib/backend'
 import { countTime } from '../lib/clock'
 import * as db from '../lib/db'
 import { startSync, syncSoon } from '../lib/sync'
@@ -83,6 +83,6 @@ export function App() {
 function Update() {
   const v = useVersion()
   if (!v.found || v.later) return null
-  return <div className="toast" role="status">{v.found === 'ready' ? 'A new version is ready.' : 'This update needs a new installation.'}
-    <button className="text" onClick={() => { if (v.found === 'ready') void updateNow(); else { window.open(APK, '_blank'); notNow() } }}>{v.found === 'ready' ? 'Update now' : 'Download'}</button><button className="text" onClick={notNow}>Later</button></div>
+  return <div className="toast" role="status">A new version is ready.
+    <button className="text" onClick={() => void updateNow()}>Update now</button><button className="text" onClick={notNow}>Later</button></div>
 }

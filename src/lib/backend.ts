@@ -34,7 +34,6 @@ async function stretch(email: string, password: string): Promise<string> {
   return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-export const APK = 'https://akademiq.app/download/akademiq.apk'
 
 export const backend = {
   signedIn: () => !!token,
@@ -49,8 +48,6 @@ export const backend = {
 
   /** What this account may store, and what it uses. */
   async limits(): Promise<{ limit: { courses: number; bytes: number }; used: { courses: number; bytes: number } }> { return (await call('limits')).json() },
-  /** The Android app that the website offers right now. */
-  async androidApp(): Promise<{ build: number; size: number }> { return (await call('app')).json() },
 
   async pull(since: number): Promise<RemoteRow[]> { return (await call(`records?since=${since}`)).json() },
   async push(batch: PushItem[]): Promise<PushResult[]> { return post('records', batch) },

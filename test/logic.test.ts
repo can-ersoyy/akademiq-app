@@ -6,7 +6,6 @@ import { findBands, matchMarker, readPoints, slicesOf, splitProblems, type DocTe
 import { mergeInk } from '../src/lib/merge'
 import { PressWatch } from '../src/pen/press'
 import { readJson } from '../worker/ai'
-import { verifyBuild } from '../worker/app'
 
 const cat = (p: string) => classify(p, true).category
 describe('sorting', () => {
@@ -43,16 +42,6 @@ it('reads AI answers with unescaped LaTeX', () => {
   expect(readJson('```json\n{"score": 4, "summary": "$\\frac{1}{2}$ and $\\theta$", "good": ["a\\nb", "$\\\\alpha$"]}\n```')).toEqual({ score: 4, summary: '$\\frac{1}{2}$ and $\\theta$', good: ['a\nb', '$\\alpha$'] })
 })
 
-it('accepts an Android upload only from this repo', async () => {
-  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']) as CryptoKeyPair
-  const keys = [{ ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k' }]
-  const b64 = (x: string | ArrayBuffer) => Buffer.from(x as any).toString('base64url')
-  const good = { iss: 'https://token.actions.githubusercontent.com', aud: 'https://akademiq.app', repository: 'can-ersoyy/akademiq-app', ref: 'refs/heads/main', exp: Date.now() / 1000 + 300 }
-  const sign = async (c: object) => { const m = b64(JSON.stringify({ alg: 'RS256', kid: 'k' })) + '.' + b64(JSON.stringify(c)); return m + '.' + b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(m))) }
-  expect(await verifyBuild(await sign(good), keys)).toBe(true)
-  for (const bad of [{ repository: 'evil/akademiq-app' }, { ref: 'refs/heads/x' }, { aud: 'x' }, { exp: 1 }, { iss: 'x' }]) expect(await verifyBuild(await sign({ ...good, ...bad }), keys)).toBe(false)
-  const t = (await sign(good)).split('.'); t[1] = b64(JSON.stringify({ ...good, x: 1 })); expect(await verifyBuild(t.join('.'), keys)).toBe(false)
-})
 import { coverage, readLesson, readPlan, readSorting, readTypeset } from '../src/lib/parse'
 import { restAfter } from '../worker/ai'
 describe('AI answers', () => {

@@ -38,6 +38,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
     onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>
     <MainTop at="/" user={user} onAccount={onAccount} />
     <div className="home-in">
+      {Capacitor.isNativePlatform() && <div className="note">The Android app is no longer developed. {user ? 'Wait until everything is synced, then open' : 'Your courses are only in this app: sign in first to take them with you. Then open'} akademiq.app in Chrome and install it from there. Keep this app until your courses appear.</div>}
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
       {courses?.length === 0 && <section className="empty">
         <h1>Turn your course files, a book or any topic into a course you can write in</h1>
