@@ -60,7 +60,15 @@ export class Surface {
     host.classList.add('surface')
     for (const c of [this.base, this.live]) { c.className = 'surface-layer'; host.append(c) }
     this.bctx = this.base.getContext('2d')!
-    this.lctx = this.live.getContext('2d', { desynchronized: true })!
+    // Never "desynchronized" here: Chrome on Android may then show this see-through layer as solid black.
+    this.lctx = this.live.getContext('2d')!
+    // The graphics memory can be taken away, for example in the background. Draw everything again after that.
+    for (const c of [this.base, this.live]) {
+      const again = () => { this.sharp = []; for (const p of this.pages) p.low = undefined; this.clearLive(); this.changed(true) }
+      c.addEventListener('contextrestored', again); this.off.push(() => c.removeEventListener('contextrestored', again))
+    }
+    const shown = () => { if (document.visibilityState === 'visible') this.changed() }
+    document.addEventListener('visibilitychange', shown); this.off.push(() => document.removeEventListener('visibilitychange', shown))
     const on = (n: string, f: (e: any) => void, o?: AddEventListenerOptions) => { host.addEventListener(n, f, o); this.off.push(() => host.removeEventListener(n, f, o)) }
     on('pointerdown', this.down); on('pointermove', this.move); on('pointerup', this.up); on('pointercancel', this.cancel)
     on('pointerleave', () => { if (!this.stroke && !this.eraser) this.clearLive() })
