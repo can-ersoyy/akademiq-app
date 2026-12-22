@@ -1,0 +1,57 @@
+import { readVisual, type Visual } from './visuals'
+
+/*
+ * Lets a small model draw. It never draws pixels: it fills in a short form, and akademiq draws that exactly.
+ * The form is enforced while the model writes, so its answer can always be read. Whether it is right is another matter,
+ * which the tasks below measure.
+ */
+export type Kind = 'plot' | 'diagram'
+const text = { type: 'string' }, form = (properties: object) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
+export const FORMS: Record<Kind, object> = {
+  plot: form({ title: text, x: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, xlabel: text, ylabel: text, curves: { type: 'array', minItems: 1, maxItems: 3, items: form({ name: text, f: text }) } }),
+  diagram: form({ title: text, nodes: { type: 'array', minItems: 2, maxItems: 7, items: form({ id: text, label: text }) }, edges: { type: 'array', minItems: 1, maxItems: 9, items: form({ from: text, to: text, label: text }) } }),
+}
+/** The examples are about other subjects than the tasks, so copying them does not help. */
+export const HOW: Record<Kind, string> = {
+  plot: `You describe a plot for a student as JSON. "x" is the range of the x-axis, from the smaller to the larger number. Every curve has a name and a formula "f" of x.
+Formulas use only x, numbers, pi, e, + - * / ^ and brackets, and these functions: sin cos tan exp ln log2 log10 sqrt abs max min tanh. Put in numbers for all constants. Never write "y =" and never use LaTeX. Draw only the curves that are asked for.
+
+Example. Task: The height of a ball thrown up at 10 m/s, for the first 2 seconds.
+{"title":"The ball is highest after about 1 second","x":[0,2],"xlabel":"Time in s","ylabel":"Height in m","curves":[{"name":"Height","f":"10*x-4.9*x^2"}]}`,
+  diagram: `You describe a diagram for a student as JSON. "nodes" are the boxes, with a short "id" and a "label" of 1 to 4 words. "edges" are the arrows, and "from" and "to" are ids of nodes. An arrow can have a short label, otherwise "". Every node needs an arrow.
+
+Example. Task: Water evaporates from the sea, becomes clouds, and returns as rain.
+{"title":"The water cycle","nodes":[{"id":"a","label":"Sea"},{"id":"b","label":"Clouds"},{"id":"c","label":"Rain"}],"edges":[{"from":"a","to":"b","label":"evaporates"},{"from":"b","to":"c","label":""},{"from":"c","to":"a","label":"flows back"}]}`,
+}
+
+/** Points that a curve must pass through, one list for each curve that must be there. */
+type Points = [x: number, y: number][]
+export interface Task { kind: Kind; ask: string; curves?: Points[]; /** From one box to another, directly or over others. */ ways?: [RegExp, RegExp][]; /** Ways that would be wrong. */ never?: [RegExp, RegExp][]; /** The arrows lead back to the start. */ loop?: boolean }
+export const TASKS: Task[] = [
+  { kind: 'plot', ask: 'The sigmoid function 1/(1+exp(-x)) from -6 to 6.', curves: [[[0, .5], [2, .8808], [-4, .018]]] },
+  { kind: 'diagram', ask: 'A neural network: the input layer feeds the hidden layer, which feeds the output layer.', ways: [[/input/i, /hidden/i], [/hidden/i, /output/i]] },
+  { kind: 'plot', ask: 'Compare the absolute loss and the squared loss for errors from -2 to 2.', curves: [[[-2, 2], [.5, .5], [1.5, 1.5]], [[-2, 4], [.5, .25], [1.5, 2.25]]] },
+  { kind: 'diagram', ask: 'Gradient descent as a loop: compute the gradient, update the weights, check convergence, and if not converged compute the gradient again.', ways: [[/gradient/i, /update|weight/i], [/update|weight/i, /converge|check/i]], loop: true },
+  { kind: 'plot', ask: 'The density of the standard normal distribution from -4 to 4.', curves: [[[0, .3989], [1, .242], [-2, .054]]] },
+  { kind: 'diagram', ask: 'A data set is split into training data, validation data and test data.', ways: [[/data ?set|^data$|full|all|original/i, /train/i], [/data ?set|^data$|full|all|original/i, /valid/i], [/data ?set|^data$|full|all|original/i, /test/i]] },
+  { kind: 'plot', ask: 'The loss -ln(p) for a predicted probability p between 0.01 and 1. Use x for p.', curves: [[[.1, 2.3026], [.5, .6931], [1, 0]]] },
+  { kind: 'diagram', ask: 'Machine learning divides into supervised learning and unsupervised learning. Supervised learning divides into classification and regression.', ways: [[/^machine|^ml/i, /^supervised/i], [/^machine|^ml/i, /unsupervised/i], [/^supervised/i, /classif/i], [/^supervised/i, /regress/i]], never: [[/unsupervised/i, /classif|regress/i], [/^supervised/i, /unsupervised/i]] },
+]
+
+/** Small models often write a formula like code. Only the way of writing is changed, never the meaning. */
+export function read(kind: Kind, answer: string): Visual | null {
+  const from = answer.indexOf('{'), to = answer.lastIndexOf('}')
+  if (from < 0 || to < from) return null
+  return readVisual(kind, answer.slice(from, to + 1).replace(/\b(?:Math|np|numpy|math)\.(?=[a-z])/g, ''))
+}
+/** Whether the drawing shows what the task asked for. */
+export function right(t: Task, v: Visual): boolean {
+  if (v.kind === 'plot') {
+    const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(.02, Math.abs(b) * .03)
+    return !!t.curves && v.plot.curves.length === t.curves.length && t.curves.every(ps => v.plot.curves.some(c => ps.every(([x, y]) => x >= v.plot.x[0] - 1e-9 && x <= v.plot.x[1] + 1e-9 && near(c.f(x), y))))
+  }
+  const { nodes, edges } = v.diagram
+  const reach = (id: string) => { const seen = new Set<string>(), go = [id]; for (let n = go.pop(); n !== undefined; n = go.pop()) for (const e of edges) if (e.from === n && !seen.has(e.to)) { seen.add(e.to); go.push(e.to) } return seen }
+  const way = ([a, b]: [RegExp, RegExp]) => nodes.some(n => a.test(n.label) && nodes.some(m => m.id !== n.id && b.test(m.label) && reach(n.id).has(m.id)))
+  return !!t.ways && t.ways.every(way) && !t.never?.some(way) && nodes.some(n => reach(n.id).has(n.id)) === !!t.loop
+}

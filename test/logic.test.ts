@@ -190,3 +190,23 @@ describe('visuals', () => {
     expect(r.added).toBe(2); expect(r.sections[0].text).toContain('$$\n\n```tip'); expect(cleanVisuals(r.sections[0].text)).toContain('two'); expect(r.sections[0].text.replace(BLOCK, '').replace(/\n+/g, '')).toBe(s[0].text.replace(/\n+/g, ''))
   })
 })
+
+import { FORMS, read, right, TASKS } from '../src/lib/drawing'
+describe('drawing test', () => {
+  const plot = (...f: string[]) => JSON.stringify({ title: 't', x: [-6, 6], xlabel: 'x', ylabel: 'y', curves: f.map(f => ({ name: 'c', f })) })
+  const diagram = (labels: string[], ...edges: string[]) => JSON.stringify({ title: 't', nodes: labels.map((label, i) => ({ id: 'abcdefg'[i], label })), edges: edges.map(e => ({ from: e[0], to: e[1], label: '' })) })
+  const ok = (i: number, a: string) => { const v = read(TASKS[i].kind, a); return !!v && right(TASKS[i], v) }
+  it('knows a right plot from a wrong one', () => {
+    expect(ok(0, plot('1/(1+exp(-x))'))).toBe(true); expect(ok(0, 'Here it is: ' + plot('1/(1+Math.exp(-x))') + ' Done.')).toBe(true); expect(ok(0, plot('1/(1+exp(x))'))).toBe(false); expect(ok(0, plot('tanh(x)', '1/(1+exp(-x))'))).toBe(false)
+    expect(ok(2, plot('x^2', 'abs(x)'))).toBe(true); expect(ok(2, plot('x^2', 'x'))).toBe(false); expect(ok(4, plot('exp(-x^2/2)/sqrt(2*pi)'))).toBe(true); expect(ok(4, plot('exp(-x^2/2)'))).toBe(false)
+    expect(ok(6, plot('-ln(x)').replace('[-6,6]', '[0.01,1]'))).toBe(true); expect(read('plot', '{"title":"cut')).toBeNull()
+  })
+  it('knows a right diagram from a wrong one', () => {
+    const ml = ['Machine learning', 'Supervised', 'Unsupervised', 'Classification', 'Regression']
+    expect(ok(1, diagram(['Input layer', 'Hidden layer', 'Output layer'], 'ab', 'bc'))).toBe(true); expect(ok(1, diagram(['Input layer', 'Hidden layer', 'Output layer'], 'ab', 'cb'))).toBe(false)
+    expect(ok(3, diagram(['Compute gradient', 'Update weights', 'Check convergence'], 'ab', 'bc', 'ca'))).toBe(true); expect(ok(3, diagram(['Compute gradient', 'Update weights', 'Check convergence'], 'ab', 'bc'))).toBe(false)
+    expect(ok(5, diagram(['Data set', 'Training data', 'Validation data', 'Test data'], 'ab', 'ac', 'ad'))).toBe(true); expect(ok(5, diagram(['Training data', 'Validation data', 'Test data'], 'ab', 'bc'))).toBe(false)
+    expect(ok(7, diagram(ml, 'ab', 'ac', 'bd', 'be'))).toBe(true); expect(ok(7, diagram(ml, 'ab', 'ac', 'bd', 'be', 'cd'))).toBe(false)
+  })
+  it('has a form for each kind', () => { for (const t of TASKS) expect(FORMS[t.kind]).toBeTruthy() })
+})

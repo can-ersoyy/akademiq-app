@@ -70,6 +70,7 @@ function OnDevice() {
       : <>{(Object.keys(MODELS) as Size[]).map(k => <label key={k} className="tick"><input type="radio" name="local" checked={pick === k} onChange={() => setPick(k)} /><span><b>{MODELS[k].name}</b>, downloads about {MODELS[k].gb} GB once. {MODELS[k].about}</span></label>)}
         <div className="row"><button onClick={() => void turnOn(pick)}>Download and turn on</button></div><p><small>Use Wi-Fi. The model comes from Hugging Face.</small></p></>}
     {s.note && <p className="bad" role="alert">{s.note}</p>}
+    <p>Can this device also draw plots and diagrams? <a href="#/lab">Open the drawing test</a></p>
   </div>
 }
 

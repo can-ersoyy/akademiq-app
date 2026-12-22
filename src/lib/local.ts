@@ -36,7 +36,7 @@ export function route(): Choice {
 
 type Gpu = { requestAdapter(): Promise<{ features: { has(n: string): boolean } } | null> }
 /** Half precision needs less memory, but not every graphics chip has it. null: this device cannot do it. */
-async function precision(): Promise<'f16' | 'f32' | null> {
+export async function precision(): Promise<'f16' | 'f32' | null> {
   const gpu = (navigator as { gpu?: Gpu }).gpu
   if (!gpu || Capacitor.isNativePlatform()) return null
   const a = await gpu.requestAdapter().catch(() => null)
@@ -47,7 +47,8 @@ export const canRun = async () => (await precision()) !== null
 let active = ''
 let worker: Worker | null = null, loading: Promise<void> | null = null, n = 0, idle = 0
 const waiting = new Map<number, { ok: (t: string) => void; no: (e: Error) => void }>()
-function sleep() {
+/** Frees the memory. The model starts again when it is asked something. */
+export function sleep() {
   worker?.terminate(); worker = null; loading = null; clearTimeout(idle)
   for (const w of waiting.values()) w.no(new Error('stopped')); waiting.clear()
   set({ state: now.size ? 'asleep' : 'off', progress: 0 })

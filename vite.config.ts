@@ -25,7 +25,7 @@ export default defineConfig({
     },
     workbox: {
       importScripts: ['/heal.js'],
-      globIgnores: ['heal.js', 'static/local.worker-*.js'],
+      globIgnores: ['heal.js', 'static/local.worker-*.js', 'static/bit.worker-*.js'],
       // Large and only for those who turn on the AI on their device.
       runtimeCaching: [{ urlPattern: /\/static\/local\.worker-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-local', expiration: { maxEntries: 1 } } }],
       cleanupOutdatedCaches: true,

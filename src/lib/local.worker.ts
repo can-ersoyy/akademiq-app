@@ -47,7 +47,7 @@ async function download(model: string) {
   await Promise.all([0, 1, 2].map(async () => { while (next < files.length) await one(next++) }))
 }
 
-self.onmessage = async (e: MessageEvent<{ load?: string; ask?: number; system?: string; user?: string; max?: number }>) => {
+self.onmessage = async (e: MessageEvent<{ load?: string; ask?: number; system?: string; user?: string; max?: number; /** The answer must have this form. */ schema?: object }>) => {
   const m = e.data
   try {
     if (m.load) {
@@ -58,7 +58,7 @@ self.onmessage = async (e: MessageEvent<{ load?: string; ask?: number; system?: 
     }
     if (m.ask !== undefined && engine) {
       await engine.resetChat()
-      const r = await engine.chat.completions.create({ messages: [{ role: 'system', content: m.system! }, { role: 'user', content: m.user! }], temperature: 0.2, max_tokens: m.max ?? 400, ...(/Qwen/.test(model) ? { extra_body: { enable_thinking: false } } : {}) })
+      const r = await engine.chat.completions.create({ messages: [{ role: 'system', content: m.system! }, { role: 'user', content: m.user! }], temperature: m.schema ? 0 : 0.2, max_tokens: m.max ?? 400, ...(m.schema ? { response_format: { type: 'json_object' as const, schema: JSON.stringify(m.schema) } } : {}), ...(/Qwen/.test(model) ? { extra_body: { enable_thinking: false } } : {}) })
       say({ ask: m.ask, answer: r.choices[0]?.message.content ?? '' })
     }
   } catch (x) { say({ ask: m.ask, error: x instanceof Error ? x.message || x.name : String(x) }) }
