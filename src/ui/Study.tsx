@@ -6,7 +6,8 @@ import { syncSoon } from '../lib/sync'
 import { Surface, type PageSpec } from '../pen/surface'
 import type { AiSolutionRec, CheckRec, FileRec, HintRec } from '../lib/types'
 import { HomeButton } from './Main'
-import { Icon, Rich, ScoreStrip } from './bits'
+import { Icon, Rich, ScoreStrip, Sheet } from './bits'
+import { PhoneBottom, PhoneTools, usePhone, useSwipeDown, type View } from './Phone'
 import { Toolbar } from './Toolbar'
 import { OtherFile } from './Viewer'
 import { go, useLive } from './hooks'
@@ -75,6 +76,8 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const solutions = linked.filter(f => f.category === 'solution'), hints = linked.filter(f => f.category === 'hint'), extras = linked.filter(f => f.category === 'supplement')
   const solution = solutions.find(f => f.mime === 'application/pdf') ?? null
   const [tab, setTab] = useState('problem')
+  // A phone shows one side at a time and starts with the problem.
+  const phone = usePhone(), [view, setView] = useState<View>('problem'), [menu, setMenu] = useState(false)
   const [left, setLeft] = useState<Surface | null>(null)
   const [right, setRight] = useState<Surface | null>(null)
   const [focus, setFocus] = useState<'left' | 'right'>('right')
@@ -128,8 +131,9 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     void db.get('progress', problem.key).then(p => { if (!p || p.status === 'open' || p.pages < last.current) void db.put('progress', { id: problem.key, courseId: course.id, status: p?.status === 'done' ? 'done' : 'started', pages: Math.max(1, last.current), at: Date.now() }) })
   }, [course.id, problem.key])
 
-  const target = focus === 'left' && left ? left : right
-  const h = hist[focus === 'left' && left ? 'left' : 'right']
+  const side = (phone ? view === 'problem' : focus === 'left') && left ? 'left' : 'right'
+  const target = side === 'left' ? left : right
+  const h = hist[side]
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || /input|select|textarea/i.test((e.target as HTMLElement).tagName)) return
@@ -141,7 +145,7 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
 
   async function check() {
     setBusy('check'); setError('')
-    try { await checkWork(course, problem, work, solution); setTab('check') } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
+    try { await checkWork(course, problem, work, solution); setTab('check'); setView('problem') } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
   async function hint() {
@@ -165,24 +169,30 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const written = (tab === 'problem' && typeset?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && typeset?.solution) || ''
   const reading = !!written && (practice || !(original ?? typeset!.doubt))
   const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
-  return <main className="study">
+  const toggleHint = () => { if (tip) setTip(false); else if (given?.list.length) setTip(true); else void hint() }
+  const markDone = () => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }
+  const undoing = { canUndo: h.undo, canRedo: h.redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
+  const sizes = <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>
+  const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => setTip(false)} />
+  return <main className={'study' + (phone ? ' phone' : '')}>
     <header className="bar">
       <HomeButton />
       <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
       <div className="where"><b>{marker.label} {marker.title}</b><span>{practice && 'AI practice, '}{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
+      {phone ? <button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button> : <>
       <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>
       <span className="pos">{at + 1} / {problems.length}</span>
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}><Icon name="next" /></button>
-      <button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={() => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
-      <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={() => { if (tip) setTip(false); else if (given?.list.length) setTip(true); else void hint() }}><Icon name="bulb" size={18} /><span>Hint</span></button>
-      <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button>
+      <button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
+      <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button>
+      <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button></>}
     </header>
-    <Toolbar canUndo={h.undo} canRedo={h.redo} onUndo={() => target?.undo()} onRedo={() => target?.redo()} onFit={() => { left?.fit(); right?.fit() }} />
+    {!phone && <Toolbar {...undoing} onFit={() => { left?.fit(); right?.fit() }} />}
     {error && <div className="note error" role="alert">{error}<button className="text" onClick={() => setError('')}>Close</button></div>}
     <div className="panes" ref={box}>
-      <section className="pane" style={{ flexBasis: `${part}%` }}>
+      <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-        {(written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Content text={written} images={typeset!.images} /></div>}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
@@ -190,11 +200,21 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
         {tab === 'check' && <Checks list={checks ?? []} />}
         {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
-        {tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => setTip(false)} />}
+        {!phone && tips}
       </section>
-      <div className="grip" role="separator" aria-label="Resize" onPointerDown={drag} onDoubleClick={() => setPart(46)} />
-      <section className="pane work"><Board pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} /></section>
+      {!phone && <div className="grip" role="separator" aria-label="Resize" onPointerDown={drag} onDoubleClick={() => setPart(46)} />}
+      <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')}><Board pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} /></section>
+      {phone && tips}
     </div>
+    {phone && <PhoneBottom view={view} onView={setView} tools={(view === 'work' || !text) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>
+      <button className="icon hint-icon" aria-label="Hint" aria-pressed={tip} disabled={!!busy} onClick={toggleHint}><Icon name="bulb" /></button>
+      <button className="main" disabled={!!busy || !inked} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</button></PhoneBottom>}
+    {menu && <Sheet title={`${marker.label} ${marker.title}`} onClose={() => setMenu(false)}>
+      <div className="menu-step"><button disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span><button disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}>Next<Icon name="next" size={18} /></button></div>
+      <button onClick={() => { markDone(); setMenu(false) }}><Icon name="check" size={18} />{done ? 'Not done yet' : 'Mark done'}</button>
+      {written && !practice && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
+      {reading && <div className="menu-step"><span>Text size</span>{sizes}</div>}
+    </Sheet>}
   </main>
 }
 
@@ -202,9 +222,9 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
 function Tips({ list, busy, blocked, onAsk, onClose }: { list: HintRec['list']; busy: boolean; blocked: boolean; onAsk: () => void; onClose: () => void }) {
   const [i, setI] = useState(list.length - 1)
   useEffect(() => setI(list.length - 1), [list.length])
-  const h = list[Math.min(i, list.length - 1)]
+  const h = list[Math.min(i, list.length - 1)], swipe = useSwipeDown(onClose)
   return <aside className="tips" aria-label="Hints">
-    <header><Icon name="bulb" size={18} /><b>Hint{list.length > 1 ? ` ${i + 1} of ${list.length}` : ''}</b>
+    <header {...swipe}><Icon name="bulb" size={18} /><b>Hint{list.length > 1 ? ` ${i + 1} of ${list.length}` : ''}</b>
       {list.length > 1 && <><button className="icon" aria-label="Earlier hint" disabled={i < 1} onClick={() => setI(i - 1)}><Icon name="back" size={18} /></button><button className="icon" aria-label="Later hint" disabled={i >= list.length - 1} onClick={() => setI(i + 1)}><Icon name="next" size={18} /></button></>}
       <span className="grow" /><button className="icon" aria-label="Close hints" onClick={onClose}><Icon name="close" size={18} /></button></header>
     <div className="tip-text" aria-live="polite">{busy ? <p>Reading your work</p> : h && <Rich text={h.text} />}</div>

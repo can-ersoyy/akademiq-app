@@ -4,6 +4,8 @@ const { chromium } = createRequire('/opt/npm-tools/')('playwright')
 const tag = process.argv[2], b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-proxy-server'] })
 const c = await b.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }), p = await c.newPage(); p.on('pageerror', e => console.log('PAGE', e.message))
 await p.goto('http://localhost:8787/'); await p.waitForSelector('.empty')
+for (const h of ['', 'invite/ABC']) { await p.goto('http://localhost:8787/#/' + h); await p.waitForTimeout(400); console.log('empty', h, await p.evaluate(() => ({ width: Math.max(document.documentElement.scrollWidth, innerWidth), dialog: Math.round(document.querySelector('dialog')?.getBoundingClientRect().right ?? 0) }))) }
+await p.goto('http://localhost:8787/#/')
 await p.evaluate(async () => {
   const db = await new Promise(r => { const q = indexedDB.open('akademiq-local'); q.onsuccess = () => r(q.result) }), tx = db.transaction('records', 'readwrite'), put = (kind, data) => tx.objectStore('records').put({ key: `${kind}:${data.id}`, kind, id: data.id, courseId: data.courseId ?? '', data, rev: 0, dirty: 1 })
   const now = Date.now(), D = 864e5, day = n => { const d = new Date(now - n * D); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') }

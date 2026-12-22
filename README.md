@@ -14,6 +14,7 @@ Turns a Moodle course zip, or any PDFs and photos, into a private study course w
 | Exam mode: clock, fresh paper, copy at the end of the time, points | `src/lib/exam.ts`, `src/ui/Exam.tsx` |
 | Courses from a topic, book or papers | `src/ui/Create.tsx`, `src/lib/create.ts`, `book.ts`, `worker/sources.ts` |
 | AI practice problems | `src/lib/practice.ts` |
+| Study page and exam mode on phones | `src/ui/Phone.tsx` |
 | Analytics and study time | `src/ui/Analytics.tsx`, `src/lib/stats.ts`, `clock.ts` |
 | Local database and sync | `src/lib/db.ts`, `sync.ts`, `merge.ts` |
 | Server: accounts, sync, files, AI | `worker/` (Cloudflare Worker, D1, R2) |

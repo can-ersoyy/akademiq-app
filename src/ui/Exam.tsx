@@ -10,6 +10,7 @@ import { go, useLive } from './hooks'
 import { HomeButton } from './Main'
 import { Content } from './Reader'
 import { Board, useSplitPane } from './Study'
+import { PhoneBottom, PhoneTools, usePhone, type View } from './Phone'
 import { Toolbar } from './Toolbar'
 
 const num = (n: number) => n.toLocaleString([], { maximumFractionDigits: 1 })
@@ -78,6 +79,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   const review = a.state === 'done', { marker } = problem, at = problems.indexOf(problem), id = a.id
   const to = (p: Problem) => `/c/${a.courseId}/a/${id}/${encodeURIComponent(p.marker.id)}`
   const [tab, setTab] = useState(review ? 'mark' : 'problem')
+  const phone = usePhone(), [view, setView] = useState<View>('problem'), [menu, setMenu] = useState(false)
   const [over, setOver] = useState(() => a.state === 'running' && left(a) <= 0)
   const [ask, setAsk] = useState<'' | 'list' | 'hand'>('')
   const [empty, setEmpty] = useState<Set<string> | null>(null)
@@ -95,7 +97,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   // The paper is gone from the screen by now, so its last stroke is already saved.
   useEffect(() => { if (over && a.state === 'running') void timeUp(id) }, [over, a.state, id])
   useEffect(() => { if (a.state !== 'running') setOver(false) }, [a.state])
-  useEffect(() => { setOriginal(null) }, [problem.key])
+  useEffect(() => { setOriginal(null); setView('problem') }, [problem.key])
   useEffect(() => { if (ask) { setEmpty(null); void emptyProblems(a).then(l => setEmpty(new Set(l.map(p => p.marker.id))), () => {}) } }, [ask])
 
   const solution = review ? extra?.solution : undefined
@@ -119,39 +121,47 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   const work = useMemo<PageSpec[]>(() => Array.from({ length: n }, (_, i) => ({ ...PAPER, key: workKey(a, marker.id, i) })), [n, id, marker.id])
   const wrote = (key: string) => { if (key.includes(':w:')) grow(Number(key.split(':').pop()) + 2) }
 
-  const side = focus === 'left' && surfaces.left ? 'left' : 'right', target = surfaces[side]
+  const side = (phone ? view === 'problem' : focus === 'left') && surfaces.left ? 'left' : 'right', target = surfaces[side]
   const t = extra?.typeset, text = tab === 'problem' ? t?.text : tab === 'solution' && solution && t?.solutionSha === solution.sha ? t.solution : ''
   const reading = !!text && !(original ?? t!.doubt), max = maxOf(a).get(marker.id)!
   const tabs = [...(review ? [['mark', 'Result']] : []), ['problem', 'Problem'], ['sheet', 'Whole exam'], ...(solution ? [['solution', 'Solution']] : [])]
   const finish = async () => { await handIn(id); setAsk(''); go(`/c/${a.courseId}/a/${id}`, true); if (backend.signedIn()) void grade(id) }
-  return <main className="study exam">
+  const undoing = { canUndo: hist[side].undo, canRedo: hist[side].redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
+  const list = <button className="pos" disabled={covered || (review && !phone)} aria-label={`Problem ${at + 1} of ${problems.length}. Show all`} onClick={() => setAsk('list')}>{at + 1} / {problems.length}</button>
+  return <main className={'study exam' + (phone ? ' phone' : '')}>
     <header className="bar">
       <HomeButton />
       <button className="icon" aria-label={review ? 'Back to the result' : 'Back to the course'} onClick={() => go(review ? `/c/${a.courseId}/a/${id}` : `/c/${a.courseId}/exams`)}><Icon name="back" /></button>
       <div className="where"><b>{covered ? pretty(a.file.name) : `${marker.label} ${marker.title}`}</b><span>{covered ? 'Exam mode' : `${pretty(a.file.name)}, ${num(max)} points`}</span></div>
-      <button className="icon" aria-label="Previous problem" disabled={at < 1 || covered} onClick={() => go(to(problems[at - 1]), true)}><Icon name="back" /></button>
-      <button className="pos" disabled={covered || review} aria-label={`Problem ${at + 1} of ${problems.length}. Show all`} onClick={() => setAsk('list')}>{at + 1} / {problems.length}</button>
-      <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)}><Icon name="next" /></button>
+      {!phone && <><button className="icon" aria-label="Previous problem" disabled={at < 1 || covered} onClick={() => go(to(problems[at - 1]), true)}><Icon name="back" /></button>
+      {list}
+      <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)}><Icon name="next" /></button></>}
       {!review && <><Clock a={a} onOver={() => setOver(true)} />
         <button className="icon pause" aria-label="Pause" title="Pause" disabled={covered} onClick={() => void pause(id)}><Icon name="pause" /></button>
-        {!over && a.state !== 'up' && <button className="main" onClick={() => setAsk('hand')}>Hand in</button>}</>}
+        {!phone && !over && a.state !== 'up' && <button className="main" onClick={() => setAsk('hand')}>Hand in</button>}</>}
+      {phone && !covered && <button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button>}
     </header>
     {covered ? <div className="cover">{over || a.state === 'up' ? <><h1>Time is up</h1><p>What you wrote until now is saved as your result in time. You can write on: that part turns orange and gets its own total.</p><div className="row"><button className="main" disabled={over} onClick={() => void finish()}>Hand in</button><button disabled={over} onClick={() => void writeOn(id)}>Write on</button></div></>
       : <><h1>Paused</h1><p>{left(a) > 0 ? `${clockText(left(a))} left. The exam is hidden until you go on.` : 'The exam is hidden until you go on.'}</p><div className="row"><button className="main" onClick={() => void resume(id)}>Go on</button></div></>}</div>
       : <>
-        {!review && <Toolbar canUndo={hist[side].undo} canRedo={hist[side].redo} onUndo={() => target?.undo()} onRedo={() => target?.redo()} onFit={() => { surfaces.left?.fit(); surfaces.right?.fit() }} />}
+        {!review && !phone && <Toolbar {...undoing} onFit={() => { surfaces.left?.fit(); surfaces.right?.fit() }} />}
         <div className="panes" ref={box}>
-          <section className="pane" style={{ flexBasis: `${part}%` }}>
+          <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
             <nav className="pane-tabs">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-            {text && <div className="pane-tools"><span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>{t!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</div>}
+            {text && (!phone || t!.doubt) && <div className="pane-tools"><span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>{t!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</div>}
             {reading && <div className="read"><Content text={text} images={t!.images} /></div>}
             {tab === 'mark' && <div className="read"><Mark mark={a.marks[marker.id]} max={max} own={a.own?.[marker.id]} /></div>}
             {ref.note && !reading && tab !== 'mark' && <p className="pane-note">{ref.note}</p>}
             {!reading && tab !== 'mark' && <Board locked={review} late={a.state === 'late'} pages={ref.pages} resetKey={ref.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, left: s }))} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={wrote} />}
           </section>
-          <div className="grip" role="separator" aria-label="Resize" onPointerDown={drag} onDoubleClick={() => setPart(46)} />
-          <section className="pane work">{review && a.frozen && <p className="pane-note">Orange was written after the time was up.</p>}<Board locked={review} late={a.state === 'late'} pages={work} resetKey={problem.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, right: s }))} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={wrote} /></section>
-        </div></>}
+          {!phone && <div className="grip" role="separator" aria-label="Resize" onPointerDown={drag} onDoubleClick={() => setPart(46)} />}
+          <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')}>{review && a.frozen && <p className="pane-note">Orange was written after the time was up.</p>}<Board locked={review} late={a.state === 'late'} pages={work} resetKey={problem.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, right: s }))} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={wrote} /></section>
+        </div>
+        {phone && <PhoneBottom view={view} onView={setView} tools={!review && (view === 'work' || (!reading && tab !== 'mark')) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>{list}{!review && <button className="main" onClick={() => setAsk('hand')}>Hand in</button>}</PhoneBottom>}
+        {menu && <Sheet title={`${marker.label} ${marker.title}`} onClose={() => setMenu(false)}>
+          <div className="menu-step"><button disabled={at < 1} onClick={() => { setMenu(false); go(to(problems[at - 1]), true) }}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span><button disabled={at >= problems.length - 1} onClick={() => { setMenu(false); go(to(problems[at + 1]), true) }}>Next<Icon name="next" size={18} /></button></div>
+          {text && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
+        </Sheet>}</>}
     {ask && <Sheet title={ask === 'hand' ? 'Hand in the exam?' : 'All problems'} onClose={() => setAsk('')}>
       {ask === 'hand' && a.state === 'running' && <p>{clockText(Math.max(0, left(a)))} left.</p>}
       <div className="chips">{problems.map(p => <button key={p.key} className={'chip ' + (empty && !empty.has(p.marker.id) ? 'started' : '')} title={p.marker.title} onClick={() => { setAsk(''); go(to(p), true) }}>{p.marker.label || 'All'}</button>)}</div>

@@ -4,8 +4,8 @@ import { Icon } from './bits'
 import { PenSettings } from './Settings'
 import { Sheet } from './bits'
 
-const INKS = ['#1b2a6b', '#14171f', '#c4162a', '#0a7a4b', '#7a3db8']
-const MARKS = ['#ffd500', '#7be07b', '#ff9ec4', '#8fd3ff']
+export const INKS = ['#1b2a6b', '#14171f', '#c4162a', '#0a7a4b', '#7a3db8']
+export const MARKS = ['#ffd500', '#7be07b', '#ff9ec4', '#8fd3ff']
 
 export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onFit: () => void }) {
   const t = useTools()
