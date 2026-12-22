@@ -53,6 +53,23 @@ export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[],
   return rec
 }
 
+/** Asks for the next small step. Works with an empty page too: then the hint is about how to begin. */
+export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<void> {
+  const mine = await writtenPages(p, work)
+  const official = solution ? await answerOf(p, solution) : null
+  const problem = await shots(await regionOf(p.file, p.index), 6), solved = official ? await shots(official, 8) : []
+  const pages: string[] = []
+  for (const m of mine.slice(-8)) pages.push(await snapshot(m.page, m.strokes))
+  const r = await backend.ai({
+    mode: 'hint', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    hasSolution: !!solved.length, earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
+    labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.map(() => 'OFFICIAL SOLUTION (secret)'), ...pages.map(() => "STUDENT'S WORK so far")],
+  }, [...problem, ...solved, ...pages])
+  const one = { id: newId(), at: Date.now(), text: String(r.text).trim(), model: String(r.model) }
+  await db.update('hint', p.key, old => ({ id: p.key, courseId: course.id, list: [...(old?.list ?? []), one] }))
+  syncSoon()
+}
+
 export async function writeSolution(course: CourseRec, p: Problem): Promise<AiSolutionRec> {
   const problem = await shots(await regionOf(p.file, p.index), 6)
   const r = await backend.ai({ mode: 'solve', lang: course.lang, title: `${p.marker.label} ${p.marker.title}`.trim(), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
 import { answerOf, pretty, problemsOf, regionOf, wholeFile, workInk, type Problem } from '../lib/course'
-import { aiError, checkWork, writeSolution, writtenPages } from '../lib/check'
+import { aiError, askHint, checkWork, writeSolution, writtenPages } from '../lib/check'
 import { syncSoon } from '../lib/sync'
 import { Surface, type PageSpec } from '../pen/surface'
-import type { AiSolutionRec, CheckRec, FileRec } from '../lib/types'
+import type { AiSolutionRec, CheckRec, FileRec, HintRec } from '../lib/types'
 import { HomeButton } from './Main'
 import { Icon, Rich, ScoreStrip } from './bits'
 import { Toolbar } from './Toolbar'
@@ -80,11 +80,13 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const [hist, setHist] = useState<Record<'left' | 'right', Hist>>({ left: { undo: false, redo: false }, right: { undo: false, redo: false } })
   const [ref, setRef] = useState<{ key: string; pages: PageSpec[] | null; note?: string }>({ key: '', pages: null })
   const [count, setCount] = useState(1)
-  const [busy, setBusy] = useState<'' | 'check' | 'solve'>('')
+  const [busy, setBusy] = useState<'' | 'check' | 'solve' | 'hint'>('')
   const [error, setError] = useState('')
   const progress = useLive(() => db.get('progress', problem.key), ['progress'], [problem.key])
   const checks = useLive(async () => (await db.list('check', course.id)).filter(c => c.problemId === problem.key).sort((a, b) => b.at - a.at), ['check'], [problem.key])
   const ai = useLive(() => db.get('aisolution', problem.key), ['aisolution'], [problem.key])
+  const given = useLive(() => db.get('hint', problem.key), ['hint'], [problem.key])
+  const [tip, setTip] = useState(false)
   const typeset = useLive(async () => { const t = await db.get('typeset', problem.key); return t?.sha === file.sha ? t : undefined }, ['typeset'], [problem.key, file.sha])
   const [original, setOriginal] = useState<boolean | null>(null)
   const [size, setSize] = useState(() => Number(localStorage.getItem('akademiq-text')) || 1)
@@ -141,6 +143,11 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     try { await checkWork(course, problem, work, solution); setTab('check') } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
+  async function hint() {
+    setBusy('hint'); setError(''); setTip(true)
+    try { await askHint(course, problem, work, solution) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount(); if (!given?.list.length) setTip(false) }
+    setBusy('')
+  }
   async function solve() {
     setBusy('solve'); setError('')
     try { await writeSolution(course, problem) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
@@ -166,6 +173,7 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
       <span className="pos">{at + 1} / {problems.length}</span>
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}><Icon name="next" /></button>
       <button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={() => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
+      <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={() => { if (tip) setTip(false); else if (given?.list.length) setTip(true); else void hint() }}><Icon name="bulb" size={18} /><span>Hint</span></button>
       <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button>
     </header>
     <Toolbar canUndo={h.undo} canRedo={h.redo} onUndo={() => target?.undo()} onRedo={() => target?.redo()} onFit={() => { left?.fit(); right?.fit() }} />
@@ -180,11 +188,26 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
         {tab === 'check' && <Checks list={checks ?? []} />}
         {!reading && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
+        {tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => setTip(false)} />}
       </section>
       <div className="grip" role="separator" aria-label="Resize" onPointerDown={drag} onDoubleClick={() => setPart(46)} />
       <section className="pane work"><Board pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} /></section>
     </div>
   </main>
+}
+
+/** The hints for this problem, below it, so that problem, hint and work are visible together. */
+function Tips({ list, busy, blocked, onAsk, onClose }: { list: HintRec['list']; busy: boolean; blocked: boolean; onAsk: () => void; onClose: () => void }) {
+  const [i, setI] = useState(list.length - 1)
+  useEffect(() => setI(list.length - 1), [list.length])
+  const h = list[Math.min(i, list.length - 1)]
+  return <aside className="tips" aria-label="Hints">
+    <header><Icon name="bulb" size={18} /><b>Hint{list.length > 1 ? ` ${i + 1} of ${list.length}` : ''}</b>
+      {list.length > 1 && <><button className="icon" aria-label="Earlier hint" disabled={i < 1} onClick={() => setI(i - 1)}><Icon name="back" size={18} /></button><button className="icon" aria-label="Later hint" disabled={i >= list.length - 1} onClick={() => setI(i + 1)}><Icon name="next" size={18} /></button></>}
+      <span className="grow" /><button className="icon" aria-label="Close hints" onClick={onClose}><Icon name="close" size={18} /></button></header>
+    <div className="tip-text" aria-live="polite">{busy ? <p>Reading your work</p> : h && <Rich text={h.text} />}</div>
+    {!busy && <footer><button disabled={blocked} onClick={onAsk}>Another hint</button><span className="fine">Uses one AI request. Hints can be wrong.</span></footer>}
+  </aside>
 }
 
 function Checks({ list }: { list: CheckRec[] }) {

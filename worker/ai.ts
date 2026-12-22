@@ -7,7 +7,7 @@ import { readSettings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-const MODES: Mode[] = ['check', 'solve', 'plan', 'sort', 'lesson', 'typeset']
+const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset']
 const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset'])
 type Part = { text: string } | { image: Uint8Array }
 interface Answer { text: string; model: string; cut: boolean; tin: number; tout: number }
@@ -120,6 +120,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
 
   const p: Part[] = [{ text: prompt(a) }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
   if (a.context) p.push({ text: `MATERIAL:\n"""\n${String(a.context).slice(0, writing ? 160_000 : 4000)}\n"""` })
+  if (a.mode === 'hint' && Array.isArray(a.earlier) && a.earlier.length) p.push({ text: `MATERIAL: hints the student already has, oldest first:\n${a.earlier.slice(-6).map((h, i) => `${i + 1}. ${String(h).slice(0, 800)}`).join('\n')}` })
   images.forEach((image, i) => p.push({ text: `IMAGE ${i + 1}: ${String(a.labels[i]).slice(0, 80)}` }, { image }))
 
   const work = async (): Promise<object> => {

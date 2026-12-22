@@ -108,6 +108,9 @@ export interface AiSolutionRec {
 /** Seconds studied in a course on one day, counted by one device. */
 export interface TimeRec { id: string; courseId: string; day: string; seconds: number }
 
+/** The hints given for one problem, oldest first. The id is the key of the problem. */
+export interface HintRec { id: string; courseId: string; list: { id: string; at: number; text: string; model: string }[] }
+
 export interface BlobRec { id: string; size: number; parts: number; mime: string }
 
 /** Where a picture in AI-written text comes from. "fig:3" means the third entry. */
@@ -150,5 +153,6 @@ export interface Kinds {
   aisolution: AiSolutionRec
   blob: BlobRec
   time: TimeRec
+  hint: HintRec
 }
 export type Kind = keyof Kinds

@@ -1,4 +1,4 @@
-import type { InkRec, Kind } from './types'
+import type { HintRec, InkRec, Kind } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
 export function mergeInk(a: InkRec, b: InkRec): InkRec {
@@ -11,6 +11,7 @@ export function mergeInk(a: InkRec, b: InkRec): InkRec {
 export function merge(kind: Kind, mine: any, theirs: any): { data: any; dirty: boolean } {
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'progress') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
+  if (kind === 'hint') return { data: { ...theirs, list: [...new Map([...(theirs as HintRec).list, ...(mine as HintRec).list].map(h => [h.id, h])).values()].sort((a, b) => a.at - b.at) }, dirty: true }
   if (kind === 'time') return { data: mine.seconds >= theirs.seconds ? mine : theirs, dirty: mine.seconds > theirs.seconds }
   if (kind === 'course' || kind === 'file') return { data: { ...theirs, ...mine, deleted: mine.deleted || theirs.deleted }, dirty: true }
   return { data: mine, dirty: true }

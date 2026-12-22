@@ -91,3 +91,9 @@ describe('courses and analytics', () => {
     expect(span(4800)).toBe('1 h 20 min'); expect(merge('time', { seconds: 5 }, { seconds: 9 })).toEqual({ data: { seconds: 9 }, dirty: false })
   })
 })
+import { prompt } from '../worker/prompts'
+it('hints: the prompt keeps the solution back, and two devices keep all hints', () => {
+  const t = prompt({ mode: 'hint', lang: 'de', title: 'x', labels: [], hasSolution: true }); expect(t).toContain('not for the solution'); expect(t).toContain('German')
+  const h = (id: string, at: number) => ({ id, at, text: id, model: '' })
+  expect(merge('hint', { id: 'p', courseId: 'c', list: [h('a', 1), h('c', 3)] }, { id: 'p', courseId: 'c', list: [h('a', 1), h('b', 2)] }).data.list.map((x: any) => x.id)).toEqual(['a', 'b', 'c'])
+})
