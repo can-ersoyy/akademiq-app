@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  id-token: write
 concurrency:
   group: build
   cancel-in-progress: true
@@ -20,6 +21,7 @@ jobs:
       - run: npm ci
       - run: npx vitest run test/logic.test.ts
       - run: npm run build
+        env: { VITE_BUILD: '${{ github.run_number }}' }
       - run: npx cap sync android
       - name: Build the Android app
         env:
@@ -32,3 +34,12 @@ jobs:
         run: |
           gh release view android --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create android --repo "$GITHUB_REPOSITORY" --title "Android app" --notes "Open this page on the tablet and download akademiq.apk."
           gh release upload android akademiq.apk --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Offer the APK on the website
+        run: |
+          # The website may still be deploying this same push, so keep trying for a while.
+          for i in $(seq 20); do
+            TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://akademiq.app" | jq -r .value)
+            if curl -sf -X PUT --data-binary @akademiq.apk -H "Authorization: Bearer $TOKEN" -H "X-Build: $GITHUB_RUN_NUMBER" -H "Content-Type: application/octet-stream" https://akademiq.app/api/app; then exit 0; fi
+            sleep 30
+          done
+          echo "::warning::The website could not be reached. The APK is still under Releases."

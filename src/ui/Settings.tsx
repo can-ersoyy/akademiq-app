@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
-import { backend, type User } from '../lib/backend'
+import { useEffect, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import { APK, backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
 import { Icon } from './bits'
 import { go, useSync } from './hooks'
@@ -42,6 +43,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       </section>
       {user?.owner && <Invites />}
       <section><h2>Pen</h2><PenSettings /></section>
+      {!Capacitor.isNativePlatform() && <section><h2>Android app</h2><GetApp /></section>}
       <section><h2>AI check</h2><p>Free models from Google Gemini, with OpenRouter as a backup. Only when you tap the button, the problem, its official solution and the pages you wrote on are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
     </div>
   </main>
@@ -81,4 +83,11 @@ export function Recovery({ code, onDone }: { code: string; onDone: () => void })
   return <div className="stack"><p>Keep this recovery code somewhere safe. It is the only way back in if you forget your password, and it is shown only now.</p>
     <p className="code">{code}</p>
     <div className="row"><button onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy code'}</button><button className="main" onClick={onDone}>I saved it</button></div></div>
+}
+
+export function GetApp() {
+  const [app, setApp] = useState<{ build: number; size: number } | null>(null)
+  useEffect(() => { backend.androidApp().then(setApp, () => {}) }, [])
+  if (!app?.build) return <p>The download is not available right now.</p>
+  return <><p>For tablets and phones with Android. It opens without a browser and works offline.</p><div className="row"><a className="button" href={APK}>Download for Android ({(app.size / 1e6).toFixed(0)} MB)</a></div><p><small>Android asks you once to allow installing apps from your browser. Sign in with the same account and your courses appear.</small></p></>
 }

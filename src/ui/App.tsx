@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { App as Native } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { backend, type User } from '../lib/backend'
+import { APK, backend, BUILD, type User } from '../lib/backend'
 import * as db from '../lib/db'
 import { startSync, syncSoon } from '../lib/sync'
 import { flush } from '../pen/ink'
@@ -59,11 +59,19 @@ export function App() {
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <>{page}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}{!Capacitor.isNativePlatform() && <Update />}</>
+  return <>{page}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}{Capacitor.isNativePlatform() ? <AppUpdate /> : <Update />}</>
 }
 
 function Update() {
   const { needRefresh: [need, setNeed], updateServiceWorker } = useRegisterSW()
   if (!need) return null
   return <div className="toast" role="status">A new version is ready.<button className="text" onClick={() => void flush().then(() => updateServiceWorker(true))}>Update now</button><button className="text" onClick={() => setNeed(false)}>Later</button></div>
+}
+
+/** The Android app is not in a store, so it looks for new versions itself. */
+function AppUpdate() {
+  const [need, setNeed] = useState(false)
+  useEffect(() => { if (BUILD) backend.androidApp().then(a => setNeed(a.build > BUILD), () => {}) }, [])
+  if (!need) return null
+  return <div className="toast" role="status">A new version of the app is ready.<button className="text" onClick={() => { window.open(APK, '_blank'); setNeed(false) }}>Download</button><button className="text" onClick={() => setNeed(false)}>Later</button></div>
 }

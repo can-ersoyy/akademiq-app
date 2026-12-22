@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import * as db from '../lib/db'
 import type { User } from '../lib/backend'
 import { importZip, readZipInfo, type ImportResult, type ZipInfo } from '../lib/importer'
@@ -7,6 +8,8 @@ import { syncNow, syncSoon } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
 import { go, useLive, useSync } from './hooks'
+
+const android = /Android/.test(navigator.userAgent) && !Capacitor.isNativePlatform()
 
 export function Home({ user, onAccount }: { user: User | null; onAccount: () => void }) {
   const [zip, setZip] = useState<File | null>(null)
@@ -44,6 +47,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
           <p className="count">{done} of {all} problems done</p>
         </a></li>)}</ul>
       </>}
+      {android && <p>Using a tablet? <button className="text" onClick={() => go('/settings')}>Get the Android app</button></p>}
     </div>
     <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { take(e.target.files?.[0]); e.target.value = '' }} />
     {zip && <ImportDialog file={zip} onClose={() => setZip(null)} />}

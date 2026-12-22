@@ -20,7 +20,7 @@ Cloudflare builds and deploys every push to `main` (build command `npm run build
 The AI keys are Worker secrets named `GEMINI_API_KEY` and `OPENROUTER_API_KEY`. Never put them in this repo.
 After adding a file to `migrations/`, run `npx wrangler d1 migrations apply akademiq --remote`.
 
-The `Build` action builds the Android app and publishes `akademiq.apk` under Releases > Android app.
+The `Build` action builds the Android app and publishes `akademiq.apk` under Releases and on the website (`/download/akademiq.apk`). It proves its identity to the Worker with a GitHub token, so there is no upload password.
 
 ## Develop
 

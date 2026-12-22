@@ -34,6 +34,10 @@ async function stretch(email: string, password: string): Promise<string> {
   return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+export const APK = 'https://akademiq.app/download/akademiq.apk'
+/** Build number of the installed Android app. */
+export const BUILD = Number(import.meta.env.VITE_BUILD ?? 0)
+
 export const backend = {
   signedIn: () => !!token,
   onExpired(fn: () => void) { expired = fn },
@@ -44,6 +48,9 @@ export const backend = {
   async deleteAccount(email: string, password: string) { await post('account', { key: await stretch(email, password) }, 'DELETE'); keep('') },
   async invite(): Promise<string> { return `https://akademiq.app/#/invite/${(await post('invites', {})).code}` },
   async signOut() { await post('logout', {}).catch(() => {}); keep('') },
+
+  /** The Android app that the website offers right now. */
+  async androidApp(): Promise<{ build: number; size: number }> { return (await call('app')).json() },
 
   async pull(since: number): Promise<RemoteRow[]> { return (await call(`records?since=${since}`)).json() },
   async push(batch: PushItem[]): Promise<PushResult[]> { return post('records', batch) },

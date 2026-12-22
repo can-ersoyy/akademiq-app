@@ -1,4 +1,5 @@
 import { account, userOf, type User } from './auth'
+import { app, download } from './app'
 import { ai } from './ai'
 import { files } from './files'
 import { HttpError, json } from './http'
@@ -10,6 +11,7 @@ const ORIGINS = new Set(['https://akademiq.app', 'https://localhost', 'http://lo
 export default {
   async fetch(req, env): Promise<Response> {
     const url = new URL(req.url)
+    if (url.pathname === '/download/akademiq.apk') return download(env)
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     const origin = req.headers.get('Origin')
     const cors: Record<string, string> = origin && ORIGINS.has(origin)
@@ -31,6 +33,7 @@ export default {
 } satisfies ExportedHandler<Env>
 
 async function route(req: Request, env: Env, path: string[], url: URL): Promise<Response> {
+  if (path[0] === 'app') return app(req, env)
   const open = await account(req, env, path[0])
   if (open) return open
   const user: User = await userOf(req, env)
