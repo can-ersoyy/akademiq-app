@@ -55,7 +55,7 @@ describe('server', () => {
     expect((await post('records', [course('3')], c.token)).body.error).toBe('courses')
     expect((await post('records', [{ ...course('2', false, first.body.find((r: any) => r.id === '2').rev) }], c.token)).status).toBe(200)
     expect((await post('records', [course('1', true, first.body.find((r: any) => r.id === '1').rev), course('3')], c.token)).status).toBe(200)
-    expect((await call('limits', c.token)).body).toEqual({ limit: { courses: 2, bytes: 200 * 1024 ** 2 }, used: { courses: 2, bytes: 0 } })
+    expect((await call('limits', c.token)).body).toEqual({ limit: { courses: 2, bytes: 200 * 1024 ** 2 }, used: { courses: 2, bytes: 0 }, ai: { checks: { used: expect.any(Number), limit: expect.any(Number) }, writes: { used: expect.any(Number), limit: expect.any(Number) } } })
     await post('admin/user', { id: c.id, blocked: 0, checks_limit: null, writes_limit: null, storage_mb: 500, courses_limit: 3 }, a.token)
     expect((await post('records', [course('4')], c.token)).status).toBe(200)
     expect((await call('limits', c.token)).body.limit).toEqual({ courses: 3, bytes: 500 * 1024 ** 2 })

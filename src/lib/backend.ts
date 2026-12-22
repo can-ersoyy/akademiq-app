@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import type { Kind } from './types'
+import { hearQuota, setQuota, type Quota } from './quota'
 
 /** Everything the app needs from a server. Swap this file to move to another provider. */
 export interface RemoteRow { kind: Kind; id: string; rev: number; data: any }
@@ -24,7 +25,7 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   throw new ApiError(error ?? 'server', res.status, retryAt)
 }
 const post = async (path: string, body: unknown, method = 'POST') => (await call(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })).json()
-function keep(t: string) { token = t; try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } }
+function keep(t: string) { token = t; if (!t) setQuota(null); try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } }
 
 /** The password itself never leaves the device: only this slow, one-way result of it does. */
 async function stretch(email: string, password: string): Promise<string> {
@@ -47,7 +48,7 @@ export const backend = {
   async signOut() { await post('logout', {}).catch(() => {}); keep('') },
 
   /** What this account may store, and what it uses. */
-  async limits(): Promise<{ limit: { courses: number; bytes: number }; used: { courses: number; bytes: number } }> { return (await call('limits')).json() },
+  async limits(): Promise<{ limit: { courses: number; bytes: number }; used: { courses: number; bytes: number }; ai?: Omit<Quota, 'day'> }> { const r = await (await call('limits')).json(); if (r.ai) setQuota(r.ai); return r },
 
   async pull(since: number): Promise<RemoteRow[]> { return (await call(`records?since=${since}`)).json() },
   async push(batch: PushItem[]): Promise<PushResult[]> { return post('records', batch) },
@@ -65,7 +66,9 @@ export const backend = {
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
     if (!token) throw new ApiError('signin', 401)
-    const r = await (await call('ai', { method: 'POST', body: [JSON.stringify({ v: 2, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } })).json()
+    const res = await call('ai', { method: 'POST', body: [JSON.stringify({ v: 2, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
+    hearQuota(res.headers.get('X-AI-Used'))
+    const r = await res.json() as any
     if (r.error) throw new ApiError(r.error, 502, r.retryAt)
     return r
   },

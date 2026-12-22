@@ -1,6 +1,6 @@
 import { ApiError, backend } from './backend'
 import * as db from './db'
-import { problemsOf, pretty, type Problem } from './course'
+import { isPractice, problemsOf, pretty, type Problem } from './course'
 import { pdfOf } from './pdf'
 import { readText } from './pdftext'
 import { cite, coverage, readLesson, readPlan, readTypeset } from './parse'
@@ -288,6 +288,14 @@ function cited(sections: Parameters<typeof cite>[0], web: { title: string; url: 
 /** The words of the PDF at each problem of a sheet. */
 function placesOf(doc: DocText, f: FileRec): string[] {
   return f.markers.map((_, i) => slicesOf(f.markers, i, f.bands).flatMap(s => doc.lines.filter(l => l.page === s.page && l.top >= s.y0 - 0.002 && l.bottom <= s.y1 + 0.006)).map(l => l.text).join('\n'))
+}
+/** A problem as text, for an AI that cannot see images. Throws if the page is a scan. */
+export async function problemText(p: Problem): Promise<string> {
+  const f = p.file, t = await db.get('typeset', p.key)
+  const text = t && !t.doubt && (isPractice(f) || (t.sha === f.sha && (!t.area || t.area === areaOf(f, p.index)))) ? t.text.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '[figure]')
+    : isPractice(f) ? '' : await textOf(f.sha, f.part?.from, f.part?.to).then(d => (p.index < 0 ? d.lines.map(l => l.text).join('\n') : placesOf(d, f)[p.index]))
+  if (text.trim().length < 20) throw new Error('scan')
+  return text.trim().slice(0, 2600)
 }
 const looked = new Set<string>()
 /** Finds texts that an earlier version saved under the wrong problem, and has them written again. */

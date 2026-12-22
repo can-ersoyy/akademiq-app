@@ -117,7 +117,8 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
 
   const column = writing ? 'writes' : 'used'
   const used = await env.DB.prepare(`INSERT INTO ai_usage (user_id, day, used, writes) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET ${column} = ${column} + 1 RETURNING ${column} n`).bind(user.id, new Date(now).toISOString().slice(0, 10), writing ? 0 : 1, writing ? 1 : 0).first<{ n: number }>()
-  if ((used?.n ?? 0) > ((writing ? limits?.w : limits?.c) ?? (limits?.owner ? Infinity : writing ? set.writesPerDay : set.checksPerDay))) return json({ error: 'daily', retryAt: Date.parse(new Date(now + 86_400_000).toISOString().slice(0, 10)) + 60_000 }, 429)
+  const most = (writing ? limits?.w : limits?.c) ?? (limits?.owner ? Infinity : writing ? set.writesPerDay : set.checksPerDay)
+  if ((used?.n ?? 0) > most) return json({ error: 'daily', retryAt: Date.parse(new Date(now + 86_400_000).toISOString().slice(0, 10)) + 60_000 }, 429)
 
   const p: Part[] = [{ text: prompt(a) }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
   if (a.context) p.push({ text: `MATERIAL:\n"""\n${String(a.context).slice(0, writing ? 160_000 : 20_000)}\n"""` })
@@ -154,5 +155,5 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   const out = writable.getWriter(), enc = new TextEncoder()
   const beat = setInterval(() => { out.write(enc.encode(' ')).catch(() => {}) }, 8000)
   ctx.waitUntil(work().catch(e => { console.error(JSON.stringify({ event: 'ai', error: String(e) })); return { error: 'server' } }).then(async r => { clearInterval(beat); await out.write(enc.encode(JSON.stringify(r))); await out.close() }).catch(() => clearInterval(beat)))
-  return new Response(readable, { headers: { 'Content-Type': 'application/json' } })
+  return new Response(readable, { headers: { 'Content-Type': 'application/json', 'X-AI-Used': `${writing ? 'writes' : 'checks'};${used?.n ?? 0};${most === Infinity ? '' : most}` } })
 }

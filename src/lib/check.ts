@@ -5,6 +5,8 @@ import { snapshot, type PageSpec } from '../pen/surface'
 import { answerOf, isPractice, regionOf, type Problem } from './course'
 import type { AiSolutionRec, CheckRec, CourseRec, FileRec, Stroke } from './types'
 import { syncSoon } from './sync'
+import { askLocal, type By } from './local'
+import { problemText } from './writer'
 
 export const AI_ERRORS: Record<string, string> = {
   signin: 'Sign in to use the AI check. Everything else works without an account.',
@@ -15,6 +17,8 @@ export const AI_ERRORS: Record<string, string> = {
   busy: 'All free AI models are busy right now. Your work is saved, so try again in a few minutes.',
   blocked: 'This account is paused. Ask the person who runs akademiq.',
   notext: 'This problem is still syncing to this device. Try again in a moment.',
+  local: 'The AI on this device could not answer. Try the cloud AI instead.',
+  scan: 'This problem has no readable text, so only the cloud AI can work on it.',
   size: 'These pages are too large to send together.',
 }
 export const aiError = (e: unknown) => {
@@ -75,7 +79,13 @@ export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[],
 }
 
 /** Asks for the next small step. Works with an empty page too: then the hint is about how to begin. */
-export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<void> {
+export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By = 'cloud'): Promise<void> {
+  const keep = async (text: string, model: string) => { await db.update('hint', p.key, old => ({ id: p.key, courseId: course.id, list: [...(old?.list ?? []), { id: newId(), at: Date.now(), text: text.trim(), model }] })); syncSoon() }
+  if (by === 'device') {
+    const had = (await db.get('hint', p.key))?.list.slice(-2).map(h => `- ${h.text.slice(0, 250)}`) ?? []
+    const r = await askLocal(`You are a patient university tutor. A student is stuck on a problem. Give exactly one hint in 1 to 3 short sentences in ${language(course)}: the idea, definition or formula to think of first. Never solve the problem and never state a result. Write formulas in LaTeX between $ signs. No heading.`, `Problem:\n${await problemText(p)}${had.length ? `\n\nHints the student already has, do not repeat them:\n${had.join('\n')}` : ''}\n\nGive one hint.`, 220)
+    return keep(r.text, r.model)
+  }
   const mine = await writtenPages(p, work)
   const problem = await shots(await regionOf(p.file, p.index), 6), solved = await officialShots(p, solution, ' (secret)')
   const pages: string[] = []
@@ -85,14 +95,13 @@ export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], s
     hasSolution: !!solved.images.length, ...(await asText(p)), earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
     labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK so far")],
   }, [...problem, ...solved.images, ...pages])
-  const one = { id: newId(), at: Date.now(), text: String(r.text).trim(), model: String(r.model) }
-  await db.update('hint', p.key, old => ({ id: p.key, courseId: course.id, list: [...(old?.list ?? []), one] }))
-  syncSoon()
+  await keep(String(r.text), String(r.model))
 }
 
-export async function writeSolution(course: CourseRec, p: Problem): Promise<AiSolutionRec> {
-  const problem = await shots(await regionOf(p.file, p.index), 6)
-  const r = await backend.ai({ mode: 'solve', lang: course.lang, title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
+const language = (c: CourseRec) => (c.lang === 'de' ? 'German' : 'English')
+export async function writeSolution(course: CourseRec, p: Problem, by: By = 'cloud'): Promise<AiSolutionRec> {
+  const problem = by === 'device' ? [] : await shots(await regionOf(p.file, p.index), 6)
+  const r = by === 'device' ? await askLocal(`You are a university tutor. Solve the problem step by step in ${language(course)}, part by part, and state the result of each part. If information is missing, say so. Write formulas in LaTeX between $ signs.`, await problemText(p), 900) : await backend.ai({ mode: 'solve', lang: course.lang, title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
   const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.text, model: r.model, at: Date.now() }
   await db.put('aisolution', rec)
   syncSoon()

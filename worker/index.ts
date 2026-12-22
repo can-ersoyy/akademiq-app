@@ -3,7 +3,7 @@ import { admin } from './admin'
 import { ai } from './ai'
 import { files } from './files'
 import { HttpError, json, readText } from './http'
-import { limitsOf, usageOf } from './limits'
+import { aiToday, limitsOf, usageOf } from './limits'
 import { records } from './records'
 import { paper, sources } from './sources'
 
@@ -50,7 +50,7 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
   if (open) return open
   const user: User = await userOf(req, env)
   switch (path[0]) {
-    case 'limits': { const [limit, used] = await Promise.all([limitsOf(env, user.id), usageOf(env, user.id)]); return json({ limit, used }) }
+    case 'limits': { const [limit, used, ai] = await Promise.all([limitsOf(env, user.id), usageOf(env, user.id), aiToday(env, user.id)]); return json({ limit, used, ai }) }
     case 'records': return records(req, env, user, url)
     case 'files': return files(req, env, user, path.slice(1))
     case 'ai': return ai(req, env, user, ctx)

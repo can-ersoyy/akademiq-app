@@ -1,0 +1,20 @@
+// The number of cloud AI requests that are used or left. Needs `npm run server`.
+import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+const { chromium } = createRequire('/opt/npm-tools/')('playwright')
+const sql = q => execFileSync('npx', ['wrangler', 'd1', 'execute', 'akademiq', '--local', '--command', q], { stdio: 'pipe' })
+const code = 'E2E' + String(Date.now()).padStart(22, '0'); sql(`INSERT INTO invites VALUES ('${createHash('sha256').update(code).digest('hex')}', ${Date.now()}, 1); DELETE FROM attempts`)
+const U = 'http://localhost:8787/', mail = `x${Date.now()}@example.com`, errs = []
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-proxy-server'] }), c = await b.newContext({ viewport: { width: 1200, height: 800 } }), p = await c.newPage(); p.on('pageerror', e => errs.push(e.message))
+const wide = () => p.evaluate(() => document.documentElement.scrollWidth > innerWidth)
+await p.goto(U + '#/invite/' + code); await p.fill('input[type=email]', mail); await p.fill('input[type=password]', 'correct horse battery'); await p.click('dialog button.main'); await p.click('text=I saved it'); await p.waitForSelector('.quota'); console.log('owner:', await p.locator('.quota').innerText())
+sql(`UPDATE users SET checks_limit = 40 WHERE email = '${mail}'; INSERT INTO ai_usage (user_id, day, used, writes) SELECT id, '${new Date().toISOString().slice(0, 10)}', 8, 87 FROM users WHERE email = '${mail}'`)
+await p.reload(); await p.waitForFunction(() => /32/.test(document.querySelector('.quota')?.textContent ?? '')); console.log('with a limit:', await p.locator('.quota').innerText())
+await p.click('.quota'); await p.waitForSelector('.quota-list'); console.log((await p.locator('dialog').innerText()).replace(/\s+/g, ' ')); await p.screenshot({ path: '/tmp/shots/q-sheet.png' }); await p.keyboard.press('Escape')
+const id = await p.evaluate(async () => { const n = (await indexedDB.databases()).map(d => d.name).find(n => /^akademiq-(?!local)/.test(n)), db = await new Promise(r => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }), tx = db.transaction('records', 'readwrite'), put = (kind, d) => tx.objectStore('records').put({ key: `${kind}:${d.id}`, kind, id: d.id, courseId: d.courseId ?? '', data: d, rev: 0, dirty: 1 }); put('course', { id: 'c9', title: 'Q', lang: 'en', moodleKey: null, createdAt: 1, importedAt: 1, ai: false }); put('file', { id: 'q1', courseId: 'c9', path: 'p', name: 'Practice', folder: '', order: 1, sha: 's', size: 0, mime: 'text/x-practice', category: 'exercise', forId: null, topicId: 't1', bands: [], markers: [{ id: '1', label: '1', title: 'Slope', points: 4, page: 1, y: 0 }] }); put('typeset', { id: 'q1/1', courseId: 'c9', sha: 's', solutionSha: 'ai', text: 'Compute it.', solution: 'Yes.', images: [], doubt: false, model: 'x', at: 1 }); await new Promise(r => { tx.oncomplete = r }); db.close(); return 1 })
+await p.route('**/api/ai', r => r.fulfill({ headers: { 'X-AI-Used': 'checks;37;40' }, json: { text: 'Think of a slope.', model: 'fake' } }))
+await p.goto(U + '#/c/c9/p/q1/1'); await p.reload(); await p.waitForSelector('.study .quota'); await p.click('.hint-button'); await p.waitForSelector('.tip-text .rich'); console.log('after a hint:', await p.locator('.quota').innerText(), '|', await p.locator('.tips .fine').innerText(), '| red', await p.locator('.quota.low').count()); await p.screenshot({ path: '/tmp/shots/q-study.png' })
+for (const [w, h] of [[360, 740], [700, 1000], [800, 1200]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400); console.log(w, 'too wide', await wide()); await p.screenshot({ path: `/tmp/shots/q-${w}.png` }) }
+await p.setViewportSize({ width: 360, height: 740 }); await p.goto(U + '#/'); await p.waitForSelector('.main-bar .quota'); await p.waitForTimeout(500); console.log('main page too wide', await wide()); await p.screenshot({ path: '/tmp/shots/q-main.png' })
+console.log('ERR', errs); await b.close()

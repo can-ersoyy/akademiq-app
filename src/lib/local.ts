@@ -1,8 +1,9 @@
 import { Capacitor } from '@capacitor/core'
+import { backend } from './backend'
 
 /*
- * Experiment: a small AI that runs on this device. It explains terms without internet and without using up
- * requests. Everything else needs to read images, which small models cannot do well enough.
+ * Experiment: a small AI that runs on this device, without internet and without using up requests. It explains
+ * terms, gives hints and writes solutions from text. It cannot see images, so checks and courses need the cloud.
  * The choice belongs to the device and is never synced.
  */
 export const MODELS = {
@@ -12,11 +13,13 @@ export const MODELS = {
   larger: { name: 'Larger', id: 'Qwen3.5-2B', gb: 1.1, about: 'For laptops and computers. Closes the browser on most phones.' },
 } as const
 export type Size = keyof typeof MODELS
-export interface Local { size: Size | null; state: 'off' | 'loading' | 'ready' | 'asleep'; /** From 0 to 1, of the download or then of the start. */ progress: number; /** Megabytes, while downloading. */ got: number; of: number; note: string }
+export interface Local { size: Size | null; state: 'off' | 'loading' | 'ready' | 'asleep'; /** From 0 to 1, of the download or then of the start. */ progress: number; /** Megabytes, while downloading. */ got: number; of: number; note: string; choice: Choice }
+export type By = 'cloud' | 'device'
+export type Choice = By | 'ask'
 
-const KEY = 'akademiq-local', TRY = 'akademiq-local-try'
+const PICK = 'akademiq-local-choice', KEY = 'akademiq-local', TRY = 'akademiq-local-try'
 const stored = (typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)), saved = stored && Object.hasOwn(MODELS, stored) ? stored as Size : null
-let now: Local = { size: saved, state: saved ? 'asleep' : 'off', progress: 0, got: 0, of: 0, note: '' }
+let now: Local = { size: saved, state: saved ? 'asleep' : 'off', progress: 0, got: 0, of: 0, note: '', choice: ((typeof localStorage === 'undefined' ? null : localStorage.getItem(PICK)) as Choice | null) ?? 'ask' }
 const subs = new Set<() => void>()
 export const localState = () => now
 export const onLocal = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
@@ -24,6 +27,13 @@ const set = (c: Partial<Local>) => { now = { ...now, ...c }; subs.forEach(f => f
 
 /** What the model was doing when the browser was closed for lack of memory. A normal exit removes the mark. */
 const mark = (what: string) => localStorage.setItem(TRY, what), unmark = () => localStorage.removeItem(TRY)
+export function choose(choice: Choice) { localStorage.setItem(PICK, choice); set({ choice }) }
+/** Who does a task that both could do. The person is only asked when there is a choice. */
+export function route(): Choice {
+  if (!now.size) return 'cloud'
+  return !navigator.onLine || !backend.signedIn() ? 'device' : now.choice
+}
+
 type Gpu = { requestAdapter(): Promise<{ features: { has(n: string): boolean } } | null> }
 /** Half precision needs less memory, but not every graphics chip has it. null: this device cannot do it. */
 async function precision(): Promise<'f16' | 'f32' | null> {
@@ -99,24 +109,25 @@ const parts = async () => { for (const c of await mine()) if ((await (await cach
 // Frees the memory when nothing was asked for a while.
 function rest() { clearTimeout(idle); idle = window.setTimeout(sleep, 180_000) }
 
-function put(system: string, user: string): Promise<string> {
+function put(system: string, user: string, max = 400): Promise<string> {
   mark(`${active} answering`)
-  return new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user }) }).finally(unmark)
+  return new Promise<string>((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); worker!.postMessage({ ask: id, system, user, max }) }).finally(unmark)
 }
-/** Asks the model on this device. null: it is off, failed or took too long, so the large AI should answer. */
-export async function askLocal(system: string, user: string): Promise<{ text: string; model: string } | null> {
+/** Asks the model on this device. It never passes a task on to the cloud by itself: that was the person's choice. */
+export async function askLocal(system: string, user: string, max = 400): Promise<{ text: string; model: string }> {
   const size = now.size
-  if (!size) return null
+  if (!size) throw new Error('local')
   let late = 0
   try {
     const text = await Promise.race([
-      wake(size).then(() => put(system, user)),
-      new Promise<string>((_, no) => { late = window.setTimeout(() => no(new Error('slow')), 90_000) }),
+      wake(size).then(() => put(system, user, max)),
+      new Promise<string>((_, no) => { late = window.setTimeout(() => no(new Error('slow')), 60_000 + max * 200) }),
     ])
     rest()
     const t = text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
-    return t.length > 20 ? { text: t, model: `device:${MODELS[size].id}` } : null
-  } catch (e) { console.warn('akademiq local', e); sleep(); return null } finally { clearTimeout(late) }
+    if (t.length <= 20) throw new Error('empty answer')
+    return { text: t, model: `device:${MODELS[size].id}` }
+  } catch (e) { console.warn('akademiq local', e); sleep(); throw new Error('local') } finally { clearTimeout(late) }
 }
 
 if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {

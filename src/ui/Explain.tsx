@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, useSyncExternalStore } from 'react'
-import { localState, onLocal } from '../lib/local'
+import { localState, onLocal, route, type By } from '../lib/local'
+import { Which } from './Which'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
-import { explain, forget, locate, MOST, wholeWords, type Picked, type Where } from '../lib/terms'
+import { explain, forget, knownTerm, locate, MOST, wholeWords, type Picked, type Where } from '../lib/terms'
 import type { TermRec } from '../lib/types'
 import { Icon, Rich } from './bits'
 import { useLive } from './hooks'
 
 type Box = { left: number; right: number; top: number; bottom: number }
-type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string }
+type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string; /** The device failed: the cloud can still do it. */ retry?: Picked } | { ask: Picked; term: string }
 
 /** Wraps some characters of rendered text. A formula is one unit and is wrapped as a whole. */
 function mark(root: HTMLElement, start: number, length: number, id: string) {
@@ -107,12 +108,15 @@ export function Explain({ place, where, children }: { place: string; where: Wher
 
   const live = useRef(true)
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
-  async function run(p: Picked, again?: TermRec) {
+  async function run(p: Picked, again?: TermRec, by?: By) {
+    // A term that this course already explained needs no AI, so there is nothing to ask.
+    const who = by ?? (!again && await knownTerm(where.courseId, p.term) ? 'cloud' : route())
+    if (who === 'ask') { setOpen({ ask: p, term: p.term }); return }
     const mine: Open = { busy: true, term: p.term }
     setOpen(mine)
     // Closed or moved on in the meantime: the underline is enough then.
     const still = (next: Open) => { if (live.current) setOpen(now => (now === mine ? next : now)) }
-    try { const r = await explain(p, where, again); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have terms explained.' : aiError(e), term: p.term }) }
+    try { const r = await explain(p, where, who, again); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have terms explained.' : aiError(e), term: p.term, ...(who === 'device' && backend.signedIn() ? { retry: p } : {}) }) }
   }
   const go = () => {
     if (!pick || pick.p.quote.length > MOST) return
@@ -128,8 +132,8 @@ export function Explain({ place, where, children }: { place: string; where: Wher
     {pick && !open && <button className="explain-button" disabled={long} style={under(pick.box, 130, 60)} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button>}
     {open && box && <div ref={card} className="explain-card" role="dialog" aria-label={`Explanation of ${open.term}`} style={under(box, 360, 300)} onClick={e => e.stopPropagation()}>
       <header><b><Rich inline text={open.term.length > 90 ? open.term.slice(0, 88) + '…' : open.term} /></b><button className="icon" aria-label="Close" onClick={() => setOpen(null)}><Icon name="close" size={18} /></button></header>
-      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'error' in open ? <p className="bad">{open.error}</p> : shown && <Rich text={shown.text} />}</div>
-      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown)}>{shown.model.startsWith('device:') ? 'Ask the large AI' : 'Explain differently'}</button><button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'Written on this device, can be wrong' : 'AI can be wrong'}</span></footer>}
+      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'ask' in open ? <Which device="Works offline. Knows less." onPick={by => void run(open.ask, undefined, by)} /> : 'error' in open ? <><p className="bad">{open.error}</p>{open.retry && <button onClick={() => void run(open.retry!, undefined, 'cloud')}>Ask the cloud AI</button>}</> : shown && <Rich text={shown.text} />}</div>
+      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Explain differently'}</button><button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer>}
     </div>}
   </div>
 }

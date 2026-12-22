@@ -9,6 +9,13 @@ export async function limitsOf(env: Env, userId: string): Promise<Limits> {
   const [u, s] = await Promise.all([env.DB.prepare('SELECT owner, courses_limit c, storage_mb m FROM users WHERE id = ?').bind(userId).first<{ owner: number; c: number | null; m: number | null }>(), readSettings(env)])
   return { courses: u?.c ?? (u?.owner ? 1000 : s.courses), bytes: (u?.m ?? (u?.owner ? 9216 : s.storageMb)) * 1024 ** 2 }
 }
+/** Cloud AI requests of today. The owner has no general limit here either: null. */
+export async function aiToday(env: Env, userId: string) {
+  const [u, s, d] = await Promise.all([
+    env.DB.prepare('SELECT owner, checks_limit c, writes_limit w FROM users WHERE id = ?').bind(userId).first<{ owner: number; c: number | null; w: number | null }>(), readSettings(env),
+    env.DB.prepare('SELECT used, writes FROM ai_usage WHERE user_id = ? AND day = ?').bind(userId, new Date().toISOString().slice(0, 10)).first<{ used: number; writes: number }>()])
+  return { checks: { used: d?.used ?? 0, limit: u?.c ?? (u?.owner ? null : s.checksPerDay) }, writes: { used: d?.writes ?? 0, limit: u?.w ?? (u?.owner ? null : s.writesPerDay) } }
+}
 export async function usageOf(env: Env, userId: string): Promise<Limits> {
   const [c, f] = await env.DB.batch<{ n: number }>([
     env.DB.prepare("SELECT count(*) n FROM records WHERE user_id = ? AND kind = 'course' AND coalesce(data ->> '$.deleted', 0) = 0").bind(userId),

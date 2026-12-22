@@ -13,6 +13,9 @@ import { OtherFile } from './Viewer'
 import { go, useLive } from './hooks'
 import { link } from './Course'
 import { Explain } from './Explain'
+import { Left, QuotaPill } from './Quota'
+import { modelName, Which } from './Which'
+import { route, type By } from '../lib/local'
 import { Content } from './Reader'
 import { useWriter } from './Topics'
 import { areaOf } from '../lib/match'
@@ -152,14 +155,19 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
     try { await checkWork(course, problem, work, solution); setTab('check'); setView('problem') } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
-  async function hint() {
-    setBusy('hint'); setError(''); setTip(true)
-    try { await askHint(course, problem, work, solution) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount(); if (!given?.list.length) setTip(false) }
+  const [asking, setAsking] = useState<'' | 'hint' | 'solve'>('')
+  async function hint(by?: By) {
+    const who = by ?? route()
+    if (who === 'ask') { setTip(true); setAsking('hint'); return }
+    setAsking(''); setBusy('hint'); setError(''); setTip(true)
+    try { await askHint(course, problem, work, solution, who) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount(); if (!given?.list.length) setTip(false) }
     setBusy('')
   }
-  async function solve() {
-    setBusy('solve'); setError('')
-    try { await writeSolution(course, problem) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
+  async function solve(by?: By) {
+    const who = by ?? route()
+    if (who === 'ask') { setAsking('solve'); return }
+    setAsking(''); setBusy('solve'); setError('')
+    try { await writeSolution(course, problem, who) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
   const [inked, setInked] = useState(0)
@@ -173,21 +181,22 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
   const written = (tab === 'problem' && typeset?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && typeset?.solution) || ''
   const reading = !!written && (practice || !(original ?? typeset!.doubt))
   const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
-  const toggleHint = () => { if (tip) setTip(false); else if (given?.list.length) setTip(true); else void hint() }
+  const toggleHint = () => { if (tip) { setTip(false); setAsking('') } else if (given?.list.length) setTip(true); else void hint() }
   const markDone = () => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }
   const undoing = { canUndo: h.undo, canRedo: h.redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
   const sizes = <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>
-  const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => setTip(false)} />
+  const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => { setTip(false); setAsking('') }} ask={asking === 'hint' && <Which device={inked ? 'Works offline. Cannot see what you wrote.' : 'Works offline. Knows less.'} onPick={by => void hint(by)} />} />
   return <main className={'study' + (phone ? ' phone' : '')}>
     <header className="bar">
       <HomeButton />
       <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
       <div className="where"><b>{marker.label} {marker.title}</b><span>{practice && 'AI practice, '}{pretty(file.name)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
-      {phone ? <button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button> : <>
+      {phone ? <><QuotaPill /><button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button></> : <>
       <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>
       <span className="pos">{at + 1} / {problems.length}</span>
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => go(link(problems[at + 1]), true)}><Icon name="next" /></button>
       <button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
+      <QuotaPill />
       <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button>
       <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button></>}
     </header>
@@ -203,7 +212,7 @@ function Desk({ course, files, problems, problem, onAccount }: { course: NonNull
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
         {!text && !practice && <Board pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
         {tab === 'check' && <Explain place={`${problem.key}/check`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}` }}><Checks list={checks ?? []} /></Explain>}
-        {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} />}
+        {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} ask={asking === 'solve' && <Which device="Works offline. Often makes mistakes in longer problems." onPick={by => void solve(by)} />} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
         {!phone && tips}
       </section>
@@ -231,7 +240,7 @@ function Apart({ file }: { file: FileRec }) {
 }
 
 /** The hints for this problem, below it, so that problem, hint and work are visible together. */
-function Tips({ list, busy, blocked, onAsk, onClose }: { list: HintRec['list']; busy: boolean; blocked: boolean; onAsk: () => void; onClose: () => void }) {
+function Tips({ list, busy, blocked, onAsk, onClose, ask }: { ask: React.ReactNode; list: HintRec['list']; busy: boolean; blocked: boolean; onAsk: () => void; onClose: () => void }) {
   const [i, setI] = useState(list.length - 1)
   useEffect(() => setI(list.length - 1), [list.length])
   const h = list[Math.min(i, list.length - 1)], swipe = useSwipeDown(onClose)
@@ -239,8 +248,8 @@ function Tips({ list, busy, blocked, onAsk, onClose }: { list: HintRec['list']; 
     <header {...swipe}><Icon name="bulb" size={18} /><b>Hint{list.length > 1 ? ` ${i + 1} of ${list.length}` : ''}</b>
       {list.length > 1 && <><button className="icon" aria-label="Earlier hint" disabled={i < 1} onClick={() => setI(i - 1)}><Icon name="back" size={18} /></button><button className="icon" aria-label="Later hint" disabled={i >= list.length - 1} onClick={() => setI(i + 1)}><Icon name="next" size={18} /></button></>}
       <span className="grow" /><button className="icon" aria-label="Close hints" onClick={onClose}><Icon name="close" size={18} /></button></header>
-    <div className="tip-text" aria-live="polite">{busy ? <p>Reading your work</p> : h && <Rich text={h.text} />}</div>
-    {!busy && <footer><button disabled={blocked} onClick={onAsk}>Another hint</button><span className="fine">Uses one AI request. Hints can be wrong.</span></footer>}
+    <div className="tip-text" aria-live="polite">{busy ? <p>Thinking of a hint</p> : ask || (h && <Rich text={h.text} />)}</div>
+    {!busy && !ask && <footer><button disabled={blocked} onClick={onAsk}>Another hint</button><span className="fine">{h?.model.startsWith('device:') ? 'From an AI on a device, without your writing. Often wrong.' : <>Uses one AI request<Left before=", " />. Hints can be wrong.</>}</span></footer>}
   </aside>
 }
 
@@ -259,7 +268,7 @@ function Checks({ list }: { list: CheckRec[] }) {
   </div>
 }
 
-function NoSolution({ ai, busy, blocked, onAsk }: { ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {
-  if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Explain place={`${ai.id}/ai`} where={{ courseId: ai.courseId, title: 'Solution' }}><Rich text={ai.text} /></Explain><p className="fine">Model: {ai.model}</p><button disabled={blocked} onClick={onAsk}>{busy ? 'Writing' : 'Write it again'}</button></div>
-  return <div className="read"><h3>No official solution</h3><p>This course has none for this problem. The AI can write one for you, and it will be marked as unofficial.</p><button className="main" disabled={blocked} onClick={onAsk}>{busy ? 'Writing the solution' : 'Write a solution with AI'}</button></div>
+function NoSolution({ ai, busy, blocked, onAsk, ask }: { ask: React.ReactNode; ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {
+  if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Explain place={`${ai.id}/ai`} where={{ courseId: ai.courseId, title: 'Solution' }}><Rich text={ai.text} /></Explain><p className="fine">Model: {modelName(ai.model)}</p>{ask || <button disabled={blocked} onClick={onAsk}>{busy ? 'Writing' : 'Write it again'}</button>}</div>
+  return <div className="read"><h3>No official solution</h3><p>This course has none for this problem. The AI can write one for you, and it will be marked as unofficial.<Left before=" AI requests: " /></p>{ask || <button className="main" disabled={blocked} onClick={onAsk}>{busy ? 'Writing the solution' : 'Write a solution with AI'}</button>}</div>
 }

@@ -61,6 +61,14 @@ export function App() {
   const [, a, id, b, c, d] = route.split('/').map(s => decodeURIComponent(s))
   const key = `${user?.id ?? 'local'}`
   const studying = a === 'c' ? id : ''
+  // Keeps the number of AI requests true when another device used some, or a new day began.
+  useEffect(() => {
+    if (!user) return
+    let last = 0
+    const ask = () => { if (document.visibilityState === 'visible' && navigator.onLine && Date.now() - last > 5 * 60_000) { last = Date.now(); void backend.limits().catch(() => { last = 0 }) } }
+    ask(); document.addEventListener('visibilitychange', ask); addEventListener('online', ask)
+    return () => { document.removeEventListener('visibilitychange', ask); removeEventListener('online', ask) }
+  }, [user?.id])
   useEffect(() => (studying ? countTime(studying) : undefined), [studying, user?.id])
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
