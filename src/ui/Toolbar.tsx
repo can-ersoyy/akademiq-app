@@ -22,7 +22,7 @@ export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: 
       <button className="icon" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><Icon name="undo" /></button>
       <button className="icon" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><Icon name="redo" /></button>
       <button className="icon" aria-label="Fit to width" title="Fit to width" onClick={onFit}><Icon name="fit" /></button>
-      <button className="icon" aria-label="Pen settings" title="Pen settings" onClick={() => setSettings(true)}><Icon name="gear" /></button>
+      <button className="icon" aria-label="Pen settings" title="Pen settings" onClick={() => setSettings(true)}><Icon name="sliders" /></button>
     </div>
     {settings && <Sheet title="Pen settings" onClose={() => setSettings(false)}><PenSettings /></Sheet>}
   </div>
