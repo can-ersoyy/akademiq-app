@@ -262,6 +262,13 @@ describe('spaced repetition', async () => {
     expect(next(forgotten, 'c', 'x', 'got', now).days).toBe(1)
     expect(next(next(forgotten, 'c', 'x', 'again', now), 'c', 'x', 'got', now).factor).toBe(1.3)
   })
+  it('hard keeps the item near, and the difficulty grows with easy', () => {
+    const base = { id: 'x', courseId: 'c', due: '2026-12-24', days: 7, n: 2, factor: 2.2, at: 1 }
+    const hard = next(base, 'c', 'x', 'hard', now)
+    expect(hard.days).toBe(9); expect(hard.factor).toBeCloseTo(2.09)
+    expect(next({ ...base, days: 1 }, 'c', 'x', 'hard', now).days).toBe(1)
+    expect(next(base, 'c', 'x', 'easy', now).factor).toBeCloseTo(2.31)
+  })
   it('lists what is due first, then what is new, and answering keeps it away', async () => {
     db.openAccount('u' + Math.random())
     await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 })

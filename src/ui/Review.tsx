@@ -24,18 +24,20 @@ export function Review({ courseId }: { courseId: string }) {
     <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${courseId}`)}><Icon name="back" /></button></header>
     <div className="course-in narrow">
       <h1>Review</h1>
+      <p className="fine">{items.filter(x => x.review).length} to repeat · {items.filter(x => !x.review).length} new</p>
       {item ? <section className="review">
-        <p className="fine">{i + 1} of {items.length}{!item.review ? ' · new' : ''}{item.href && <> · <a href={item.href}>To the topic</a></>}</p>
+        <p className="fine">{i + 1} of {items.length}{item.review ? ` · last interval ${item.review.days === 1 ? '1 day' : `${item.review.days} days`}` : ' · new'}{item.href && <> · <a href={item.href}>To the topic</a></>}</p>
         <div className="card question"><Rich text={item.q} /></div>
         {open && <div className="card answer"><Content text={item.a} images={[]} /></div>}
         {open ? <div className="row">
           <button className="danger" onClick={() => grade('again')}>Forgotten</button>
+          <button onClick={() => grade('hard')}>Hard</button>
           <button onClick={() => grade('got')}>Got it</button>
           <button className="main" onClick={() => grade('easy')}>Easy</button>
         </div> : <div className="row"><button className="main" onClick={() => setOpen(true)}>Show answer</button></div>}
         <p className="fine">Forgotten items come back today. Remembered ones take longer each time, so they come back shortly before they would be forgotten.</p>
       </section>
-      : <p>Nothing to review now. Cards and explained terms come back here — read a chapter or explain a term to add more.</p>}
+      : <p>Nothing to repeat now. Cards and explained terms come back here — read a chapter or explain a term to add more.</p>}
     </div>
   </main>
 }

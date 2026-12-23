@@ -8,8 +8,8 @@ import type { ReviewRec } from './types'
  * forgotten. Every item keeps its own schedule. It syncs, so every device knows what is due today.
  */
 
-/** How an item was remembered: not at all, with effort, or easily. */
-export type Grade = 'again' | 'got' | 'easy'
+/** How an item was remembered: not at all, with effort, remembered, or easily. */
+export type Grade = 'again' | 'hard' | 'got' | 'easy'
 export const idOf = {
   card: (lessonId: string, i: number) => `card:${lessonId}:${i}`,
   term: (termId: string) => `term:${termId}`,
@@ -23,9 +23,9 @@ export function next(prev: ReviewRec | undefined, courseId: string, id: string, 
   // The first time it is shown counts as remembered: tomorrow, or in 3 days if it was easy.
   if (!prev) return { id, courseId, due: later(today, g === 'easy' ? 3 : 1), days: g === 'easy' ? 3 : 1, n: 1, factor: Math.min(3, g === 'easy' ? 2.2 * 1.05 : 2.2), at: Date.now() }
   if (g === 'again') return { id, courseId, due: today, days: 0, n: 0, factor: Math.max(1.3, prev.factor * 0.6), at: Date.now() }
-  const factor = Math.min(3, g === 'easy' ? prev.factor * 1.05 : prev.factor)
-  // The second time always waits 3 days: 1, then 3, 7, 15 and so on, until it is half a year.
-  const days = Math.min(180, prev.n < 1 ? (g === 'easy' ? 3 : 1) : Math.max(3, Math.round(prev.days * factor)))
+  const factor = Math.min(3, g === 'easy' ? prev.factor * 1.05 : g === 'hard' ? prev.factor * 0.95 : prev.factor)
+  // The second time always waits 3 days: 1, then 3, 7, 15 and so on, until it is half a year. Hard takes a shorter step.
+  const days = Math.min(180, prev.n < 1 ? (g === 'easy' ? 3 : 1) : g === 'hard' ? Math.max(1, Math.round(prev.days * factor * 0.6)) : Math.max(3, Math.round(prev.days * factor)))
   return { ...prev, due: later(today, days), days, n: prev.n + 1, factor, at: Date.now() }
 }
 
