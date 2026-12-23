@@ -20,6 +20,7 @@ import { Lab } from './Lab'
 import { NewCourse } from './NewCourse'
 import { Review } from './Review'
 import { Search } from './Search'
+import { FormulaSheet } from './FormulaSheet'
 import { StorageNote } from './Saved'
 import { Settings } from './Settings'
 import { SplitEditor } from './SplitEditor'
@@ -102,6 +103,7 @@ export function App() {
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
     else if (b === 'review') page = <Review key={key + id} courseId={id} />
     else if (b === 'search') page = <Search key={key + id} courseId={id} />
+    else if (b === 'sheet') page = <FormulaSheet key={key + id} courseId={id} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
   return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /></>

@@ -8,6 +8,7 @@ import { HomeButton } from './Main'
 import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog, Loading, useFirstSync } from './Home'
 import { go, useLive } from './hooks'
+import { ankiFile, cards } from '../lib/anki'
 import { inPoints, link } from './steps'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { ExamPlan } from './Plan'
@@ -137,11 +138,24 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
   const [info, setInfo] = useState(course.info ?? '')
   const [sure, setSure] = useState(false)
   const [keep, setKeep] = useState('')
+  const [note, setNote] = useState('')
+  const anki = async () => {
+    setNote('')
+    const [lessons, terms] = await Promise.all([db.list('lesson', course.id), db.list('term', course.id)])
+    const rows = cards(lessons, terms)
+    if (!rows.length) { setNote('No questions yet: read a chapter or explain a term first.'); return }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/tab-separated-values' }))
+    a.download = ankiFile(course.title); a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+  }
   return <Sheet title="Course options" onClose={onClose}>
     <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title, info: info.trim() }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><label>About this course<textarea rows={3} value={info} onChange={e => setInfo(e.target.value)} /></label><button>Save</button></form>
     <label>Day of the exam<input type="date" value={course.exam ?? ''} onChange={e => { void db.put('course', { ...course, exam: e.target.value || undefined }); syncSoon() }} /></label>
     <p className="fine">With a day of the exam, the topics get a plan for each day.</p>
     <label>Language in which AI writes this course<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
+    <button onClick={() => go(`/c/${course.id}/sheet`)}>Formula sheet to print</button>
+    <button onClick={() => void anki()}>Questions for Anki</button>{note && <p className="fine">{note}</p>}
     <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
     <button onClick={() => void archive(course.id, !course.archived).then(() => { onClose(); if (!course.archived) go('/') })}>{course.archived ? 'Bring back from the archive' : 'Move to the archive'}</button>
     {!course.archived && <p className="fine">Archived courses move out of the way, into a section below your courses. Everything in them stays.</p>}

@@ -166,6 +166,20 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('questions for Anki', async () => {
+  const { cards, ankiFile } = await import('../src/lib/anki')
+  const lesson = { id: 'c/t1', sections: [{ kind: 'explanation' as const, text: 'x' }], cards: [{ q: 'What is **w**?\nwith a second line', a: 'A weight.\n```plot\nbroken\n```' }], images: [], model: 'm', at: 1 } as any
+  const term = { id: 't', courseId: 'c', place: 'p#0', start: 0, quote: 'q', term: 'gradient', around: '', text: 'Slope of\nthe loss.', model: 'm', at: 1 } as any
+  it('are the cards and terms, one line each, with newlines made readable', () => {
+    expect(cards([lesson], [term])).toEqual([
+      'What is **w**?<br>with a second line\tA weight.\takademiq',
+      'gradient\tSlope of<br>the loss.\takademiq',
+    ])
+    expect(cards([], [])).toEqual([])
+    expect(ankiFile('Linear algebra I')).toBe('anki - Linear algebra I.txt')
+  })
+})
+
 describe('finding in a course', async () => {
   const { find } = await import('../src/lib/search')
   const what = {
