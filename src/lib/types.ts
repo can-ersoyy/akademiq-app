@@ -42,6 +42,8 @@ export interface CourseRec {
   langs?: string[]
   /** Written by the AI on a device, not by the cloud. */
   by?: 'device'
+  /** The day of the exam, as YYYY-MM-DD. The plan for each day is made from it. */
+  exam?: string
   /** What the person says about the course. The AI takes it into account. */
   info?: string
   /** False if the person does not want AI to write this course. */

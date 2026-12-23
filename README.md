@@ -78,7 +78,7 @@ Ideas, not promises. The order inside each group is roughly by value for studyin
 
 **Studying**
 - [x] Spaced repetition: questions and explained terms come back shortly before they are forgotten
-- [ ] Study plan: enter the exam date and get a plan for each day, adjusted to what is done
+- [x] Study plan: enter the exam date and get a plan for each day, adjusted to what is done
 - [ ] Weak spots: find the topics where checks and mock exams lost points, and practise exactly those
 - [ ] aka reads all lecture pages, not only the topics written from them, and names the page
 - [ ] Talk to aka by voice

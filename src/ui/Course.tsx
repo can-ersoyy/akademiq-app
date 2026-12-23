@@ -10,6 +10,7 @@ import { ACCEPT, ImportDialog, Loading, useFirstSync } from './Home'
 import { go, useLive } from './hooks'
 import { inPoints, link } from './steps'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
+import { ExamPlan } from './Plan'
 import { ExamLink } from './Exam'
 import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
@@ -51,6 +52,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       <nav className="tabs" aria-label="Parts of the course">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
       {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && !course.archived && <WriterPanel course={course} />}
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
+      {active === '' && plan && !course.archived && <ExamPlan course={course} plan={plan} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
       {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} />}
@@ -137,6 +139,8 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
   const [keep, setKeep] = useState('')
   return <Sheet title="Course options" onClose={onClose}>
     <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title, info: info.trim() }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><label>About this course<textarea rows={3} value={info} onChange={e => setInfo(e.target.value)} /></label><button>Save</button></form>
+    <label>Day of the exam<input type="date" value={course.exam ?? ''} onChange={e => { void db.put('course', { ...course, exam: e.target.value || undefined }); syncSoon() }} /></label>
+    <p className="fine">With a day of the exam, the topics get a plan for each day.</p>
     <label>Language in which AI writes this course<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
     <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
     <button onClick={() => void archive(course.id, !course.archived).then(() => { onClose(); if (!course.archived) go('/') })}>{course.archived ? 'Bring back from the archive' : 'Move to the archive'}</button>

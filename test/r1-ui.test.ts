@@ -166,6 +166,28 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('the plan for the exam', async () => {
+  const { examPlan } = await import('../src/lib/plan')
+  const now = new Date('2026-12-23T12:00')
+  it('spreads the open topics over the days, in order, and keeps the last days for repeating', () => {
+    const topics = [1, 2, 3, 4, 5, 6].map(n => ({ id: `t${n}`, title: `T${n}`, work: 4 }))
+    const plan = examPlan('2026-12-31', topics, now)
+    expect(plan).toHaveLength(8)
+    expect(plan[0]).toMatchObject({ day: '2026-12-23', items: [{ id: 't1' }] })
+    expect(plan.slice(0, 6).map(d => d.items.map(i => i.id))).toEqual([['t1'], ['t2'], ['t3'], ['t4'], ['t5'], ['t6']])
+    expect(plan[6].note).toContain('Repeat'); expect(plan[7].items).toEqual([])
+  })
+  it('puts small topics on one day and heavy ones alone, and leaves out what is done', () => {
+    const plan = examPlan('2026-12-25', [{ id: 'a', title: 'A', work: 1 }, { id: 'b', title: 'B', work: 2 }, { id: 'c', title: 'C', work: 9 }, { id: 'd', title: 'D', work: 0 }], now)
+    expect(plan.map(d => d.items.map(i => i.id))).toEqual([['a', 'b'], ['c']])
+    expect(examPlan('2026-12-23', [{ id: 'a', title: 'A', work: 1 }], now)).toEqual([])
+  })
+  it('is only repeating when everything is worked through', () => {
+    const plan = examPlan('2026-12-27', [{ id: 'a', title: 'A', work: 0 }, { id: 'b', title: 'B', work: 0 }], now)
+    expect(plan.map(d => d.note?.slice(0, 6))).toEqual(['Repeat', 'Repeat'])
+  })
+})
+
 describe('spaced repetition', async () => {
   const db = await import('../src/lib/db'), { answer, idOf, next, queue } = await import('../src/lib/review')
   const now = new Date('2026-12-23T12:00')
