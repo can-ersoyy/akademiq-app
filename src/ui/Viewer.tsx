@@ -37,9 +37,13 @@ const moodleOf = (key?: string | null) => { const [host, id] = key?.split('/') ?
 export function OtherFile({ file }: { file: FileRec }) { return isVideo(file) ? <VideoCard file={file} /> : <OpenFile file={file} /> }
 
 function VideoCard({ file }: { file: FileRec }) {
+  const [note, setNote] = useState('')
+  // Videos from earlier versions are still stored, so they can be taken out as a file.
+  const save = async () => { setNote('Getting the file'); try { const url = URL.createObjectURL(await openFile(file.sha)), a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); setNote('') } catch { setNote('The file is not on this device and could not be loaded.') } }
   const d = useLive(async () => ({ url: moodleOf((await db.get('course', file.courseId))?.moodleKey) }), ['course'], [file.courseId])
   return <div className="read"><section className="video-card"><h2>{pretty(file.name)}</h2><p>Videos are watched on the page of the university, not in akademiq.</p>
-    {d && (d.url ? <><p><a className="button main-link" href={d.url} target="_blank" rel="noreferrer">Watch in Moodle</a></p>{file.folder && file.folder !== 'Added files' && <p className="fine">You find it there under “{file.folder.split('/').pop()}”.</p>}</> : <p>akademiq does not know the Moodle page of this course. Open your course in Moodle and look for “{file.name}”.</p>)}</section></div>
+    {d && (d.url ? <><p><a className="button main-link" href={d.url} target="_blank" rel="noreferrer">Watch in Moodle</a></p>{file.folder && file.folder !== 'Added files' && <p className="fine">You find it there under “{file.folder.split('/').pop()}”.</p>}</> : <p>akademiq does not know the Moodle page of this course. Open your course in Moodle and look for “{file.name}”.</p>)}
+    {file.size > 0 && /^video\//.test(file.mime) && <p><button className="text" onClick={() => void save()}>Save the stored video as a file</button> <span className="fine" role="status">{note}</span></p>}</section></div>
 }
 
 function OpenFile({ file }: { file: FileRec }) {

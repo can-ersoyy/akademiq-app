@@ -54,7 +54,7 @@ Cloudflare builds and deploys every push to `main` (build command `npm run build
 The AI keys are Worker secrets named `GEMINI_API_KEY` and `OPENROUTER_API_KEY`. Never put them in this repo.
 After adding a file to `migrations/`, run `npx wrangler d1 migrations apply akademiq --remote`.
 
-The `Test` action runs the logic tests and a build.
+`npm run build` also runs the logic tests, so a failing test stops a release.
 
 ## Develop
 

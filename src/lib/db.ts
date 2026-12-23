@@ -217,6 +217,8 @@ export async function adoptLocal(): Promise<number> {
       const has = new Set((await run(d => d.getAllKeys('blobs'), to)) as string[])
       if (files.some(k => !has.has(k as string))) throw new Error('Files are missing')
       await run(d => arrive(d, rows, has), to)
+      // An import that was interrupted goes on in the account.
+      for (const r of rows) if (r.kind === 'course') { const k = `import:${r.id}`, job = await run(d => d.get('meta', k), from); if (job && !(await run(d => d.get('meta', k), to))) await run(d => d.put('meta', job, k), to) }
       if (!(await run(d => clear(d, rows, files), from))) break
     }
     fault('move', null)
@@ -260,5 +262,7 @@ async function clear(d: IDBPDatabase, rows: Row[], files: IDBValidKey[]): Promis
 }
 export async function localCourseCount(): Promise<number> {
   if (indexedDB.databases && !(await indexedDB.databases()).some(d => d.name === 'akademiq-local')) return 0
-  return (await run(d => d.getAllFromIndex('records', 'kind', 'course'), signedOut())).filter(r => !r.data.deleted).length
+  const rows: Row[] = await run(d => d.getAll('records'), signedOut()), courses = rows.filter(r => r.kind === 'course')
+  // Handwriting without its course comes from a window that was still open, signed out, when the course moved.
+  return courses.filter(r => !(r.data as { deleted?: boolean }).deleted).length || (rows.some(r => r.kind === 'ink' && !courses.some(c => c.id === r.courseId)) ? 1 : 0)
 }
