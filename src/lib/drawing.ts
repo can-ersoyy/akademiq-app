@@ -88,6 +88,7 @@ export function right(t: Task, v: Visual): boolean {
     const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(.02, Math.abs(b) * .03)
     return !!t.curves && v.plot.curves.length === t.curves.length && t.curves.every(ps => v.plot.curves.some(c => ps.every(([x, y]) => x >= v.plot.x[0] - 1e-9 && x <= v.plot.x[1] + 1e-9 && near(c.f(x), y))))
   }
+  if (v.kind !== 'diagram') return false
   const { nodes, edges } = v.diagram
   const reach = (id: string) => { const seen = new Set<string>(), go = [id]; for (let n = go.pop(); n !== undefined; n = go.pop()) for (const e of edges) if (e.from === n && !seen.has(e.to)) { seen.add(e.to); go.push(e.to) } return seen }
   const way = ([a, b]: [RegExp, RegExp]) => nodes.some(n => a.test(n.label) && nodes.some(m => m.id !== n.id && b.test(m.label) && reach(n.id).has(m.id)))

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
-import type { Diagram, Plot, Visual as Any } from '../lib/visuals'
+import { formula, type Chart, type Diagram, type Plot, type Visual as Any } from '../lib/visuals'
 
 // The first hues of the validated chart palette, in fixed order.
 const HUES = ['var(--h0)', 'var(--h1)', 'var(--h2)', 'var(--h3)']
@@ -13,8 +13,27 @@ function useWidth() {
   return [ref, w] as const
 }
 export default function Visual({ v }: { v: Any }) {
-  const [ref, w] = useWidth(), title = v.kind === 'plot' ? v.plot.title : v.diagram.title
-  return <figure className="visual"><div ref={ref}>{w > 0 && (v.kind === 'plot' ? <PlotView p={v.plot} w={w} /> : <DiagramView d={v.diagram} w={w} />)}</div>{title && <figcaption>{title}</figcaption>}</figure>
+  const [ref, w] = useWidth(), [over, setOver] = useState<Record<string, number>>({})
+  // The curves are built anew when a slider moves.
+  const plot = useMemo(() => {
+    if (v.kind !== 'plot') return null
+    if (!v.plot.vars) return v.plot
+    const given = { ...Object.fromEntries(v.plot.vars.map(s => [s.name, s.value])), ...over }
+    return { ...v.plot, curves: v.plot.curves.map(c => ({ ...c, f: formula(c.raw, given) ?? c.f })) }
+  }, [v, over])
+  const title = v.kind === 'diagram' ? v.diagram.title : v.kind === 'chart' ? v.chart.title : v.plot.title
+  return <figure className="visual"><div ref={ref}>{w > 0 && (v.kind === 'chart' ? <ChartView c={v.chart} /> : plot && <PlotView p={plot} w={w} /> || v.kind === 'diagram' && <DiagramView d={v.diagram} w={w} />)}</div>
+    {title && <figcaption>{title}</figcaption>}
+    {v.kind === 'plot' && !!v.plot.vars && <div className="sliders">{v.plot.vars.map(s => <label key={s.name}><span>{s.name} = {short(over[s.name] ?? s.value)}</span><input type="range" min={s.min} max={s.max} step={(s.max - s.min) / 100} value={over[s.name] ?? s.value} aria-label={`Slider ${s.name}`} onChange={e => setOver(o => ({ ...o, [s.name]: Number(e.target.value) }))} /></label>)}</div>}
+  </figure>
+}
+
+/** A few numbers that belong to names. */
+function ChartView({ c }: { c: Chart }) {
+  const top = Math.max(...c.bars.map(b => Math.abs(b.value))) || 1
+  return <div className="chart" role="img" aria-label={`Chart. ${c.title}. ${c.bars.map(b => `${b.name}: ${short(b.value)}`).join(', ')}`}>
+    {c.bars.map(b => <div key={b.name} className="row"><span className="name">{b.name}</span><span className="meter"><i style={{ width: `${(Math.abs(b.value) / top) * 100}%` }} /></span><span className="value">{short(b.value)}{c.unit}</span></div>)}
+  </div>
 }
 
 const nice = (span: number, n: number) => { const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p }

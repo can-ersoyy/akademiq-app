@@ -2,20 +2,21 @@
  * Visuals that the AI describes and akademiq draws. A plot is calculated from its formula, so its shape
  * is exact. Whatever cannot be read is left out: no picture is better than a wrong one.
  */
-export interface Plot { title: string; x: [number, number]; y?: [number, number]; xlabel: string; ylabel: string; curves: { name: string; dash: boolean; f: (x: number) => number }[]; points: { x: number; y: number; name: string }[]; lines: { x: number; name: string }[] }
+export interface Plot { title: string; x: [number, number]; y?: [number, number]; xlabel: string; ylabel: string; curves: { name: string; dash: boolean; raw: string; f: (x: number) => number }[]; points: { x: number; y: number; name: string }[]; lines: { x: number; name: string }[]; vars?: { name: string; value: number; min: number; max: number }[] }
 export interface Diagram { title: string; down: boolean; nodes: { id: string; label: string; strong: boolean }[]; edges: { from: string; to: string; label: string; dash: boolean }[] }
-export type Visual = { kind: 'plot'; plot: Plot } | { kind: 'diagram'; diagram: Diagram }
+export interface Chart { title: string; unit: string; bars: { name: string; value: number }[] }
+export type Visual = { kind: 'plot'; plot: Plot } | { kind: 'diagram'; diagram: Diagram } | { kind: 'chart'; chart: Chart }
 
-/** ```plot, ```diagram and ```tip blocks in the text of a chapter. */
-export const BLOCK = /^[ \t]*```[ \t]*(plot|diagram|tip)[ \t]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm
+/** ```plot, ```diagram, ```chart and ```tip blocks in the text of a chapter. */
+export const BLOCK = /^[ \t]*```[ \t]*(plot|diagram|chart|tip)[ \t]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm
 
 const FUNCTIONS: Record<string, (...a: number[]) => number> = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, arctan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, exp: Math.exp, ln: Math.log, log: Math.log, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, sign: Math.sign,
   max: Math.max, min: Math.min, sigmoid: x => 1 / (1 + Math.exp(-x)), relu: x => Math.max(0, x), step: x => (x >= 0 ? 1 : 0), if: (c, a, b) => (c ? a : b), pow: Math.pow,
 }
 type Fn = (x: number) => number
-/** Reads a formula in x. Never runs it as code. null: it uses something unknown. */
-export function formula(text: string): Fn | null {
+/** Reads a formula in x, with fixed numbers under their own names. Never runs it as code. null: it uses something unknown. */
+export function formula(text: string, vars?: Record<string, number>): Fn | null {
   const src = text.replace(/\*\*/g, '^').replace(/[−–]/g, '-').replace(/[·×]/g, '*').replace(/π/g, 'pi').replace(/^\s*(?:y|f\(x\))\s*=(?!=)/, '')
   const tokens = src.match(/\d+\.?\d*(?:e[+-]?\d+(?![a-z]))?|\.\d+|[a-z][a-z0-9]*|<=|>=|[-+*/^(),<>]|\S/gi) ?? []
   let i = 0
@@ -35,6 +36,7 @@ export function formula(text: string): Fn | null {
     if (n === 'x') return x => x
     if (n === 'pi') return () => Math.PI
     if (n === 'e') return () => Math.E
+    if (vars && Object.hasOwn(vars, n)) { if (!Number.isFinite(vars[n])) throw 0; const v = vars[n]!; return () => v }
     const f = Object.hasOwn(FUNCTIONS, n) ? FUNCTIONS[n] : undefined
     if (!f) throw 0
     need('('); const args = [compare()]; while (eat(',')) args.push(compare()); need(')')
@@ -53,11 +55,18 @@ export function readVisual(kind: string, body: string): Visual | null {
   try { o = JSON.parse(body.replace(/,\s*([\]}])/g, '$1')) } catch { return null }
   if (!o || typeof o !== 'object') return null
   if (kind === 'plot') {
-    const x = range(o.x), raw = list(o.curves).slice(0, 4), curves = raw.map(c => ({ name: str(c.name, 40), dash: !!c.dash, f: formula(str(c.f, 300)) }))
+    const x = range(o.x), vars = list(o.vars).slice(0, 3).map(v => ({ name: str(v.name, 12), value: num(v.value), min: num(v.min), max: num(v.max) })).filter(s => s.name && /^[a-z]$/i.test(s.name) && !/^(x|e|pi)$/i.test(s.name) && Number.isFinite(s.value) && s.max > s.min).map(s => ({ ...s, min: Math.min(s.min, s.value), max: Math.max(s.max, s.value) }))
+    const given = Object.fromEntries(vars.map(v => [v.name, v.value])), raws = list(o.curves).slice(0, 4)
+    const curves = raws.map(c => { const raw = str(c.f, 300); return { name: str(c.name, 40), dash: !!c.dash, raw, f: formula(raw, given) } })
     if (!x || !curves.length || curves.some(c => !c.f)) return null
     // A curve that has hardly any values in this range was meant differently.
     for (const c of curves) { let ok = 0; for (let i = 0; i <= 40; i++) if (Number.isFinite(c.f!(x[0] + ((x[1] - x[0]) * i) / 40))) ok++; if (ok < 8) return null }
-    return { kind: 'plot', plot: { title: str(o.title, 120), x, y: range(o.y), xlabel: str(o.xlabel, 40), ylabel: str(o.ylabel, 40), curves: curves as Plot['curves'], points: list(o.points).map(p => ({ x: num(p.x), y: num(p.y), name: str(p.name, 40) })).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).slice(0, 12), lines: list(o.lines).map(l => ({ x: num(l.x), name: str(l.name, 40) })).filter(l => Number.isFinite(l.x)).slice(0, 4) } }
+    return { kind: 'plot', plot: { title: str(o.title, 120), x, y: range(o.y), xlabel: str(o.xlabel, 40), ylabel: str(o.ylabel, 40), curves: curves as Plot['curves'], points: list(o.points).map(p => ({ x: num(p.x), y: num(p.y), name: str(p.name, 40) })).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).slice(0, 12), lines: list(o.lines).map(l => ({ x: num(l.x), name: str(l.name, 40) })).filter(l => Number.isFinite(l.x)).slice(0, 4), ...(vars.length ? { vars } : {}) } }
+  }
+  if (kind === 'chart') {
+    const bars = list(o.bars).slice(0, 12).map(b => ({ name: str(b.name, 40), value: num(b.value) })).filter(b => b.name && Number.isFinite(b.value))
+    if (!bars.length) return null
+    return { kind: 'chart', chart: { title: str(o.title, 120), unit: str(o.unit, 12), bars } }
   }
   const nodes = list(o.nodes).map(n => ({ id: str(n.id), label: str(n.label || n.id, 80), strong: !!n.strong })).filter(n => n.id), ids = new Set(nodes.map(n => n.id))
   const edges = list(o.edges).map(e => ({ from: str(e.from), to: str(e.to), label: str(e.label, 50), dash: !!e.dash }))

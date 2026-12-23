@@ -40,7 +40,12 @@ A tip helps to remember, to calculate faster, to check a result or to avoid a tr
 \`\`\`plot
 {"title": "LeakyReLU lets small negative values through", "x": [-3, 3], "xlabel": "x", "ylabel": "f(x)", "curves": [{"f": "max(0,x)", "name": "ReLU"}, {"f": "max(0.1*x,x)", "name": "LeakyReLU", "dash": true}], "points": [{"x": 0, "y": 0, "name": "kink"}], "lines": []}
 \`\`\`
-A plot draws functions of x. "f" uses only x, numbers, pi, e, + - * / ^, comparisons and these functions: sin cos tan exp ln log2 log10 sqrt abs max min tanh sigmoid relu step if(condition,a,b). Put in numbers for all parameters. At most 4 curves. "y": [from, to], "points" and "lines" (vertical, with "x" and "name") are optional.
+A plot draws functions of x. "f" uses only x, numbers, pi, e, + - * / ^, comparisons and these functions: sin cos tan exp ln log2 log10 sqrt abs max min tanh sigmoid relu step if(condition,a,b). Put in numbers for all parameters. At most 4 curves. "y": [from, to], "points" and "lines" (vertical, with "x" and "name") are optional. To show what a parameter does, add up to 2 sliders: "vars": [{"name": "a", "value": 1, "min": 0, "max": 3}] — the formulas may then use the name of a slider as a fixed number, like "a*x^2".
+
+\`\`\`chart
+{"title": "How long each step took", "unit": " ms", "bars": [{"name": "Forward", "value": 12}, {"name": "Backward", "value": 34}, {"name": "Update", "value": 3}]}
+\`\`\`
+A chart puts a few numbers next to their names, as bars. "unit" is optional. Use it for data that belongs to categories, never for values over time or of a formula — that is a plot.
 
 \`\`\`diagram
 {"title": "One training step", "dir": "right", "nodes": [{"id": "a", "label": "Forward pass"}, {"id": "b", "label": "Loss"}, {"id": "c", "label": "Backward pass", "strong": true}], "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c", "label": "gradient"}]}

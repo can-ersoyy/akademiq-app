@@ -186,6 +186,23 @@ describe('backup of everything', async () => {
   })
 })
 
+describe('more visuals', async () => {
+  const { readVisual, formula } = await import('../src/lib/visuals')
+  it('a chart shows a few numbers with their names', () => {
+    const v = readVisual('chart', '{"title":"Steps","unit":" ms","bars":[{"name":"Forward","value":12},{"name":"Bad","value":null},{"name":"","value":2},{"name":"Backward","value":34}]}')
+    expect(v && v.kind === 'chart' && v.chart.bars.map(b => b.name)).toEqual(['Forward', 'Backward'])
+    expect(readVisual('chart', '{"bars":[]}')).toBe(null)
+  })
+  it('a plot can have sliders, and the formula follows them', () => {
+    const v = readVisual('plot', '{"title":"Parabola","x":[-3,3],"curves":[{"f":"a*x^2","name":"f"}],"vars":[{"name":"a","value":1,"min":0,"max":3}]}')
+    expect(v && v.kind === 'plot' && v.plot.vars).toHaveLength(1)
+    const f = formula('a*x^2', { a: 2 })
+    expect(f!(3)).toBe(18)
+    expect(formula('a*x^2', { a: NaN })).toBe(null)
+    expect(readVisual('plot', '{"title":"P","x":[-3,3],"curves":[{"f":"a*x^2"}]}')).toBe(null)
+  })
+})
+
 describe('both languages next to each other', async () => {
   const { zipTexts } = await import('../src/lib/translate')
   it('go paragraph by paragraph, and the shorter side stays empty', () => {
