@@ -166,6 +166,26 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('weak spots', async () => {
+  const { statsOf } = await import('../src/lib/stats')
+  const file = (id: string): any => ({ id, courseId: 'c', name: id + '.pdf', folder: '', order: 1, sha: id, size: 1, mime: 'application/pdf', category: 'exercise', forId: null, markers: [{ id: '1', label: '1', title: 'T', points: 5, page: 1, y: 0 }], bands: [] })
+  it('are the topics that lost points, worst first, and only where something was checked', () => {
+    const input = {
+      courses: [{ id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 }],
+      files: [file('a')],
+      progress: [], times: [],
+      plans: [{ id: 'p', courseId: 'c', model: 'm', at: 1, topics: [{ id: 't1', title: 'Worst', summary: '', sources: [], problems: ['a/1'] }, { id: 't2', title: 'Middle', summary: '', sources: [], problems: [] }, { id: 't3', title: 'Good', summary: '', sources: [], problems: [] }] }],
+      checks: [
+        { id: '1', courseId: 'c', problemId: 'a/1', at: 2, score: 2, good: [], wrong: [], summary: '', model: 'm', official: false },
+        { id: '2', courseId: 'c', problemId: '', at: 3, score: 4.5, good: [], wrong: [], summary: '', model: 'm', official: false },
+      ],
+      attempts: [],
+    }
+    const s = statsOf(input as any, 'c')
+    expect(s.weak.map(t => t.id)).toEqual(['t1']); expect(s.weak[0].score).toBe(2)
+  })
+})
+
 describe('the plan for the exam', async () => {
   const { examPlan } = await import('../src/lib/plan')
   const now = new Date('2026-12-23T12:00')

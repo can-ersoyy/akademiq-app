@@ -13,6 +13,8 @@ export interface Stats {
   streak: number
   days: { day: string; seconds: number }[]
   courses: Part[]; kinds: Part[]; topics: Part[]
+  /** Topics that lost points, worst first. Practise exactly these. */
+  weak: Part[]
   exams: { id: string; courseId: string; title: string; at: number; points: number; max: number; percent: number }[]
   again: { problem: Problem; score: number }[]
 }
@@ -59,6 +61,7 @@ export function statsOf(all: Input, only: string | null, now = new Date()): Stat
     }),
     kinds: [part('exercises', 'Exercises', problems.filter(p => p.file.category === 'exercise')), part('exams', 'Past exams', problems.filter(p => p.file.category === 'exam'))].filter(k => k.all),
     topics: (plan?.topics ?? []).map(t => part(t.id, t.title, [...t.problems.flatMap(k => byKey.get(k) ?? []), ...problems.filter(p => p.file.topicId === t.id && isPractice(p.file))])),
+    weak: (plan?.topics ?? []).map(t => part(t.id, t.title, [...t.problems.flatMap(k => byKey.get(k) ?? []), ...problems.filter(p => p.file.topicId === t.id && isPractice(p.file))])).filter(t => t.score !== null && t.score <= 3 && t.all > 0).sort((a, b) => a.score! - b.score!).slice(0, 8),
     exams: mine(all.attempts ?? []).filter(a => !a.deleted && a.state === 'done').map(a => ({ a, t: totalOf(a) })).filter(x => !x.t.open).sort((x, y) => y.a.startedAt - x.a.startedAt).slice(0, 8).map(({ a, t }) => ({ id: a.id, courseId: a.courseId, title: pretty(a.file.name), at: a.startedAt, points: t.points, max: t.max, percent: t.percent })),
     again: [...newest.values()].filter(c => c.score <= 3 && byKey.has(c.problemId)).sort((a, b) => a.score - b.score || a.at - b.at).slice(0, 6).map(c => ({ problem: byKey.get(c.problemId)!, score: c.score })),
   }
