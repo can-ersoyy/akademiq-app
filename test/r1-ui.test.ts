@@ -166,6 +166,27 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('finding in a course', async () => {
+  const { find } = await import('../src/lib/search')
+  const what = {
+    courseId: 'c',
+    plan: { topics: [{ id: 't1', title: 'Gradient descent', summary: 'The update rule and the learning rate', sources: [], problems: [] }] },
+    lessons: [{ id: 'c/t1', sections: [{ kind: 'explanation', text: 'The learning rate decides how far each step goes.' }], cards: [], images: [], model: 'm', at: 1 }] as any[],
+    typesets: [{ id: 'a/1', courseId: 'c', sha: 's', solutionSha: '', text: '**1)** Compute one step of gradient descent.', solution: 'w becomes 0.8', images: [], doubt: false, model: 'm', at: 1 }] as any[],
+    terms: [{ id: 'x', courseId: 'c', place: 'p#0', start: 0, quote: 'q', term: 'learning rate', around: '', text: 'How far a step goes.', model: 'm', at: 1 }] as any[],
+    files: [{ id: 'f', courseId: 'c', path: '', name: 'Exercise 5.pdf', folder: 'Course', order: 1, sha: 'f', size: 1, mime: 'application/pdf', category: 'exercise', forId: null, markers: [], bands: [] }] as any[],
+  }
+  it('names first what says the word in its name, and every kind has its own way back', () => {
+    const hits = find('learning rate', what)
+    expect(hits.map(h => h.kind)).toEqual(['topic', 'term', 'chapter'])
+    expect(hits[1].title).toBe('learning rate'); expect(hits[2].href).toBe('#/c/c/t/t1')
+    expect(find('gradient', what).map(h => h.kind)).toEqual(['topic', 'problem'])
+    expect(find('exercise 5', what).map(h => h.kind)).toEqual(['file'])
+    expect(find('0.8', what).map(h => h.kind)).toEqual(['problem'])
+    expect(find('a', what)).toEqual([]); expect(find('  ', what)).toEqual([])
+  })
+})
+
 describe('weak spots', async () => {
   const { statsOf } = await import('../src/lib/stats')
   const file = (id: string): any => ({ id, courseId: 'c', name: id + '.pdf', folder: '', order: 1, sha: id, size: 1, mime: 'application/pdf', category: 'exercise', forId: null, markers: [{ id: '1', label: '1', title: 'T', points: 5, page: 1, y: 0 }], bands: [] })
