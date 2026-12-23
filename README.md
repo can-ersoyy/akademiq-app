@@ -62,7 +62,7 @@ After adding a file to `migrations/`, run `npx wrangler d1 migrations apply akad
     npx wrangler d1 migrations apply akademiq --local
     npm run build && npm run server   # http://localhost:8787
 
-`npx vitest run test/logic.test.ts` tests import, pen and merging. `test/api.test.ts` needs the server running.
+`npx vitest run test/logic.test.ts` tests import, pen and merging. `test/api.test.ts` needs the server running. `npm run test:browser` runs the app in a real browser with the sample files in `test/samples/`.
 `npx tsx test/survey.ts <unpacked course> 1` prints how a real course is sorted and split.
 
 Accounts need an invite link, which the owner creates in the settings.
@@ -100,6 +100,6 @@ Ideas, not promises. The order inside each group is roughly by value for studyin
 - [x] More visuals: function plots with sliders, small data charts, geometric sketches
 
 **Technical**
-- [ ] Browser tests with their own sample files in the `Test` action
+- [x] Browser tests with their own sample files in the `Test` action
 - [x] Remove the last leftovers of the former Android app: `/update/`, `bundle.ts`, `src/lib/update.ts` and the Capacitor packages. Installed old apps still use them to tell people to switch
 - [x] Larger plans with more courses, storage and AI requests
