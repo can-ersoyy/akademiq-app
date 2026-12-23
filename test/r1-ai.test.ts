@@ -333,6 +333,16 @@ describe('what the keys have left', () => {
     const g = panel.providers.gemini.find((m: any) => m.model.startsWith('gemini:'))
     expect(g.used).toBeGreaterThan(0)
   })
+  it('everyone hears what is left with their own limits', async () => {
+    up = (u: any) => (String(u).includes('/api/v1/key') ? key() : gem('hello'))
+    await post('ai', ask(chat, 0), FRIEND)
+    const r = await (await call('limits', FRIEND)).json() as any
+    expect(r.providers.openrouter).toEqual({ used: 7, limit: 50, remaining: 43 })
+    expect(r.providers.gemini.some((g: any) => g.model.startsWith('gemini:') && g.used > 0)).toBe(true)
+    await post('admin/settings', { check: LIST, write: LIST, checksPerDay: 10, writesPerDay: 250, storageMb: 200, courses: 2, gemini: { [LIST[0]]: 1400 } }, OWNER)
+    const withCap = await (await call('limits', FRIEND)).json() as any
+    expect(withCap.providers.gemini.find((g: any) => g.model === LIST[0])).toMatchObject({ cap: 1400 })
+  })
   it('the caps of gemini are kept with the settings, and wrong ones are refused', async () => {
     up = () => key()
     await post('admin/settings', { check: LIST, write: LIST, checksPerDay: 10, writesPerDay: 250, storageMb: 200, courses: 2, gemini: { [LIST[0]]: 1400, 'nonsense': 3 } }, OWNER)

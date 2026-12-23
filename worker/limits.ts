@@ -3,6 +3,32 @@ import { readSettings } from './settings'
 /** R2 is free up to 10 GB. Stopping before that means it can never cost anything. */
 export const ALL_BYTES = 9 * 1024 ** 3
 export interface Limits { courses: number; bytes: number }
+export interface Providers { openrouter: { used: number; limit: number; remaining: number } | null; gemini: { model: string; used: number; cap?: number }[] }
+
+/** What the keys of the server have left. OpenRouter says so itself; Gemini does not, so what this server asked for today is counted, in the days of the west coast of America, where the daily limits of Gemini turn over. */
+export async function providerUsage(env: Env, now: number): Promise<Providers> {
+  const free = await freeOfOpenrouter(env, now)
+  const pt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }), today = pt.format(now), gemini = new Map<string, number>()
+  if (env.GEMINI_API_KEY) {
+    const logs = await env.DB.prepare('SELECT at, model FROM ai_log WHERE ok = 1 AND at > ?').bind(now - 33 * 3600_000).all<{ at: number; model: string }>()
+    for (const l of logs.results) if (l.model.startsWith('gemini:') && pt.format(l.at) === today) gemini.set(l.model, (gemini.get(l.model) ?? 0) + 1)
+  }
+  const caps = (await readSettings(env)).gemini
+  return { openrouter: free, gemini: [...gemini].map(([model, used]) => ({ model, used, ...(caps?.[model] ? { cap: caps[model] } : {}) })) }
+}
+
+/** The budget for free models that OpenRouter gives to this key, kept for a minute, so that it is not asked on every page. */
+let orCache: { at: number; free: Providers['openrouter'] } | null = null
+async function freeOfOpenrouter(env: Env, now: number): Promise<Providers['openrouter']> {
+  if (!env.OPENROUTER_API_KEY) return null
+  if (orCache && now - orCache.at < 60_000) return orCache.free
+  const r = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
+  const body = r?.ok ? await r.json<{ data?: { free_model_daily_requests?: { used?: number; limit?: number; remaining?: number } } }>().catch(() => undefined) : undefined
+  const f = body?.data?.free_model_daily_requests
+  const out = f && Number.isFinite(f.used) && Number.isFinite(f.limit) ? { used: f.used!, limit: f.limit!, remaining: Number.isFinite(f.remaining) ? f.remaining! : Math.max(0, f.limit! - f.used!) } : null
+  orCache = { at: now, free: out }
+  return out
+}
 
 /** Own limits of the account first, then the general ones. The owner has no general limits. */
 export async function limitsOf(env: Env, userId: string): Promise<Limits> {

@@ -1,5 +1,5 @@
 import type { Kind } from './types'
-import { hearQuota, setQuota, type Quota } from './quota'
+import { hearQuota, setQuota, setProviders, type Quota } from './quota'
 
 /** Everything the app needs from a server. Swap this file to move to another provider. */
 export interface RemoteRow { kind: Kind; id: string; rev: number; data: any }
@@ -47,7 +47,7 @@ export const backend = {
   async signOut() { await post('logout', {}).catch(() => {}); keep('') },
 
   /** What this account may store, and what it uses. */
-  async limits(): Promise<{ limit: { courses: number; bytes: number }; used: { courses: number; bytes: number }; ai?: Omit<Quota, 'day'> }> { const r = await (await call('limits')).json(); if (r.ai) setQuota(r.ai); return r },
+  async limits(): Promise<{ limit: { courses: number; bytes: number }; used: { courses: number; bytes: number }; ai?: Omit<Quota, 'day'>; providers?: import('./quota').Providers }> { const r = await (await call('limits')).json(); if (r.ai) setQuota(r.ai); if (r.providers) setProviders(r.providers); return r },
 
   async pull(since: number): Promise<RemoteRow[]> { return (await call(`records?since=${since}`)).json() },
   async push(batch: PushItem[]): Promise<PushResult[]> { return post('records', batch) },

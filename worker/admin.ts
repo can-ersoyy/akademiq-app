@@ -1,6 +1,7 @@
 import type { User } from './auth'
 import { MODES, run } from './ai'
 import { HttpError, json, readText } from './http'
+import { providerUsage } from './limits'
 import { LEVELS, readSettings, type Level, type Settings } from './settings'
 import type { Mode } from './prompts'
 
@@ -13,7 +14,7 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
   const now = Date.now()
   if (req.method === 'GET' && !what) {
     const day = new Date(now).toISOString().slice(0, 10), month = now - 30 * 86_400_000
-    const [users, models, errors, rest, total, logs] = await env.DB.batch([
+    const [users, models, errors, rest, total] = await env.DB.batch([
       env.DB.prepare(`SELECT u.id, u.email, u.owner, u.created, u.blocked, u.checks_limit, u.writes_limit, u.storage_mb, u.courses_limit,
         (SELECT max(used) FROM sessions s WHERE s.user_id = u.id) seen,
         (SELECT coalesce(sum(size), 0) FROM files f WHERE f.user_id = u.id) bytes,
@@ -26,19 +27,9 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
       env.DB.prepare('SELECT at, model, mode, note FROM ai_log WHERE ok = 0 ORDER BY at DESC LIMIT 12'),
       env.DB.prepare('SELECT model, until, note FROM ai_rest WHERE until > ?').bind(now),
       env.DB.prepare('SELECT coalesce(sum(size), 0) bytes FROM files'),
-      env.DB.prepare('SELECT at, model, ok FROM ai_log WHERE ok = 1 AND at > ?').bind(now - 33 * 3600_000),
     ])
-    // What the keys of the server have left. OpenRouter says so itself; Gemini does not, so what this server asked for today is counted, in the days of the west coast of America, where the daily limits of Gemini turn over.
-    const pt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }), today = pt.format(now), gemini = new Map<string, number>()
-    for (const l of logs.results as { at: number; model: string; ok: number }[]) if (l.model.startsWith('gemini:') && pt.format(l.at) === today) gemini.set(l.model, (gemini.get(l.model) ?? 0) + 1)
-    let openrouter: { used: number; limit: number; remaining: number } | null = null
-    if (env.OPENROUTER_API_KEY) {
-      const r = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
-      const free = r?.ok ? await r.json<{ data?: { free_model_daily_requests?: { used?: number; limit?: number; remaining?: number } } }>().catch(() => undefined) : undefined
-      const f = free?.data?.free_model_daily_requests
-      if (f && Number.isFinite(f.used) && Number.isFinite(f.limit)) openrouter = { used: f.used!, limit: f.limit!, remaining: Number.isFinite(f.remaining) ? f.remaining! : Math.max(0, f.limit! - f.used!) }
-    }
-    return json({ settings: await readSettings(env), users: users.results, models: models.results, errors: errors.results, rest: rest.results, bytes: (total.results[0] as { bytes: number }).bytes, keys: { gemini: !!env.GEMINI_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, workersai: !!env.AI }, providers: { openrouter, gemini: [...gemini].map(([model, used]) => ({ model, used })) } })
+    // The keys of the server and what they have left: OpenRouter exactly, Gemini counted (see limits.ts).
+    return json({ settings: await readSettings(env), users: users.results, models: models.results, errors: errors.results, rest: rest.results, bytes: (total.results[0] as { bytes: number }).bytes, keys: { gemini: !!env.GEMINI_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, workersai: !!env.AI }, providers: await providerUsage(env, now) })
   }
   if (req.method === 'GET' && what === 'models') {
     // What the providers offer to these keys right now.
