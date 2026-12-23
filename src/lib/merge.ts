@@ -1,4 +1,4 @@
-import type { ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind } from './types'
+import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
 export function mergeInk(a: InkRec, b: InkRec): InkRec {
@@ -8,9 +8,21 @@ export function mergeInk(a: InkRec, b: InkRec): InkRec {
   return { ...b, strokes: [...strokes.values()], removed: [...removed] }
 }
 
+/**
+ * One exam try, changed on two devices. Points belong to their problem, so both sides keep theirs. Clock and
+ * state go together and come from the newer side, but a try that was handed in never opens again.
+ */
+function mergeAttempt(mine: AttemptRec, theirs: AttemptRec): AttemptRec {
+  const [older, newer] = mine.at >= theirs.at ? [theirs, mine] : [mine, theirs]
+  const clock = older.state === 'done' && newer.state !== 'done' ? older : newer
+  const own = { ...older.own, ...newer.own }
+  return { ...older, ...newer, minutes: clock.minutes, used: clock.used, since: clock.since, pauses: clock.pauses, state: clock.state, frozen: clock.frozen,
+    marks: { ...older.marks, ...newer.marks }, ...(older.own || newer.own ? { own } : {}), deleted: mine.deleted || theirs.deleted }
+}
+
 export function merge(kind: Kind, mine: any, theirs: any): { data: any; dirty: boolean } {
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
-  if (kind === 'attempt') return { data: { ...(mine.at >= theirs.at ? mine : theirs), deleted: mine.deleted || theirs.deleted }, dirty: true }
+  if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
   if (kind === 'progress') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
   if (kind === 'hint') return { data: { ...theirs, list: [...new Map([...(theirs as HintRec).list, ...(mine as HintRec).list].map(h => [h.id, h])).values()].sort((a, b) => a.at - b.at) }, dirty: true }
   if (kind === 'chat') {
