@@ -25,9 +25,12 @@ export default defineConfig({
     },
     workbox: {
       importScripts: ['/heal.js'],
-      globIgnores: ['heal.js', 'static/local.worker-*.js', 'static/bit.worker-*.js'],
-      // Large and only for those who turn on the AI on their device.
-      runtimeCaching: [{ urlPattern: /\/static\/local\.worker-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-local', expiration: { maxEntries: 1 } } }],
+      globIgnores: ['heal.js', 'static/local.worker-*.js', 'static/bit.worker-*.js', 'static/ort-wasm-*.wasm'],
+      // Large and only for those who turn on the AI on their device, or let it hear.
+      runtimeCaching: [
+        { urlPattern: /\/static\/local\.worker-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-local', expiration: { maxEntries: 1 } } },
+        { urlPattern: /\/static\/ort-wasm-[^/]+\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-speech', expiration: { maxEntries: 2 } } },
+      ],
       cleanupOutdatedCaches: true,
       dontCacheBustURLsMatching: /^static\//,
       globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2,wasm,ttf,pfb,bcmap,icc}'],

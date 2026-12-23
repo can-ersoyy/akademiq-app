@@ -166,6 +166,21 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('the voice of aka', async () => {
+  const { downsample } = await import('../src/lib/mic'), { speakable, speechLang } = await import('../src/lib/voice')
+  it('hears with the code of the course, and reads answers without formulas and drawings', () => {
+    expect(speechLang('de')).toBe('de-DE'); expect(speechLang('ar')).toBe('ar-SA'); expect(speechLang('xx')).toBe(navigator.language || 'en-US')
+    expect(speakable('## Look\n\n$E = mc^2$ and ```plot\n{}\n``` [the loss](T3)')).toBe('Look formula and the loss')
+  })
+  it('thins the sound down to 16 kHz, and keeps what already fits', () => {
+    expect(downsample(new Float32Array([0, 1]), 16000, 16000)).toHaveLength(2)
+    expect(downsample(new Float32Array([]), 48000, 16000)).toHaveLength(0)
+    const a = new Float32Array(48000).map((_, i) => Math.sin(i / 10))
+    expect(Math.abs(downsample(a, 48000, 16000).length - 16000)).toBeLessThanOrEqual(1)
+    expect(downsample(a, 48000, 16000)[10]).toBeCloseTo(a[30], 1)
+  })
+})
+
 describe('lecture pages for aka', async () => {
   const { pickPages } = await import('../src/lib/tutor')
   it('are the ones that speak of the question, the best two, first named first', () => {
