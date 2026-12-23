@@ -18,6 +18,7 @@ import { modelName, Which } from './Which'
 import { route, type By } from '../lib/local'
 import { Content } from './Reader'
 import { shownOf, type Shown } from '../lib/translate'
+import { SavedMark } from './Saved'
 import { Looks, ThemeButton } from './Theme'
 import { LanguageButton } from './Languages'
 import { useWriter } from './Topics'
@@ -130,11 +131,11 @@ function Desk({ shown, course, files, problems, problem, onAccount }: { shown: S
   const last = useRef(0)
   const recount = useCallback(async () => {
     let n = 0
-    for (const i of await db.list('ink', course.id)) if (i.strokes.length && i.id.startsWith(`w:${problem.key}:`)) n = Math.max(n, Number(i.id.split(':').pop()) + 1)
+    for (const i of await db.range('ink', `w:${problem.key}:`)) if (i.strokes.length) n = Math.max(n, Number(i.id.split(':').pop()) + 1)
     last.current = Math.max(last.current, n)
     setCount(c => Math.max(c, last.current + 1))
   }, [course.id, problem.key])
-  useEffect(() => { void recount(); return db.onChange((k, id) => { if (k === 'ink' && id.startsWith(`w:${problem.key}:`)) void recount() }) }, [recount, problem.key])
+  useEffect(() => { const run = () => void recount().catch(() => {}); run(); return db.onChange((k, id) => { if (k === 'ink' && id.startsWith(`w:${problem.key}:`)) run() }) }, [recount, problem.key])
   const work = useMemo<PageSpec[]>(() => Array.from({ length: count }, (_, i) => ({ ...PAPER, key: workInk(problem.key, i) })), [count, problem.key])
   const note = useCallback((key: string) => {
     if (key.startsWith('w:')) { const n = Number(key.split(':').pop()) + 1; if (n > last.current) { last.current = n; setCount(c => Math.max(c, n + 1)) } }
@@ -174,7 +175,7 @@ function Desk({ shown, course, files, problems, problem, onAccount }: { shown: S
     setBusy('')
   }
   const [inked, setInked] = useState(0)
-  useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) setInked(w.length) }, () => {}); run(); const off = db.onChange(k => { if (k === 'ink') run() }); return () => { live = false; off() } }, [problem, work])
+  useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) setInked(w.length) }, () => {}); run(); const off = db.onChange((k, id) => { if (k === 'ink' && (id.startsWith(`w:${problem.key}:`) || id.startsWith('p:'))) run() }); return () => { live = false; off() } }, [problem, work])
 
   const [wait, setWait] = useState(false)
   useEffect(() => { if (!practice && typeset === undefined && backend.signedIn() && course.ai !== false) { const t = setTimeout(() => void preferNow(problem).then(on => { if (on) setWait(true) }), 900); return () => clearTimeout(t) } }, [typeset, problem, course.ai])
@@ -195,7 +196,7 @@ function Desk({ shown, course, files, problems, problem, onAccount }: { shown: S
     <header className="bar">
       <HomeButton alone />
       <button className="icon" aria-label="Back to the course" onClick={() => history.length > 1 ? history.back() : go(`/c/${course.id}/${file.category === 'exam' ? 'exams' : 'exercises'}`)}><Icon name="back" /></button>
-      <div className="where"><b>{title}</b><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span></div>
+      <div className="where"><b>{title}</b><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span><SavedMark /></div>
       {phone ? <><QuotaPill /><button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button></> : <>
       <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => go(link(problems[at - 1]), true)}><Icon name="back" /></button>
       <span className="pos">{at + 1} / {problems.length}</span>

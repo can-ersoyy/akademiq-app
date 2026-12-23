@@ -18,6 +18,7 @@ import { Landing, setStarted, started } from './Landing'
 import { BookCourse, PaperCourse, TopicCourse } from './Create'
 import { Lab } from './Lab'
 import { NewCourse } from './NewCourse'
+import { StorageNote } from './Saved'
 import { Settings } from './Settings'
 import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
@@ -97,7 +98,7 @@ export function App() {
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /></>
+  return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /></>
 }
 
 function Update() {

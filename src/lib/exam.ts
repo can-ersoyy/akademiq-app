@@ -3,7 +3,7 @@ import { ApiError } from './backend'
 import { AI_ERRORS, aiError, askCheck, inside } from './check'
 import { problemsOf, regionOf, type Problem } from './course'
 import { syncSoon } from './sync'
-import { flush, load, newId } from '../pen/ink'
+import { flush, load, newId, settled } from '../pen/ink'
 import type { PageSpec } from '../pen/surface'
 import type { AttemptRec, CourseRec, ExamMark, FileRec, Stroke } from './types'
 
@@ -40,15 +40,15 @@ export const drop = (id: string) => change(id, () => ({ deleted: true }))
 
 /** Keeps a copy of everything written until now, so that writing on cannot change the result in time. */
 export async function timeUp(id: string) {
-  await flush()
+  await settled()
   const a = await db.get('attempt', id)
   if (!a || a.state !== 'running') return
-  const mine = (await db.list('ink', a.courseId)).filter(i => i.id.startsWith(`e:${id}:`))
+  const mine = await db.range('ink', `e:${id}:`)
   if (mine.length) await db.put('ink', ...mine.map(i => ({ ...i, id: 't' + i.id })))
   await change(id, x => (x.state === 'running' ? { state: 'up', frozen: true, used: x.minutes * MIN, since: null } : {}))
 }
 export const writeOn = (id: string) => change(id, a => (a.state === 'up' ? { state: 'late', since: Date.now() } : {}))
-export async function handIn(id: string) { await flush(); await change(id, a => (a.state === 'done' ? {} : { used: elapsed(a), since: null, state: 'done' })) }
+export async function handIn(id: string) { await settled(); await change(id, a => (a.state === 'done' ? {} : { used: elapsed(a), since: null, state: 'done' })) }
 
 // Paper -----------------------------------------------------------------
 
@@ -58,7 +58,7 @@ export const fresh = (a: AttemptRec, pages: PageSpec[]): PageSpec[] => pages.map
 export async function workPages(a: AttemptRec, marker: string): Promise<number> {
   const start = `e:${a.id}:${marker}:w:`
   let n = 0
-  for (const i of await db.list('ink', a.courseId)) if (i.strokes.length && i.id.startsWith(start)) n = Math.max(n, Number(i.id.slice(start.length)) + 1)
+  for (const i of await db.range('ink', start)) if (i.strokes.length) n = Math.max(n, Number(i.id.slice(start.length)) + 1)
   return n
 }
 type Written = { page: PageSpec; strokes: Stroke[] }[]

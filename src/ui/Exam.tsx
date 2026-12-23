@@ -9,6 +9,7 @@ import type { PageSpec, Surface } from '../pen/surface'
 import { Icon, Rich, Sheet } from './bits'
 import { go, useLive } from './hooks'
 import { HomeButton } from './Main'
+import { SavedMark } from './Saved'
 import { Looks, ThemeButton } from './Theme'
 import { shownOf } from '../lib/translate'
 import { Content } from './Reader'
@@ -136,7 +137,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
     <header className="bar">
       <HomeButton alone />
       <button className="icon" aria-label={review ? 'Back to the result' : 'Back to the course'} onClick={() => go(review ? `/c/${a.courseId}/a/${id}` : `/c/${a.courseId}/exams`)}><Icon name="back" /></button>
-      <div className="where"><b>{covered ? pretty(a.file.name) : `${marker.label} ${extra?.shown.marker(a.file, marker) ?? marker.title}`}</b><span>{covered ? 'Exam mode' : `${pretty(a.file.name)}, ${num(max)} points`}</span></div>
+      <div className="where"><b>{covered ? pretty(a.file.name) : `${marker.label} ${extra?.shown.marker(a.file, marker) ?? marker.title}`}</b><span>{covered ? 'Exam mode' : `${pretty(a.file.name)}, ${num(max)} points`}</span>{!review && <SavedMark />}</div>
       {!phone && <><button className="icon" aria-label="Previous problem" disabled={at < 1 || covered} onClick={() => go(to(problems[at - 1]), true)}><Icon name="back" /></button>
       {list}
       <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)}><Icon name="next" /></button><ThemeButton /></>}

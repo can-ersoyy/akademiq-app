@@ -106,7 +106,7 @@ export async function gather(course: CourseRec, spot: Spot, question: string, be
       if (screen && !a) {
         if (!good) for (const s of await regionOf(p.file, p.index).then(r => shots(r, 3)).catch(() => [])) see(s, 'PROBLEM STATEMENT')
         if (solution && !good?.solution) { const s = await officialShots(p, solution, ' (do not give it away unasked)').catch(() => null); s?.images.slice(0, 3).forEach((x, i) => see(x, s.labels[i])) }
-        const ink = (await db.list('ink', id)).filter(i => i.id.startsWith(`w:${p.key}:`) && i.strokes.length).map(i => Number(i.id.split(':').pop())).sort((x, y) => x - y)
+        const ink = (await db.range('ink', `w:${p.key}:`)).filter(i => i.strokes.length).map(i => Number(i.id.split(':').pop())).sort((x, y) => x - y)
         const mine = await writtenPages(p, ink.map(n => ({ w: 1000, h: 1414, key: workInk(p.key, n) }))).catch(() => [])
         for (const m of mine.slice(-4)) see(await snapshot(m.page, m.strokes), "STUDENT'S HANDWRITING on this problem")
         if (mine.length) saw.push('your handwriting')

@@ -98,36 +98,181 @@ export function densify(p: number[], step = 60): number[] {
   return out
 }
 
-interface Pending { courseId: string; add: Map<string, Stroke>; del: Set<string> }
+/*
+ * Saving. A stroke waits here until the database has confirmed it, and stays with the account it was written in.
+ * Saving it twice does no harm: strokes are found by their id, and an erased id never comes back.
+ */
+interface Pending { account: string; key: string; courseId: string; add: Map<string, Stroke>; del: Set<string>;
+  /** What is being written right now. */
+  out: Set<Stroke | string>
+  /** When the first change came that is not being written yet. 0: there is none. */
+  since: number;
+  /** Why the last try failed, and how many failed in a row. */
+  problem?: unknown; tries: number }
 const pending = new Map<string, Pending>()
+const jobs = new Set<{ account: string; done: Promise<boolean> }>()
 let timer = 0
+let due = 0
+let written = 0
 
+const PAUSE = 250
+/** Also while someone writes without a pause, nothing waits longer than this. */
+const LONGEST = 1500
+/** A database that takes longer than this counts as broken. */
+const ANSWER = 10_000
+
+function entry(account: string, key: string, courseId: string): Pending {
+  const id = account + '\n' + key
+  let p = pending.get(id)
+  if (!p) pending.set(id, (p = { account, key, courseId, add: new Map(), del: new Set(), out: new Set(), since: 0, tries: 0 }))
+  p.since ||= performance.now()
+  return p
+}
 export function change(key: string, courseId: string, add: Stroke[], del: Stroke[]) {
-  let p = pending.get(key)
-  if (!p) pending.set(key, (p = { courseId, add: new Map(), del: new Set() }))
+  const p = entry(db.account(), key, courseId)
   for (const s of del) { p.add.delete(s.id); p.del.add(s.id) }
   for (const s of add) p.add.set(s.id, s)
-  clearTimeout(timer)
-  timer = window.setTimeout(() => void flush(), 250)
+  plan(Math.max(0, Math.min(PAUSE, p.since + LONGEST - performance.now())))
+  if (leaving) keep()
+  tell()
 }
-export async function flush() {
-  clearTimeout(timer)
-  const work = [...pending]
-  pending.clear()
-  await Promise.all(work.map(([id, p]) => db.update('ink', id, old => {
-    const gone = new Set([...(old?.removed ?? []), ...p.del])
-    const strokes = (old?.strokes ?? []).filter(s => !gone.has(s.id) && !p.add.has(s.id))
-    return { id, courseId: p.courseId, strokes: [...strokes, ...p.add.values()], removed: [...gone] } satisfies InkRec
-  })))
-  if (work.length) syncSoon()
+/** Sets the next save. A new try after a failure (`again`) never pushes back one that comes sooner. */
+function plan(ms: number, again = false) {
+  const at = performance.now() + ms
+  if (again && timer && due <= at) return
+  clearTimeout(timer); due = at
+  timer = window.setTimeout(() => void flush(), ms)
 }
+
+/** Writes what is waiting on one page. It leaves the queue only after the database confirmed it. */
+function write(p: Pending) {
+  const add = [...p.add].filter(([, s]) => !p.out.has(s)), del = [...p.del].filter(id => !p.out.has(id))
+  if (!add.length && !del.length) return
+  p.since = 0
+  for (const [, s] of add) p.out.add(s)
+  for (const id of del) p.out.add(id)
+  const job = { account: p.account, done: save(p, add, del) }
+  jobs.add(job)
+  void job.done.then(() => { jobs.delete(job); tell() })
+}
+async function save(p: Pending, add: [string, Stroke][], del: string[]): Promise<boolean> {
+  let slow = 0
+  try {
+    await Promise.race([
+      db.updateIn(p.account, 'ink', p.key, old => {
+        const gone = new Set([...(old?.removed ?? []), ...del]), ids = new Set(add.map(([id]) => id))
+        const strokes = (old?.strokes ?? []).filter(s => !gone.has(s.id) && !ids.has(s.id))
+        return { ...old, id: p.key, courseId: p.courseId, strokes: [...strokes, ...add.filter(([id]) => !gone.has(id)).map(([, s]) => s)], removed: [...gone] } satisfies InkRec
+      }),
+      new Promise((_, no) => { slow = window.setTimeout(() => { db.forget(p.account); no(new DOMException('No answer', 'TimeoutError')) }, ANSWER) }),
+    ])
+    for (const [id, s] of add) if (p.add.get(id) === s) p.add.delete(id)
+    for (const id of del) p.del.delete(id)
+    if (!p.add.size && !p.del.size) pending.delete(p.account + '\n' + p.key)
+    written++; p.tries = 0; p.problem = undefined
+    if (journal || !pending.size) keep()
+    if (p.account === db.account()) syncSoon()
+    return true
+  } catch (e) {
+    p.since ||= performance.now()
+    p.problem = e
+    plan(Math.min(15_000, 1000 * 2 ** Math.min(9, p.tries++)), true)
+    return false
+  } finally {
+    clearTimeout(slow)
+    for (const [, s] of add) p.out.delete(s)
+    for (const id of del) p.out.delete(id)
+    if (p.problem) keep()
+  }
+}
+/** Saves now. true: everything written in this account until now is in the database. If not, it stays in the queue and is tried again. */
+export async function flush(): Promise<boolean> {
+  clearTimeout(timer); timer = 0
+  const account = db.account()
+  for (const p of [...pending.values()]) write(p)
+  tell()
+  return (await Promise.all([...jobs].filter(j => j.account === account).map(j => j.done))).every(Boolean)
+}
+/** Waits until everything is saved, however often it takes. For steps that copy or close what was written. */
+export async function settled() { while (!(await flush())) await new Promise(r => setTimeout(r, 1500)) }
+
 /** Saved strokes of a page, plus those still waiting to be written. */
 export async function load(key: string): Promise<Stroke[]> {
-  const rec = await db.get('ink', key)
-  const p = pending.get(key)
-  return [...(rec?.strokes ?? []).filter(s => !p?.del.has(s.id) && !p?.add.has(s.id)), ...(p ? p.add.values() : [])]
+  for (;;) {
+    const before = written, id = db.account() + '\n' + key
+    const rec = await db.get('ink', key)
+    // Something was saved while reading: it is no longer in the queue, but not in this copy either.
+    if (written !== before) continue
+    const p = pending.get(id)
+    return [...(rec?.strokes ?? []).filter(s => !p?.del.has(s.id) && !p?.add.has(s.id)), ...(p ? p.add.values() : [])]
+  }
+}
+
+// What the person sees -------------------------------------------------------
+
+export interface Saving { state: 'saved' | 'saving' | 'failed'; note: string }
+let shown: Saving = { state: 'saved', note: '' }
+const subs = new Set<() => void>()
+export const saving = () => shown
+export const onSaving = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
+function tell() {
+  const bad = [...pending.values()].find(p => p.problem), state = !pending.size ? 'saved' : bad ? 'failed' : 'saving', note = bad ? db.why(bad.problem) : ''
+  if (state === shown.state && note === shown.note) return
+  if (typeof document !== 'undefined') (state === 'saved' ? removeEventListener : addEventListener)('beforeunload', ask)
+  shown = { state, note }
+  subs.forEach(f => f())
+}
+
+// The spare copy -------------------------------------------------------------
+
+/*
+ * The browser gives a page that closes no time to finish a write. So what is not confirmed yet is also put into
+ * localStorage when the page is left or the database fails, and goes from there into the database at the next start.
+ */
+const SPARE = 'akademiq-unsaved:'
+/** localStorage holds about 5 MB for the whole app. */
+const ROOM = 1_500_000
+const own = SPARE + newId()
+let journal = false
+let leaving = false
+
+/** Copies the unsaved strokes, or removes the copy when there are none. true: every one of them is in it. */
+function keep(): boolean {
+  let room = ROOM, all = true
+  const fits = (x: unknown) => { const n = JSON.stringify(x).length + 1; if (n > room) { all = false; return false } room -= n; return true }
+  const pages = [...pending.values()].map(p => ({ account: p.account, key: p.key, courseId: p.courseId, del: [...p.del].filter(fits), add: [...p.add].map(([id, s]) => ({ ...s, id })).filter(fits) })).filter(p => p.add.length || p.del.length)
+  try {
+    if (pages.length) { localStorage.setItem(own, JSON.stringify({ v: 1, pages })); journal = true } else if (journal) { localStorage.removeItem(own); journal = false }
+    return all
+  } catch { return !pending.size }
+}
+/** Only if there is more than the spare copy can hold does the browser ask before it closes the page. */
+const ask = (e: Event) => { if (pending.size && !keep()) e.preventDefault() }
+/** Puts what an earlier start could not save back into the queue. */
+export function restore() {
+  let keys: string[] = []
+  try { keys = Object.keys(localStorage).filter(k => k.startsWith(SPARE) && k !== own) } catch { return }
+  const read: [string, string][] = []
+  for (const k of keys) try {
+    const text = localStorage.getItem(k)!, { v, pages } = JSON.parse(text)
+    if (v !== 1) continue
+    const good = (s: Stroke) => typeof s?.id === 'string' && Array.isArray(s.p) && s.p.length >= 3
+    for (const x of pages) if (typeof x.account === 'string' && x.account && typeof x.key === 'string') {
+      const p = entry(x.account, x.key, x.courseId)
+      for (const id of x.del) { p.add.delete(id); p.del.add(id) }
+      for (const s of x.add) if (good(s) && !p.del.has(s.id)) p.add.set(s.id, s)
+    }
+    read.push([k, text])
+  } catch { /* not ours, or cut off: it stays where it is */ }
+  if (!read.length) return
+  // Another window can still be using its copy, so only what was read is replaced by the copy of this window.
+  if (keep()) for (const [k, text] of read) if (localStorage.getItem(k) === text) localStorage.removeItem(k)
+  plan(0); tell()
 }
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void flush() })
-  addEventListener('pagehide', () => void flush())
+  const leave = () => { leaving = true; if (pending.size) keep(); void flush() }, back = () => { leaving = false; if (pending.size) void flush() }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); else back() })
+  addEventListener('pagehide', leave)
+  addEventListener('pageshow', back)
+  restore()
 }

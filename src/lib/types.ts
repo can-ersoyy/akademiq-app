@@ -91,6 +91,8 @@ export interface Stroke {
   p: number[]
   /** Written after the time of an exam was up. */
   late?: boolean
+  /** When it was begun, in milliseconds. Missing in strokes from before December 2026. */
+  at?: number
 }
 
 export interface InkRec {
