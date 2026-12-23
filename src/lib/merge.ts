@@ -1,4 +1,4 @@
-import type { ChatRec, HintRec, NotesRec, InkRec, Kind } from './types'
+import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
 export function mergeInk(a: InkRec, b: InkRec): InkRec {
@@ -8,9 +8,40 @@ export function mergeInk(a: InkRec, b: InkRec): InkRec {
   return { ...b, strokes: [...strokes.values()], removed: [...removed] }
 }
 
-export function merge(kind: Kind, mine: any, theirs: any): { data: any; dirty: boolean } {
+/**
+ * One exam try, changed on two devices. Points belong to their problem, so both sides keep theirs. Clock and
+ * state go together and come from the newer side, but a try that was handed in never opens again.
+ */
+function mergeAttempt(mine: AttemptRec, theirs: AttemptRec): AttemptRec {
+  const [older, newer] = mine.at >= theirs.at ? [theirs, mine] : [mine, theirs]
+  const clock = older.state === 'done' && newer.state !== 'done' ? older : newer
+  const own = { ...older.own, ...newer.own }
+  return { ...older, ...newer, minutes: clock.minutes, used: clock.used, since: clock.since, pauses: clock.pauses, state: clock.state, frozen: clock.frozen,
+    marks: { ...older.marks, ...newer.marks }, ...(older.own || newer.own ? { own } : {}), deleted: mine.deleted || theirs.deleted }
+}
+
+/** Fields that only make sense together: the version of a file with its problems, how it is sorted, where it lies. */
+const TOGETHER = [['sha', 'size', 'mime', 'markers', 'bands', 'splitByHand', 'splitTried', 'whole', 'intro', 'part'], ['category', 'forId', 'sortedByHand', 'sortedByAi'], ['path', 'name', 'folder']]
+/**
+ * A course or file that both sides changed. `was` is what both began with, so what only the other device
+ * changed is not undone by old values from here. If both changed the same, this device wins, as it always did.
+ */
+function mergeFields(mine: any, theirs: any, was: any) {
+  const out = { ...theirs }, done = new Set<string>(), same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(was)])) {
+    if (done.has(k)) continue
+    const group = TOGETHER.find(g => g.includes(k)) ?? [k]
+    for (const g of group) done.add(g)
+    if (group.every(g => same(mine[g], was[g]))) continue
+    for (const g of group) if (mine[g] === undefined) delete out[g]; else out[g] = mine[g]
+  }
+  return out
+}
+
+/** Joins two versions of a record. `was`, if known, is the version that this device had from the server before it changed it. */
+export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: any; dirty: boolean } {
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
-  if (kind === 'attempt') return { data: { ...(mine.at >= theirs.at ? mine : theirs), deleted: mine.deleted || theirs.deleted }, dirty: true }
+  if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
   if (kind === 'progress') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
   if (kind === 'hint') return { data: { ...theirs, list: [...new Map([...(theirs as HintRec).list, ...(mine as HintRec).list].map(h => [h.id, h])).values()].sort((a, b) => a.at - b.at) }, dirty: true }
   if (kind === 'chat') {
@@ -22,6 +53,12 @@ export function merge(kind: Kind, mine: any, theirs: any): { data: any; dirty: b
     return { data: { ...b, off, mode: a.mode ?? b.mode, removed, notes: off ? [] : [...new Map([...b.notes, ...a.notes].map(n => [n.id, n])).values()].filter(n => !removed.includes(n.id)).sort((x, y) => x.at - y.at) }, dirty: true }
   }
   if (kind === 'time') return { data: mine.seconds >= theirs.seconds ? mine : theirs, dirty: mine.seconds > theirs.seconds }
-  if (kind === 'course' || kind === 'file') return { data: { ...theirs, ...mine, deleted: mine.deleted || theirs.deleted }, dirty: true }
+  if (kind === 'log') {
+    // Only one device writes this record, so the two differ only if an answer of the server got lost on the way.
+    const a = mine as LogRec, b = theirs as LogRec, list = new Map<string, LogEntry>()
+    for (const n of [...b.list, ...a.list]) { const k = `${n.t}|${n.k}|${n.e}`, old = list.get(k); list.set(k, old && (old.v ?? 0) > (n.v ?? 0) ? old : n) }
+    return { data: { ...b, ...a, list: [...list.values()].sort((x, y) => x.t - y.t) }, dirty: true }
+  }
+  if (kind === 'course' || kind === 'file') return { data: { ...(was ? mergeFields(mine, theirs, was) : { ...theirs, ...mine }), deleted: mine.deleted || theirs.deleted }, dirty: true }
   return { data: mine, dirty: true }
 }

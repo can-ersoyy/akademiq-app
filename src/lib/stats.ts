@@ -1,6 +1,6 @@
 import { isPractice, pretty, problemsOf, type Problem } from './course'
 import { dayOf } from './clock'
-import { totalOf } from './exam'
+import { counted, totalOf } from './exam'
 import { byOrder } from './order'
 import type { AttemptRec, CheckRec, CourseRec, FileRec, PlanRec, ProgressRec, TimeRec } from './types'
 
@@ -28,7 +28,7 @@ export function statsOf(all: Input, only: string | null, now = new Date()): Stat
   const progress = mine(all.progress), checks = mine(all.checks), times = mine(all.times)
   const status = new Map(progress.map(p => [p.id, p.status]))
   const newest = new Map<string, CheckRec>()
-  for (const c of checks) if ((newest.get(c.problemId)?.at ?? 0) < c.at) newest.set(c.problemId, c)
+  for (const c of counted(checks, mine(all.attempts ?? []))) if ((newest.get(c.problemId)?.at ?? 0) < c.at) newest.set(c.problemId, c)
 
   const part = (id: string, title: string, ps: Problem[]): Part => {
     const s = ps.flatMap(p => newest.get(p.key)?.score ?? [])

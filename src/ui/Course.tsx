@@ -3,7 +3,7 @@ import * as db from '../lib/db'
 import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import { deleteCourse, keepOffline, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
-import { matchAll, splitFile } from '../lib/importer'
+import { continueImport, matchAll, splitFile } from '../lib/importer'
 import { HomeButton } from './Main'
 import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog } from './Home'
@@ -29,7 +29,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const [drop, setDrop] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const ready = !!data?.course && !data.course.deleted
-  useEffect(() => { if (ready) void autoStart(courseId).then(() => separateMissing(courseId)).then(() => repairTexts(courseId)).catch(() => {}) }, [ready, courseId])
+  useEffect(() => { if (ready) void continueImport(courseId).catch(e => console.warn('akademiq import', e)).then(() => autoStart(courseId)).then(() => separateMissing(courseId)).then(() => repairTexts(courseId)).catch(() => {}) }, [ready, courseId])
   if (!data) return null
   if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><p>This course is not on this device.</p><button onClick={() => go('/')}>Back to courses</button></div></main>
   const { course, files, progress, checks, plan, lessons, shown } = data

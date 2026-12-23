@@ -11,7 +11,11 @@ export interface Row<K extends Kind = Kind> {
   /** Last version seen on the server; 0 if it was never there. */
   rev: number
   dirty: 0 | 1
+  /** Courses and files: what the server had when this device began to change it. Only here, never sent. Missing in rows from older versions. */
+  was?: Kinds[K]
 }
+/** Keeps `was` for a row that is about to change. */
+const before = (kind: Kind, old: Row | undefined) => { const was = kind !== 'course' && kind !== 'file' ? undefined : old?.dirty ? old.was : old?.data; return was ? { was } : {} }
 
 /** The way to the database of one account. `db` is empty while there is no connection: the next read or write then opens one. */
 interface Link { account: string; db: Promise<IDBPDatabase> | null; users: number }
@@ -135,7 +139,7 @@ export async function put<K extends Kind>(kind: K, ...items: Kinds[K][]) {
     for (const data of items) {
       const k = key(kind, data.id)
       const old = await store.get(k)
-      await store.put({ key: k, kind, id: data.id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1 })
+      await store.put({ key: k, kind, id: data.id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1, ...before(kind, old) })
     }
   })
   for (const i of items) emit(kind, i.id)
@@ -151,7 +155,7 @@ async function alter<K extends Kind>(kind: K, id: string, change: (old: Kinds[K]
     const k = key(kind, id)
     const old = await store.get(k)
     const data = change(old?.data)
-    await store.put({ key: k, kind, id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1 })
+    await store.put({ key: k, kind, id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1, ...before(kind, old) })
   }, c, quiet)
   if (c.account === current?.account) emit(kind, id)
 }
@@ -163,14 +167,14 @@ export async function dirtyRows(limit: number): Promise<Row[]> { return run(d =>
 export async function dirtyCount(): Promise<number> { return run(d => d.countFromIndex('records', 'dirty', 1)) }
 
 /** Stores what the server sent. `merge` decides if this device has unsent changes of its own. */
-export async function applyRemote(rows: { kind: Kind; id: string; rev: number; data: any }[], merge: (kind: Kind, mine: any, theirs: any) => { data: any; dirty: boolean }) {
+export async function applyRemote(rows: { kind: Kind; id: string; rev: number; data: any }[], merge: (kind: Kind, mine: any, theirs: any, was?: any) => { data: any; dirty: boolean }) {
   await write(async store => {
     for (const r of rows) {
       const k = key(r.kind, r.id)
       const old: Row | undefined = await store.get(k)
       if (old && old.rev >= r.rev) continue
-      const m = old?.dirty ? merge(r.kind, old.data, r.data) : { data: r.data, dirty: false }
-      await store.put({ key: k, kind: r.kind, id: r.id, courseId: m.data.courseId ?? '', data: m.data, rev: r.rev, dirty: m.dirty ? 1 : 0 })
+      const m = old?.dirty ? merge(r.kind, old.data, r.data, old.was) : { data: r.data, dirty: false }
+      await store.put({ key: k, kind: r.kind, id: r.id, courseId: m.data.courseId ?? '', data: m.data, rev: r.rev, dirty: m.dirty ? 1 : 0, ...(m.dirty ? before(r.kind, { data: r.data, dirty: 0 } as Row) : {}) })
     }
   })
   for (const r of rows) emit(r.kind, r.id)
@@ -179,7 +183,7 @@ export async function applyRemote(rows: { kind: Kind; id: string; rev: number; d
 export async function markSent(sent: Row, rev: number) {
   await write(async store => {
     const now: Row | undefined = await store.get(sent.key)
-    if (now) await store.put({ ...now, rev, dirty: JSON.stringify(now.data) === JSON.stringify(sent.data) ? 0 : 1 })
+    if (now) { const { was: _, ...row } = now, dirty = JSON.stringify(now.data) === JSON.stringify(sent.data) ? 0 : 1; await store.put({ ...row, rev, dirty, ...(dirty ? before(now.kind, { ...sent, dirty: 0 }) : {}) }) }
   })
 }
 

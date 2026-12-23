@@ -10,6 +10,8 @@ export interface Marker {
   y: number
   /** A boundary that belongs to no problem, such as scratch paper. */
   skip?: boolean
+  /** A problem of an earlier version of the sheet that has no sure place in this one. It stays, because the person worked on it: these are its pages. */
+  was?: { sha: string; slices: Slice[] }
 }
 
 /** Readable band of each page, without running headers and footers. */
@@ -136,6 +138,11 @@ export interface AiSolutionRec {
 /** Seconds studied in a course on one day, counted by one device. */
 export interface TimeRec { id: string; courseId: string; day: string; seconds: number }
 
+/** Something that happened with a problem. see: its solution was opened, sec: `v` seconds were spent on it, help: aka was asked. */
+export interface LogEntry { t: number; k: string; e: string; v?: number; /** What it is about, such as the check it corrects. */ of?: string }
+/** What happened in a course on one day, noted by one device. Other values of `e` than today's are kept as they are. */
+export interface LogRec { id: string; courseId: string; day: string; list: LogEntry[] }
+
 export interface ExamMark { points: number; good: string[]; wrong: { what: string; fix: string }[]; summary: string; model: string; official?: boolean; empty?: boolean;
   /** The result with what was written after the time was up. */
   late?: ExamMark }
@@ -237,5 +244,6 @@ export interface Kinds {
   translation: TranslationRec
   chat: ChatRec
   notes: NotesRec
+  log: LogRec
 }
 export type Kind = keyof Kinds

@@ -22,10 +22,22 @@ export function problemsOf(file: FileRec): Problem[] {
 export const pageInk = (f: FileRec, page: number) => `p:${f.courseId}:${f.sha}:${page}`
 export const workInk = (problemKey: string, n: number) => `w:${problemKey}:${n}`
 
+type Size = { w: number; h: number }
+/** Sizes that are known already. They belong to the content of a file, so they never change. */
+const known = new Map<string, Map<number, Size>>()
+/** Pages that are asked for at the same time. More only fill the queue of pdf.js, and a phone then has to wait for them. */
+const AT_ONCE = 24
 /** Sizes of the pages from..to. Books are long, so only what is needed gets opened. */
-async function sizes(sha: string, from = 1, to = Infinity): Promise<Map<number, { w: number; h: number }>> {
-  const pdf = await pdfOf(sha), out = new Map<number, { w: number; h: number }>()
-  for (let i = Math.max(1, from); i <= Math.min(pdf.numPages, to); i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); out.set(i, { w: v.width, h: v.height }) }
+async function sizes(sha: string, from = 1, to = Infinity): Promise<Map<number, Size>> {
+  const pdf = await pdfOf(sha), first = Math.max(1, from), last = Math.min(pdf.numPages, to)
+  const have = known.get(sha) ?? new Map<number, Size>()
+  known.delete(sha); known.set(sha, have)
+  if (known.size > 30) known.delete(known.keys().next().value!)
+  let next = first
+  const work = async () => { while (next <= last) { const i = next++; if (!have.has(i)) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); have.set(i, { w: v.width, h: v.height }) } } }
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, Math.max(0, last - first + 1)) }, work))
+  const out = new Map<number, Size>()
+  for (let i = first; i <= last; i++) out.set(i, have.get(i)!)
   return out
 }
 
@@ -34,6 +46,8 @@ export async function wholeFile(f: FileRec): Promise<PageSpec[]> {
   return [...(await sizes(f.sha, f.part?.from, f.part?.to))].map(([page, s]) => ({ ...s, key: pageInk(f, page), pdf: { sha: f.sha, page } }))
 }
 export async function regionOf(f: FileRec, index: number): Promise<PageSpec[]> {
+  const was = f.markers[index]?.was
+  if (was) { const all = await sizes(was.sha, was.slices[0]?.page, was.slices.at(-1)?.page); return was.slices.filter(s => all.has(s.page)).map(s => ({ ...all.get(s.page)!, key: pageInk({ ...f, sha: was.sha }, s.page), y0: s.y0, y1: s.y1, pdf: { sha: was.sha, page: s.page }, gap: 4 })) }
   if (index < 0 || !f.markers.length || isPractice(f)) return wholeFile(f)
   const count = f.part?.to ?? (await pdfOf(f.sha)).numPages
   const bands: PageBand[] = Array.from({ length: count }, (_, i) => f.bands[i] ?? { top: 0, bottom: 1 })
@@ -42,7 +56,7 @@ export async function regionOf(f: FileRec, index: number): Promise<PageSpec[]> {
 }
 /** The part of a solution or hint file that belongs to a problem. null: this file does not cover it. */
 export async function answerOf(p: Problem, answer: FileRec): Promise<PageSpec[] | null> {
-  if (answer.mime !== 'application/pdf') return null
+  if (answer.mime !== 'application/pdf' || p.marker.was) return null
   if (p.index < 0 || !answer.markers.length) return wholeFile(answer)
   const at = matchMarker(p.marker, p.file.markers, answer.markers)
   return at < 0 ? null : regionOf(answer, at)
