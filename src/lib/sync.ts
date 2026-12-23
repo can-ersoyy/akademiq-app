@@ -226,10 +226,10 @@ export async function openFile(sha: string): Promise<Blob> {
   return loading.get(sha)!
 }
 
-/** Saves every file of a course on this device. */
+/** Saves every file of a course on this device. Videos are watched at the university, so they are left out. */
 export async function keepOffline(courseId: string, step: (done: number, all: number) => void) {
   const have = await db.blobKeys()
-  const todo = [...new Set((await db.list('file', courseId)).filter(f => !f.deleted && f.mime !== 'text/x-practice' && !have.has(f.sha)).map(f => f.sha))]
+  const todo = [...new Set((await db.list('file', courseId)).filter(f => !f.deleted && f.mime !== 'text/x-practice' && !f.mime.startsWith('video/') && !have.has(f.sha)).map(f => f.sha))]
   let n = 0
   step(0, todo.length)
   for (const sha of todo) { await openFile(sha); step(++n, todo.length) }

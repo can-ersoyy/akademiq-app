@@ -201,7 +201,8 @@ function snippet(s: string): string {
 /** Page regions of one problem: from its heading to the next one. */
 export function slicesOf(markers: Marker[], index: number, bands: PageBand[]): Slice[] {
   const a = markers[index]
-  const b = markers[index + 1]
+  // Problems of an earlier version stand at the end and take no room.
+  const b = markers[index + 1]?.was ? undefined : markers[index + 1]
   const lastPage = b ? b.page : bands.length
   const out: Slice[] = []
   for (let p = a.page; p <= lastPage; p++) {
@@ -222,8 +223,10 @@ export function introOf(doc: DocText, markers: Marker[], bands: PageBand[]): str
 
 /** The problem in a solution file that answers this one. */
 export function matchMarker(own: Pick<Marker, 'id' | 'label'>, sheet: Marker[], solution: Marker[]): number {
-  const label = own.label, k = slug(label), mine = sheet.filter(m => !m.skip)
-  const real = solution.map((m, i) => ({ m, i })).filter(x => !x.m.skip)
+  const label = own.label, k = slug(label), mine = sheet.filter(m => !m.skip && !m.was)
+  // The number of a problem from an earlier version says nothing about this solution.
+  if (sheet.find(m => m.id === own.id)?.was) return -1
+  const real = solution.map((m, i) => ({ m, i })).filter(x => !x.m.skip && !x.m.was)
   // Two parts of an exam can both have a problem 1: then the first belongs to the first.
   const twins = mine.filter(m => slug(m.label) === k), same = real.filter(x => slug(x.m.label) === k)
   if (k && same.length) return twins.length > 1 ? same[twins.findIndex(m => m.id === own.id)]?.i ?? -1 : same[0].i

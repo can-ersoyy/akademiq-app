@@ -10,6 +10,8 @@ export interface Marker {
   y: number
   /** A boundary that belongs to no problem, such as scratch paper. */
   skip?: boolean
+  /** A problem of an earlier version of the sheet that has no sure place in this one. It stays, because the person worked on it: these are its pages. */
+  was?: { sha: string; slices: Slice[] }
 }
 
 /** Readable band of each page, without running headers and footers. */

@@ -20,16 +20,18 @@ export const clockText = (ms: number) => { const s = Math.abs(Math.ceil(ms / 100
 export function guessMinutes(f: FileRec, before?: AttemptRec): number {
   if (before) return before.minutes
   const said = [...(f.intro ?? '').matchAll(/(\d{2,3})\s*(?:min\b|minuten|minutes)/gi)].map(m => Number(m[1])).find(n => n >= 20 && n <= 300)
-  const points = problemsOf(f).reduce((n, p) => n + (p.marker.points ?? 0), 0)
+  const points = problemsOf(paperOf(f)).reduce((n, p) => n + (p.marker.points ?? 0), 0)
   return said ?? (points >= 40 && points <= 180 ? Math.round(points / 5) * 5 : 90)
 }
 
 const change = async (id: string, f: (a: AttemptRec) => Partial<AttemptRec>) => { await db.update('attempt', id, a => ({ ...a!, ...f(a!), at: Date.now() })); syncSoon(500) }
 
+/** What of a sheet belongs to an exam: only the problems that are printed in this version. */
+export const paperOf = (f: FileRec): FileRec => ({ ...f, whole: undefined, markers: f.markers.filter(m => !m.was) })
 export async function begin(file: FileRec, minutes: number): Promise<string> {
   const id = newId(), now = Date.now()
   // The exam as it is now: later imports or new problem borders never change a written exam.
-  await db.put('attempt', { id, courseId: file.courseId, file: { ...file, intro: undefined, whole: undefined }, minutes, startedAt: now, used: 0, since: now, pauses: 0, state: 'running', frozen: false, marks: {}, at: now })
+  await db.put('attempt', { id, courseId: file.courseId, file: { ...paperOf(file), intro: undefined }, minutes, startedAt: now, used: 0, since: now, pauses: 0, state: 'running', frozen: false, marks: {}, at: now })
   syncSoon(500)
   return id
 }

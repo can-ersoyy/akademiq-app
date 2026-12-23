@@ -46,6 +46,8 @@ export async function wholeFile(f: FileRec): Promise<PageSpec[]> {
   return [...(await sizes(f.sha, f.part?.from, f.part?.to))].map(([page, s]) => ({ ...s, key: pageInk(f, page), pdf: { sha: f.sha, page } }))
 }
 export async function regionOf(f: FileRec, index: number): Promise<PageSpec[]> {
+  const was = f.markers[index]?.was
+  if (was) { const all = await sizes(was.sha, was.slices[0]?.page, was.slices.at(-1)?.page); return was.slices.filter(s => all.has(s.page)).map(s => ({ ...all.get(s.page)!, key: pageInk({ ...f, sha: was.sha }, s.page), y0: s.y0, y1: s.y1, pdf: { sha: was.sha, page: s.page }, gap: 4 })) }
   if (index < 0 || !f.markers.length || isPractice(f)) return wholeFile(f)
   const count = f.part?.to ?? (await pdfOf(f.sha)).numPages
   const bands: PageBand[] = Array.from({ length: count }, (_, i) => f.bands[i] ?? { top: 0, bottom: 1 })
@@ -54,7 +56,7 @@ export async function regionOf(f: FileRec, index: number): Promise<PageSpec[]> {
 }
 /** The part of a solution or hint file that belongs to a problem. null: this file does not cover it. */
 export async function answerOf(p: Problem, answer: FileRec): Promise<PageSpec[] | null> {
-  if (answer.mime !== 'application/pdf') return null
+  if (answer.mime !== 'application/pdf' || p.marker.was) return null
   if (p.index < 0 || !answer.markers.length) return wholeFile(answer)
   const at = matchMarker(p.marker, p.file.markers, answer.markers)
   return at < 0 ? null : regionOf(answer, at)

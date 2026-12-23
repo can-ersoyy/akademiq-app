@@ -6,7 +6,7 @@ import { readText } from './pdftext'
 import { cite, coverage, readLesson, readPlan, readTypeset } from './parse'
 import { areaOf, assign, CODE, misplaced } from './match'
 import { insertAfter, paragraphs } from './visuals'
-import { separate, unsplit } from './separate'
+import { importing, separate, unsplit } from './separate'
 import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
 import { lessonHere } from './small'
@@ -78,7 +78,7 @@ async function work() {
   for (;;) {
     if (!backend.signedIn() || db.account() !== account) return
     let course: CourseRec | undefined
-    for (const c of await db.list('course')) if (!c.deleted && (await isOn(c.id))) { course = c; break }
+    for (const c of await db.list('course')) if (!c.deleted && (await isOn(c.id)) && !(await importing(c.id))) { course = c; break }
     if (!course) { if (await translateNext(account)) continue; return }
     // After a crash the model is turned off, so this also keeps a course from closing the app again and again.
     if (course.by === 'device' && !hasLocal()) { await db.setMeta(`write:${course.id}`, false); set({ note: 'nomodel' }); return }
@@ -139,7 +139,7 @@ async function shelf(courseId: string) {
   const pdf = (f: FileRec) => f.mime === 'application/pdf'
   return { files, sheets: files.filter(f => pdf(f) && f.category === 'exercise'), exams: files.filter(f => pdf(f) && f.category === 'exam'), lectures: files.filter(f => pdf(f) && f.category === 'lecture'), solutionOf: (s: FileRec) => files.find(f => f.forId === s.id && f.category === 'solution' && pdf(f)) ?? null }
 }
-const current = (t: TypesetRec | undefined, p: Problem, solution: FileRec | null) => !!t && t.sha === p.file.sha && (!t.area || t.area === areaOf(p.file, p.index)) && t.solutionSha === (solution?.sha ?? '')
+const current = (t: TypesetRec | undefined, p: Problem, solution: FileRec | null) => !!p.marker.was || !!t && t.sha === p.file.sha && (!t.area || t.area === areaOf(p.file, p.index)) && t.solutionSha === (solution?.sha ?? '')
 
 async function nextUnit(course: CourseRec): Promise<Unit | null> {
   const s = await shelf(course.id), fails = (await db.meta<Record<string, number>>(`fails:${course.id}`)) ?? {}
