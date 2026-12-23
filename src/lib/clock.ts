@@ -10,7 +10,7 @@ export const dayOf = (t: number | Date) => { const d = new Date(t); return `${d.
 
 let own = ''
 /** Each device counts for itself, so that syncing never has to choose between two counts. */
-function device() {
+export function device() {
   if (own) return own
   try { own = localStorage.getItem('akademiq-device') ?? '' } catch { /* not allowed here */ }
   if (!own) { own = newId(); try { localStorage.setItem('akademiq-device', own) } catch { /* only for this start */ } }
