@@ -5,6 +5,7 @@ import { files } from './files'
 import { HttpError, json, readText } from './http'
 import { aiToday, limitsOf, usageOf } from './limits'
 import { records } from './records'
+import { share } from './share'
 import { paper, sources } from './sources'
 
 /** Android apps that are still installed run on their own local origin and sign in with a token, not a cookie. */
@@ -48,6 +49,8 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
   }
   const open = await account(req, env, path[0])
   if (open) return open
+  // A shared course opens without an account: the key in the link is the only way in.
+  if (path[0] === 'share' && path[1]) return share(req, env, path[1])
   const user: User = await userOf(req, env)
   switch (path[0]) {
     case 'limits': { const [limit, used, ai] = await Promise.all([limitsOf(env, user.id), usageOf(env, user.id), aiToday(env, user.id)]); return json({ limit, used, ai }) }
@@ -57,6 +60,7 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
     case 'sources': return sources(url)
     case 'arxiv': return paper(url, path[1])
     case 'admin': return admin(req, env, user, path.slice(1))
+    case 'share': return share(req, env, '')
   }
   throw new HttpError(404, 'notfound')
 }

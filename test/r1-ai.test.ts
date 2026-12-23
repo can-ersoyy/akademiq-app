@@ -323,6 +323,18 @@ it('an answer of an older server is understood', async () => {
   } finally { globalThis.fetch = f }
 })
 
+describe('sharing on the server', () => {
+  it('goes up under a key that cannot be guessed, and comes back without an account', async () => {
+    const up = await call('share', FRIEND, { method: 'POST', body: JSON.stringify({ v: 1, rows: [{ kind: 'course', id: 'c', courseId: 'c', data: { id: 'c', title: 'X' } }], files: [] }) })
+    const { key } = await up.json()
+    expect(up.status).toBe(200); expect(key).toMatch(/^[a-f0-9]{32}$/)
+    const back = await call(`share/${key}`, '')
+    expect(back.status).toBe(200); expect((await back.json()).rows[0].data.title).toBe('X')
+    expect((await call(`share/${'a'.repeat(40)}`, '')).status).toBe(404)
+    expect((await call('share/zz', '')).status).toBe(400)
+  })
+})
+
 describe('simpler wording', () => {
   const used = async () => (await q('SELECT used FROM ai_usage WHERE user_id = ?', 'friend'))[0]?.used ?? 0
   it('rewrites a passage, and it counts as a check, not as writing', async () => {

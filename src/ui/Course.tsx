@@ -9,6 +9,7 @@ import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog, Loading, useFirstSync } from './Home'
 import { go, useLive } from './hooks'
 import { ankiFile, cards } from '../lib/anki'
+import { makeShare } from '../lib/share'
 import { inPoints, link } from './steps'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { ExamPlan } from './Plan'
@@ -149,6 +150,11 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
   const [sure, setSure] = useState(false)
   const [keep, setKeep] = useState('')
   const [note, setNote] = useState('')
+  const [link, setLink] = useState('')
+  const share = async () => {
+    setNote(''); setLink('')
+    try { setLink(`${location.origin}/#/join/${await makeShare(course.id)}`) } catch (e) { setNote((e as Error).message === 'nocourse' ? 'This course is empty.' : 'The course could not be shared. Check your connection.') }
+  }
   const anki = async () => {
     setNote('')
     const [lessons, terms] = await Promise.all([db.list('lesson', course.id), db.list('term', course.id)])
@@ -166,6 +172,8 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
     <label>Language in which AI writes this course<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
     <button onClick={() => go(`/c/${course.id}/sheet`)}>Formula sheet to print</button>
     <button onClick={() => void anki()}>Questions for Anki</button>{note && <p className="fine">{note}</p>}
+    <button onClick={() => void share()}>Share with a friend</button>
+    {link && <><input readOnly aria-label="Share link" value={link} onFocus={e => e.target.select()} /><div className="row"><button onClick={() => void navigator.clipboard.writeText(link)}>Copy link</button></div><p className="fine">Whoever opens the link can add the course, with texts and files, without your handwriting and results.</p></>}
     <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
     <button onClick={() => void archive(course.id, !course.archived).then(() => { onClose(); if (!course.archived) go('/') })}>{course.archived ? 'Bring back from the archive' : 'Move to the archive'}</button>
     {!course.archived && <p className="fine">Archived courses move out of the way, into a section below your courses. Everything in them stays.</p>}

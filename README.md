@@ -87,14 +87,14 @@ Ideas, not promises. The order inside each group is roughly by value for studyin
 - [x] Search through a course: topics, problems, terms and files
 
 **Writing**
-- [ ] Select handwriting with a lasso to move, resize or copy it
-- [ ] Straight lines, axes and simple shapes that snap into place
+- [x] Select handwriting with a lasso to move, resize or copy it
+- [x] Straight lines, axes and simple shapes that snap into place
 - [x] Export solutions with handwriting as a PDF, for example to hand them in
 
 **Courses**
 - [x] Languages written from right to left, such as Arabic
 - [x] Both languages next to each other, paragraph by paragraph
-- [ ] Share a course with a friend by link, without handwriting and results
+- [x] Share a course with a friend by link, without handwriting and results
 - [x] Export questions to Anki
 - [x] Download everything as one backup file, and restore it
 - [x] More visuals: function plots with sliders, small data charts, geometric sketches
