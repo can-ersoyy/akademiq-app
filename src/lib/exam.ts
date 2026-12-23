@@ -5,7 +5,7 @@ import { problemsOf, regionOf, type Problem } from './course'
 import { syncSoon } from './sync'
 import { flush, load, newId } from '../pen/ink'
 import type { PageSpec } from '../pen/surface'
-import type { AttemptRec, CourseRec, ExamMark, FileRec, Stroke } from './types'
+import type { AttemptRec, CheckRec, CourseRec, ExamMark, FileRec, Stroke } from './types'
 
 export const PAPER = { w: 1000, h: 1414 }
 const MIN = 60_000
@@ -87,6 +87,22 @@ export function totalOf(a: AttemptRec) {
     points += own ?? r?.points ?? 0; late += own ?? r?.late?.points ?? r?.points ?? 0
   }
   return { points, late, max, open, percent: max ? Math.round((100 * points) / max) : 0 }
+}
+
+/**
+ * The checks that count: points that the person corrected take the place of those from the AI, also where the AI
+ * gave none, and checks of an exam that was deleted are left out.
+ */
+export function counted(checks: CheckRec[], attempts: AttemptRec[]): CheckRec[] {
+  const tries = new Map(attempts.map(a => [a.id, a])), of = (c: CheckRec) => (c.exam ? tries.get(c.exam) : undefined), own = (a: AttemptRec, key: string) => a.own?.[key.slice(a.file.id.length + 1)]
+  const score = (a: AttemptRec, marker: string, points: number) => Math.round((points / (maxOf(a).get(marker) || points || 1)) * 10) / 2
+  const out = checks.filter(c => !of(c)?.deleted).map(c => { const a = of(c), p = a && own(a, c.problemId); return a && p != null ? { ...c, score: score(a, c.problemId.slice(a.file.id.length + 1), p) } : c })
+  const has = new Set(checks.map(c => `${c.exam}|${c.problemId}`))
+  for (const a of attempts) if (!a.deleted && a.state === 'done') for (const [marker, p] of Object.entries(a.own ?? {})) {
+    const problemId = `${a.file.id}/${marker}`
+    if (p != null && !has.has(`${a.id}|${problemId}`)) out.push({ id: `${a.id}:${marker}`, courseId: a.courseId, problemId, at: a.startedAt + a.used, score: score(a, marker, p), good: [], wrong: [], summary: '', model: '', official: false, exam: a.id })
+  }
+  return out
 }
 
 // Checking --------------------------------------------------------------

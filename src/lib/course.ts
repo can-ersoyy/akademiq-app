@@ -22,10 +22,22 @@ export function problemsOf(file: FileRec): Problem[] {
 export const pageInk = (f: FileRec, page: number) => `p:${f.courseId}:${f.sha}:${page}`
 export const workInk = (problemKey: string, n: number) => `w:${problemKey}:${n}`
 
+type Size = { w: number; h: number }
+/** Sizes that are known already. They belong to the content of a file, so they never change. */
+const known = new Map<string, Map<number, Size>>()
+/** Pages that are asked for at the same time. More only fill the queue of pdf.js, and a phone then has to wait for them. */
+const AT_ONCE = 24
 /** Sizes of the pages from..to. Books are long, so only what is needed gets opened. */
-async function sizes(sha: string, from = 1, to = Infinity): Promise<Map<number, { w: number; h: number }>> {
-  const pdf = await pdfOf(sha), out = new Map<number, { w: number; h: number }>()
-  for (let i = Math.max(1, from); i <= Math.min(pdf.numPages, to); i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); out.set(i, { w: v.width, h: v.height }) }
+async function sizes(sha: string, from = 1, to = Infinity): Promise<Map<number, Size>> {
+  const pdf = await pdfOf(sha), first = Math.max(1, from), last = Math.min(pdf.numPages, to)
+  const have = known.get(sha) ?? new Map<number, Size>()
+  known.delete(sha); known.set(sha, have)
+  if (known.size > 30) known.delete(known.keys().next().value!)
+  let next = first
+  const work = async () => { while (next <= last) { const i = next++; if (!have.has(i)) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); have.set(i, { w: v.width, h: v.height }) } } }
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, Math.max(0, last - first + 1)) }, work))
+  const out = new Map<number, Size>()
+  for (let i = first; i <= last; i++) out.set(i, have.get(i)!)
   return out
 }
 

@@ -89,3 +89,23 @@ describe('two devices change different things (B6)', () => {
     expect(merge('course', course({ position: 3 }), course({ title: 'x' })).data).toMatchObject({ title: 'ML', position: 3 })
   })
 })
+
+describe('exam points that count (L3, L4)', async () => {
+  const { statsOf } = await import('../src/lib/stats'), { counted } = await import('../src/lib/exam')
+  const mk = (id: string, points: number) => ({ id, label: id, title: '', points, page: 1, y: 0 }), file = { id: 'e', courseId: 'c', path: '', name: 'Exam', folder: '', order: 0, sha: '', size: 0, mime: '', category: 'exam' as const, forId: null, bands: [], markers: [mk('1', 10), mk('2', 4), mk('3', 6)] }
+  const check = (id: string, marker: string, score: number, at: number, exam?: string) => ({ id, courseId: 'c', problemId: `e/${marker}`, at, score, good: [], wrong: [], summary: '', model: '', official: true, exam })
+  const attempt = (x: object) => ({ id: 'a', courseId: 'c', file, minutes: 60, startedAt: 100, used: 50, since: null, pauses: 0, state: 'done', frozen: false, marks: {}, at: 1, ...x }) as any
+  const stats = (checks: any[], attempts: any[]) => statsOf({ courses: [{ id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 }], files: [file], progress: [], checks, times: [], plans: [], attempts }, null)
+  it('own points replace those of the AI in averages and in "Worth another try"', () => {
+    const s = stats([check('k1', '1', 0, 120, 'a')], [attempt({ own: { 1: 10, 2: 1 } })])
+    expect(s.score).toBe((5 + 1.5) / 2); expect(s.again.map(x => [x.problem.key, x.score])).toEqual([['e/2', 1.5]]); expect(s.checked).toBe(2)
+    // Taken back: the AI counts again. A newer check outside the exam counts more than both.
+    expect(stats([check('k1', '1', 2, 120, 'a')], [attempt({ own: { 1: null } })]).score).toBe(2)
+    expect(stats([check('k1', '1', 0, 120, 'a'), check('k2', '1', 4, 900)], [attempt({ own: { 1: 10 } })]).score).toBe(4)
+  })
+  it('a deleted try does not count, but the day of studying stays', () => {
+    const s = stats([check('k1', '1', 1, Date.now(), 'a')], [attempt({ deleted: true, own: { 2: 4 } })]); expect([s.score, s.checked, s.again.length, s.streak]).toEqual([null, 0, 0, 1])
+    // The try has not arrived on this device yet, or runs still.
+    expect(counted([check('k1', '1', 1, 1, 'other')], [attempt({ state: 'running', own: { 1: 3 } })]).length).toBe(1)
+  })
+})

@@ -3,7 +3,7 @@ import { flush } from '../pen/ink'
 import { snapshot } from '../pen/surface'
 import { officialShots, shots, writtenPages } from './check'
 import { answerOf, isPractice, pretty, problemsOf, regionOf, workInk, type Problem } from './course'
-import { totalOf } from './exam'
+import { counted, totalOf } from './exam'
 import { span, statsOf } from './stats'
 import { BLOCK } from './visuals'
 import type { AttemptRec, ChatMessage, CourseRec, NotesRec, Topic } from './types'
@@ -76,7 +76,7 @@ export async function gather(course: CourseRec, spot: Spot, question: string, be
   const [plan, lessons, typeset, all, progress, checks, times, attempts, terms, notes] = await Promise.all([db.get('plan', id), db.list('lesson', id), db.list('typeset', id), db.list('file', id), db.list('progress', id), db.list('check', id), db.list('time', id), db.list('attempt', id), db.list('term', id), db.get('notes', id)])
   const files = all.filter(f => !f.deleted).sort((a, b) => a.order - b.order), problems = files.filter(f => !f.replacedBy && (f.category === 'exercise' || f.category === 'exam')).flatMap(problemsOf)
   const texts = new Map(typeset.map(t => [t.id, t])), status = new Map(progress.map(p => [p.id, p.status])), newest = new Map<string, (typeof checks)[number]>()
-  for (const c of checks) if ((newest.get(c.problemId)?.at ?? 0) < c.at) newest.set(c.problemId, c)
+  for (const c of counted(checks, attempts)) if ((newest.get(c.problemId)?.at ?? 0) < c.at) newest.set(c.problemId, c)
   const links = new Map<string, string>(), out: string[] = [], images: string[] = [], labels: string[] = [], saw: string[] = []
   const add = (head: string, ...lines: (string | undefined | false)[]) => { const l = lines.filter((x): x is string => !!x); if (l.length) out.push(`## ${head}\n${l.join('\n')}`) }
   const see = (image: string | null, label: string) => { if (image && images.length < 8) { images.push(image); labels.push(label) } return !!image }
