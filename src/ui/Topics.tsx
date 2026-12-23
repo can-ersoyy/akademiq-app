@@ -88,7 +88,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
 function MorePractice({ course, topic, first }: { course: CourseRec; topic: PlanRec['topics'][number]; first: boolean }) {
   const [how, setHow] = useState<Hardness>('mixed'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
   const make = async (by?: By) => {
-    const who = by ?? route()
+    const who = by ?? route('practice')
     if (who === 'ask') { setAsk(true); return }
     setAsk(false); setBusy(true); setError('')
     try { await (who === 'device' ? writePracticeLocal : writePractice)(course, topic, how) } catch (e) { setError(aiError(e)) }

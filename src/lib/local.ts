@@ -32,10 +32,25 @@ const set = (c: Partial<Local>) => { now = { ...now, ...c }; subs.forEach(f => f
 /** What the model was doing when the browser was closed for lack of memory. A normal exit removes the mark. */
 const mark = (what: string) => localStorage.setItem(TRY, what), unmark = () => localStorage.removeItem(TRY)
 export function choose(choice: Choice) { localStorage.setItem(PICK, choice); set({ choice }) }
+/** The kinds of work that both the cloud and an AI on this device can do, each with its own choice. */
+export const TASKS = ['explain', 'simplify', 'draw', 'hint', 'solve', 'practice'] as const
+export type Task = (typeof TASKS)[number]
+export const TASK_NAMES: Record<Task, string> = { explain: 'Explaining terms', simplify: 'Simpler words', draw: 'Drawing terms', hint: 'Hints', solve: 'Solutions', practice: 'Practice problems' }
+const CHOICES = 'akademiq-local-choices'
+const perTask = (): Partial<Record<Task, Choice>> => { try { return JSON.parse(localStorage.getItem(CHOICES) ?? '{}') as Partial<Record<Task, Choice>> } catch { return {} } }
+/** The choice for one kind of work, or '' while it follows the choice above. */
+export const choiceOf = (task: Task): Choice | '' => perTask()[task] ?? ''
+export function chooseTask(task: Task, choice: Choice | '') {
+  const next = { ...perTask() }; if (choice) next[task] = choice; else delete next[task]
+  try { localStorage.setItem(CHOICES, JSON.stringify(next)) } catch { /* private mode */ }
+  set({})
+}
 /** Who does a task that both could do. The person is only asked when there is a choice. */
-export function route(): Choice {
+export function route(task?: Task): Choice {
   if (!now.size) return 'cloud'
-  return !navigator.onLine || !backend.signedIn() ? 'device' : now.choice
+  if (!navigator.onLine || !backend.signedIn()) return 'device'
+  if (task) { const own = perTask()[task]; if (own) return own }
+  return now.choice
 }
 
 type Gpu = { requestAdapter(): Promise<{ features: { has(n: string): boolean } } | null> }

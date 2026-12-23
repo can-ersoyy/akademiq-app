@@ -115,7 +115,7 @@ export function Explain({ place, where, children }: { place: string; where: Wher
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
   async function run(p: Picked, again?: TermRec, by?: By) {
     // A term that this course already explained needs no AI, so there is nothing to ask.
-    const who = by ?? (!again && await knownTerm(where.courseId, p.term, p.place) ? 'cloud' : route())
+    const who = by ?? (!again && await knownTerm(where.courseId, p.term, p.place) ? 'cloud' : route('explain'))
     if (who === 'ask') { setOpen({ ask: p, term: p.term }); return }
     const mine: Open = { busy: true, term: p.term }
     setOpen(mine)
@@ -126,7 +126,7 @@ export function Explain({ place, where, children }: { place: string; where: Wher
   const asPicked = (t: TermRec): Picked => ({ place: t.place, start: t.start, quote: t.quote, term: t.term, around: t.around })
   async function runSimpl(p: Picked, again?: TermRec, by?: By) {
     // A wording that this course already has needs no AI, so there is nothing to ask.
-    const who = by ?? (!again && await knownSimpler(where.courseId, p) ? 'cloud' : route())
+    const who = by ?? (!again && await knownSimpler(where.courseId, p) ? 'cloud' : route('simplify'))
     if (who === 'ask') { setOpen({ ask: p, term: p.term, simpler: true }); return }
     const mine: Open = { busy: true, term: p.term }
     setOpen(mine)
@@ -146,7 +146,7 @@ export function Explain({ place, where, children }: { place: string; where: Wher
   const [draw, setDraw] = useState<{ id: string; kind?: Kind; busy?: boolean; error?: string; by?: By } | null>(null)
   const mineDraw = shown && draw?.id === shown.id ? draw : null
   async function sketch(t: TermRec, kind: Kind, by?: By) {
-    const who = by ?? route()
+    const who = by ?? route('draw')
     if (who === 'ask') { setDraw({ id: t.id, kind }); return }
     setDraw({ id: t.id, kind, busy: true })
     try { await drawTerm(t, where, kind, who); if (live.current) setDraw(null) } catch (e) { if (live.current) setDraw({ id: t.id, kind, by: who, error: (e as Error).message === 'nodrawing' ? 'The AI found no correct way to draw this. Try the other kind.' : (e as Error).message === 'signin' ? 'Sign in to have terms drawn.' : aiError(e) }) }

@@ -198,14 +198,14 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   }
   const [asking, setAsking] = useState<'' | 'hint' | 'solve'>('')
   async function hint(by?: By) {
-    const who = by ?? route()
+    const who = by ?? route('hint')
     if (who === 'ask') { setTip(true); setAsking('hint'); return }
     setAsking(''); setBusy('hint'); setError(''); setTip(true)
     try { await askHint(course, problem, work, solution, who) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount(); if (!given?.list.length) setTip(false) }
     setBusy('')
   }
   async function solve(by?: By) {
-    const who = by ?? route()
+    const who = by ?? route('solve')
     if (who === 'ask') { setAsking('solve'); return }
     setAsking(''); setBusy('solve'); setError('')
     try { await writeSolution(course, problem, who) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }

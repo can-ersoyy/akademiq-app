@@ -220,6 +220,21 @@ describe('languages from the right to the left', async () => {
   })
 })
 
+describe('who does which AI work', async () => {
+  const local = await import('../src/lib/local')
+  beforeEach(() => { store.delete('akademiq-local-choices') })
+  it('keeps a choice for each task on its own, apart from the one for everything', () => {
+    expect(local.choiceOf('hint')).toBe('')
+    local.chooseTask('hint', 'cloud'); expect(local.choiceOf('hint')).toBe('cloud'); expect(local.choiceOf('explain')).toBe('')
+    local.chooseTask('explain', 'ask'); expect(local.choiceOf('explain')).toBe('ask')
+    local.chooseTask('hint', ''); expect(local.choiceOf('hint')).toBe('')
+  })
+  it('without an AI on this device, the cloud does every task', () => {
+    local.chooseTask('hint', 'device')
+    expect(local.route('hint')).toBe('cloud'); expect(local.route()).toBe('cloud')
+  })
+})
+
 describe('marks on the writing', async () => {
   const { markPath } = await import('../src/lib/marks')
   type CheckMark = import('../src/lib/types').CheckMark
