@@ -166,6 +166,14 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('lecture pages for aka', async () => {
+  const { pickPages } = await import('../src/lib/tutor')
+  it('are the ones that speak of the question, the best two, first named first', () => {
+    expect(pickPages(['about the weather', 'gradient descent steps', 'the gradient of the loss and more gradient words'], ['gradient'])).toEqual([2, 3])
+    expect(pickPages(['nothing here', 'nothing there'], ['gradient'])).toEqual([])
+  })
+})
+
 describe('mock exams', async () => {
   const { pick } = await import('../src/lib/mock')
   const sheet = (id: string, n: number): any => ({ id, courseId: 'c', name: id, folder: '', order: 1, sha: id, size: 1, mime: 'application/pdf', category: 'exam', forId: null, markers: Array.from({ length: n }, (_, i) => ({ id: `${i + 1}`, label: `${i + 1}`, title: `T${i + 1}`, points: 5, page: 1, y: 0 })), bands: [] })

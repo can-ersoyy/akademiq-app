@@ -4,9 +4,11 @@ import { snapshot } from '../pen/surface'
 import { officialShots, shots, writtenPages } from './check'
 import { answerOf, isPractice, pretty, problemsOf, regionOf, workInk, type Problem } from './course'
 import { counted, totalOf } from './exam'
+import { pdfOf } from './pdf'
+import { readText } from './pdftext'
 import { span, statsOf } from './stats'
 import { BLOCK } from './visuals'
-import type { AttemptRec, ChatMessage, CourseRec, NotesRec, Topic } from './types'
+import type { AttemptRec, ChatMessage, CourseRec, FileRec, NotesRec, Topic } from './types'
 
 /*
  * What the tutor in the chat knows: where the student is and what is on the screen, how the course is going, what was
@@ -26,6 +28,24 @@ export const allowed = (spot: Spot, a?: AttemptRec) => spot.kind !== 'exam' || a
 
 const plain = (s: string) => s.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '[figure]')
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ' [...]' : s)
+
+const pageCache = new Map<string, string[]>()
+/** The text of every page of a lecture, kept on this device so that it is only read out of the PDF once. */
+async function pagesOf(sha: string): Promise<string[]> {
+  const known = pageCache.get(sha) ?? await db.meta<{ pages: string[] }>(`lecture:${sha}`).then(m => m?.pages)
+  if (known) { pageCache.set(sha, known); return known }
+  try {
+    const doc = await readText(await pdfOf(sha)), pages: string[] = []
+    for (let p = 1; p <= doc.pages; p++) pages.push(doc.lines.filter(l => l.page === p).map(l => l.text).join('\n'))
+    const few = pages.map(t => t.slice(0, 4000))
+    pageCache.set(sha, few); void db.setMeta(`lecture:${sha}`, { pages: few }).catch(() => {})
+    return few
+  } catch { return [] }
+}
+/** The pages of a lecture that speak of the words, the best two. */
+export function pickPages(pages: string[], words: string[]): number[] {
+  return pages.map((t, i) => ({ n: i + 1, s: words.reduce((n, w) => n + (t.toLowerCase().includes(w) ? 1 : 0), 0) })).filter(h => h.s > 0).sort((a, b) => b.s - a.s || a.n - b.n).slice(0, 2).map(h => h.n)
+}
 const STOP = new Set('about again also been before being between could does doing explain from have help here into just know like make more most much need please problem question really should some start step tell than that their them then there these they thing this topic understand very want what when where which while will with would your aber alle auch bitte dann dass diese dieser eine einen einer erkläre etwas haben hier kann können mehr mein nicht noch oder schon sein sind soll über und warum was wenn wer werden wie wird wieder'.split(' '))
 export const wordsOf = (s: string) => [...new Set((s.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []).filter(w => !STOP.has(w)))]
 /** How well a text fits. Rare words count more, and a word in the title counts most. */
@@ -136,6 +156,15 @@ export async function gather(course: CourseRec, spot: Spot, question: string, be
   for (const t of rank((plan?.topics ?? []).filter(t => t !== topic), words, t => ({ title: `${t.title} ${t.summary}`, text: lessonText(t, 20_000) })).slice(0, topic ? 1 : 3)) add(`TOPIC T${plan!.topics.indexOf(t) + 1}: ${t.title}`, lessonText(t, 5000))
   const here = spot.kind === 'problem' ? `${spot.fileId}/${spot.markerId}` : ''
   for (const p of rank(problems.filter(p => p.key !== here && texts.has(p.key)), wordsOf(question), p => ({ title: nameOf(p), text: texts.get(p.key)!.text })).slice(0, 3)) add(`PROBLEM ${tag(p)}: ${nameOf(p)}`, cut(plain(texts.get(p.key)!.text), 1500))
+  // The lecture pages that speak of the question, named: those of the topic in play, and the one lecture whose name fits.
+  const lectures = files.filter((f): f is FileRec => f.category === 'lecture' && !f.replacedBy)
+  const want = new Map<string, FileRec>()
+  for (const s of topic?.sources ?? []) { const f = files.find(x => x.id === s.fileId); if (f?.category === 'lecture') want.set(f.id, f) }
+  for (const f of rank(lectures.filter(l => !want.has(l.id)), words, l => ({ title: l.name, text: '' })).slice(0, 1)) want.set(f.id, f)
+  for (const f of [...want.values()]) for (const n of pickPages(await pagesOf(f.sha), words)) {
+    add(`LECTURE PAGE: ${pretty(f.name)}, page ${n}`, cut(plain((await pagesOf(f.sha))[n - 1]), 2500))
+    if (!saw.some(x => x.startsWith(pretty(f.name)))) saw.push(`${pretty(f.name)}, page ${n}`)
+  }
   add('PROBLEMS OF THE COURSE', ...problems.slice(0, 130).map((p, i) => `P${i + 1}: ${nameOf(p).slice(0, 110)}${done[status.get(p.key) ?? 'open'] ? ` (${done[status.get(p.key)!]})` : ''}`))
   add('THE CONVERSATION SO FAR', ...before.slice(-14).map(m => `${m.role === 'user' ? 'STUDENT' : 'YOU'}: ${cut(m.text.replace(BLOCK, '[drawing]'), m.role === 'user' ? 1500 : 1800)}`))
   return { context: out.join('\n\n'), images, labels, saw, links, brief: brief || `The course has these topics: ${(plan?.topics ?? []).map(t => t.title).join('; ').slice(0, 900)}` }
