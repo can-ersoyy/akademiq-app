@@ -190,5 +190,6 @@ h1:focus { outline:none } .unseen { position:absolute; width:1px; height:1px; ov
 .study.phone~.toast { bottom:calc(7rem + env(safe-area-inset-bottom)) }
 .quota { min-width:44px } .aka-more { display:flex; gap:.4rem; overflow-x:auto; scrollbar-width:none; margin-inline:-.8rem; padding-inline:.8rem } .aka-more button { flex:none; border-radius:22px; padding:.2rem .9rem; font-size:.94rem }
 @media print { .no-print { display:none !important } .formula-sheet .bar { display:none !important } .formula-sheet .course-in { max-width:none } .formula-sheet section { break-inside: avoid-page } .formula-sheet h2 { break-after: avoid } }
+body.print-export > *:not(.print-pages) { display:none !important } body.print-export .print-pages { display:block !important; position:static } .print-pages img { display:block; width:100%; break-after: page }
 .result-check { margin-top:.8rem; display:grid; gap:.5rem } .result-check .row { gap:.5rem } .result-check input { max-width:14rem }
 .exam-plan ul { display:grid; gap:.4rem } .exam-plan li { display:flex; gap:.8rem; align-items:baseline; flex-wrap:wrap } .exam-plan b { min-width:9.5rem; font-weight:600 } .exam-plan .chips { display:inline-flex; flex-wrap:wrap }

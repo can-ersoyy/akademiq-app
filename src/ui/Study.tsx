@@ -21,6 +21,7 @@ import { Left, QuotaPill, useQuota } from './Quota'
 import { modelName, Which } from './Which'
 import { route, type By } from '../lib/local'
 import { checkResultWork } from '../lib/practice'
+import { pagesOf, printPages } from '../lib/export'
 import { Content } from './Reader'
 import { shownOf, type Shown } from '../lib/translate'
 import { isRtl } from '../lib/languages'
@@ -179,6 +180,16 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     try { await checkWork(course, problem, work, solution); setTab('check'); setView('problem'); setSaid('Your work was checked') } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
+  const [making, setMaking] = useState(false)
+  const exportPdf = async () => {
+    setMaking(true); setError('')
+    try {
+      const statement = practice ? [] : await regionOf(file, problem.index)
+      const mine = await writtenPages(problem, work)
+      await printPages(await pagesOf(statement, mine))
+    } catch (e) { setError('The pages could not be prepared: ' + (e as Error).message) }
+    setMaking(false)
+  }
   const [asking, setAsking] = useState<'' | 'hint' | 'solve'>('')
   async function hint(by?: By) {
     const who = by ?? route()
@@ -246,6 +257,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
         {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
+        {!phone && !practice && tab === 'problem' && <button className="text" disabled={making} onClick={() => void exportPdf()}>{making ? 'Preparing' : 'Export as PDF'}</button>}
         {reading && <div className="read" dir={isRtl(shown.lang) ? 'rtl' : undefined} style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
         {practice && tab === 'problem' && typeset?.result && <ResultCheck course={course} problem={problem} result={typeset.result} />}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
@@ -267,6 +279,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       {phone && <div className="menu-step"><button aria-label="Previous problem" disabled={at < 1} onClick={() => step(problems[at - 1])}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span>{next ?? <button aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])}>Next<Icon name="next" size={18} /></button>}</div>}
       <button onClick={() => { markDone(); setMenu(false) }}><Icon name="check" size={18} />{done ? 'Not done yet' : 'Mark done'}</button>
       {written && !practice && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
+      {!practice && <button onClick={() => { setMenu(false); void exportPdf() }}><Icon name="file" size={18} />Export with your work as PDF</button>}
       {quota && <div className="menu-step"><span>Cloud AI today</span><QuotaPill /></div>}
       <div className="menu-step"><span>Language</span><LanguageButton course={course} /></div>
       {reading && <div className="menu-step"><span>Text size</span>{sizes}</div>}
