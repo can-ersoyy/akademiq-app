@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { canRun, localState, MODELS, onLocal, turnOn } from '../lib/local'
 import { read, TASKS, type Kind } from '../lib/drawing'
-import { draw, forgetAll, labState, onLab, RIVALS, score, stop, test, type Rival } from '../lib/lab'
+import { draw, forgetAll, labState, onLab, best, RIVALS, score, stop, test, type Rival, type Run } from '../lib/lab'
 import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { go } from './hooks'
@@ -27,6 +27,7 @@ export function Lab() {
         <p className="fine">Use Wi-Fi. Only the download of one AI is kept at a time. If the app closes, that AI is too large for this device: open the test again and try another.</p>
       </section>}
       {seen && run && !s.busy && s.state !== 'loading' && !run.end && <Use k={seen} />}
+      {!s.busy && s.state !== 'loading' && <Suggest runs={s.runs} />}
       {s.on && s.state === 'ready' && s.runs[s.on]?.end === '' && <Own key={s.on} busy={s.busy} />}
       {seen && run && run.drawn.length > 0 && <section><h2>Drawn by {MODELS[seen].name}</h2>
         {run.drawn.map((d, i) => <Drawing key={i} kind={TASKS[i].kind} task={TASKS[i].ask} answer={d.answer} ms={d.ms} right={d.right} />)}</section>}
@@ -34,11 +35,20 @@ export function Lab() {
   </main>
 }
 /** Takes a model from the test into the courses. */
-function Use({ k }: { k: Rival }) {
-  const l = useSyncExternalStore(onLocal, localState), name = MODELS[k].name
+function Use({ k }: { k: Rival }) {  const l = useSyncExternalStore(onLocal, localState), name = MODELS[k].name
   if (l.size === k) return <section><p className="good">{name} is on for your courses.</p><p>Open a topic, select a term and press Explain. Below the explanation is “Draw it”. Hints and solutions can use it too.</p></section>
   return <section><h2>Use it in your courses</h2><p>{name} can explain terms, give hints, write solutions and draw. The cloud AI stays more reliable, so you are asked each time which one to use.</p>
     {l.state === 'loading' ? <p role="status">{l.of ? `${l.got} of ${l.of} MB` : 'Starting and trying it out'}</p> : <div className="row"><button className="main" onClick={() => { stop(); void turnOn(k) }}>Use {name}</button></div>}{l.note && <p className="bad" role="alert">{l.note}</p>}</section>
+}
+/** Says which model the test found best for this device, and puts it to work. */
+function Suggest({ runs }: { runs: Partial<Record<Rival, Run>> }) {
+  const l = useSyncExternalStore(onLocal, localState), k = best(runs, l.size)
+  if (!k) return null
+  return <section><h2>Best for this device</h2>
+    <p>In the test, {MODELS[k].name} drew best: more of its drawings were right than those of the others.{l.size && l.size !== k ? ` ${MODELS[l.size].name} is on now, but drew less well.` : ''}</p>
+    {l.size === k ? <p className="good">{MODELS[k].name} is on for your courses.</p> : <div className="row"><button className="main" onClick={() => { stop(); void turnOn(k) }}>Use {MODELS[k].name}</button></div>}
+    {l.note && <p className="bad" role="alert">{l.note}</p>}
+  </section>
 }
 function Drawing({ kind, task, answer, ms, right }: { kind: Kind; task: string; answer: string; ms: number; right?: boolean }) {
   const v = read(kind, answer)

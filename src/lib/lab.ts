@@ -118,6 +118,21 @@ export async function removeAll(but?: Rival): Promise<void> {
 }
 export async function forgetAll() { stop(); await removeAll(); localStorage.removeItem(KEY); localStorage.removeItem('akademiq-lab'); localStorage.removeItem('akademiq-lab-bit'); set({ runs: {}, note: 'The downloads of this test are deleted.' }) }
 
+/** Whether two results of the test count as equally good. */
+const sameRank = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < (i < 2 ? .01 : 1e-9))
+/**
+ * The model that drew best on this device: right more often, then drawn at all, then faster, then lighter.
+ * The model that is already on stays while it draws as well. null: no finished test says anything yet.
+ */
+export function best(runs: Lab['runs'], now?: Size | null): Rival | null {
+  const done = RIVALS.filter(k => runs[k] && !runs[k]!.end)
+  if (!done.length) return null
+  const rank = (k: Rival) => { const s = score(runs[k]!); return [s.n ? s.right / s.n : 0, s.n ? s.read / s.n : 0, -s.each, -MODELS[k].gb] as number[] }
+  const [top, topRank] = done.map(k => [k, rank(k)] as const).sort((a, b) => (b[1][0] - a[1][0]) || (b[1][1] - a[1][1]) || (b[1][2] - a[1][2]) || (b[1][3] - a[1][3]))[0]
+  if (now && now !== 'larger' && done.includes(now) && sameRank(rank(now), topRank)) return null
+  return top
+}
+
 if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
   const [k, ...what] = (localStorage.getItem(TRY) ?? '').split(' ')
   localStorage.removeItem(TRY)

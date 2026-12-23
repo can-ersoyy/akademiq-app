@@ -104,6 +104,22 @@ describe('videos', async () => {
   })
 })
 
+describe('the best model of the drawing test', async () => {
+  const { best } = await import('../src/lib/lab')
+  const run = (right: number, n: number, each: number, end = '') => ({ at: 1, start: 1000, end, drawn: Array.from({ length: n }, (_, i) => ({ answer: 'x', right: i < right, ms: each * 1000 })) })
+  it('is the one that drew right most often, and never one that closed the app', () => {
+    expect(best({}, null)).toBe(null)
+    expect(best({ bonsai: run(6, 8, 2, 'closed the app while drawing 3') }, null)).toBe(null)
+    expect(best({ bonsai: run(6, 8, 2, 'closed the app while drawing 3'), tiny: run(2, 8, 9) }, null)).toBe('tiny')
+    expect(best({ bonsai: run(3, 8, 2), tiny: run(6, 8, 4) }, null)).toBe('tiny')
+  })
+  it('prefers the faster one when both are as right, and keeps the one that is already on', () => {
+    expect(best({ bonsai: run(6, 8, 2), tiny: run(6, 8, 4) }, null)).toBe('bonsai')
+    expect(best({ bonsai: run(6, 8, 2), tiny: run(6, 8, 2.5) }, 'bonsai')).toBe(null)
+    expect(best({ bonsai: run(6, 8, 2), tiny: run(8, 8, 9) }, 'bonsai')).toBe('tiny')
+  })
+})
+
 describe('simpler wording', async () => {
   const db = await import('../src/lib/db'), { knownSimpler, simplify } = await import('../src/lib/simpler'), { backend } = await import('../src/lib/backend'), { knownTerm } = await import('../src/lib/terms')
   beforeEach(async () => { db.openAccount('u' + Math.random()); await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 }) })

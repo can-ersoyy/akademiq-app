@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { canRun, choose, localState, MODELS, onLocal, turnOff, turnOn, type Choice, type Size } from '../lib/local'
+import { best, labState } from '../lib/lab'
 import { Capacitor } from '@capacitor/core'
 import { backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
@@ -62,6 +63,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
 function OnDevice() {
   const s = useSyncExternalStore(onLocal, localState), [can, setCan] = useState<boolean | null>(null), [pick, setPick] = useState<Size>('bonsai')
   useEffect(() => { canRun().then(setCan, () => setCan(false)) }, [])
+  const bestK = best(labState().runs, s.size)
   if (can === null) return null
   if (!can && !s.size) return <p>This browser cannot run an AI by itself. It works in current versions of Chrome and Edge on most newer devices.</p>
   return <div className="stack">
@@ -72,6 +74,7 @@ function OnDevice() {
       : <>{(Object.keys(MODELS) as Size[]).map(k => <label key={k} className="tick"><input type="radio" name="local" checked={pick === k} onChange={() => setPick(k)} /><span><b>{MODELS[k].name}</b>, downloads about {MODELS[k].gb} GB once. {MODELS[k].about}</span></label>)}
         <div className="row"><button onClick={() => void turnOn(pick)}>Download and turn on</button></div><p><small>Use Wi-Fi. The model comes from Hugging Face.</small></p></>}
     {s.note && <p className="bad" role="alert">{s.note}</p>}
+    {bestK && <p className="fine">The drawing test drew best with {MODELS[bestK].name} on this device.</p>}
     <p>Can this device also draw plots and diagrams? <a href="#/lab">Open the drawing test</a></p>
   </div>
 }
