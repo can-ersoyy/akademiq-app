@@ -13,7 +13,7 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
   const now = Date.now()
   if (req.method === 'GET' && !what) {
     const day = new Date(now).toISOString().slice(0, 10), month = now - 30 * 86_400_000
-    const [users, models, errors, rest, total] = await env.DB.batch([
+    const [users, models, errors, rest, total, logs] = await env.DB.batch([
       env.DB.prepare(`SELECT u.id, u.email, u.owner, u.created, u.blocked, u.checks_limit, u.writes_limit, u.storage_mb, u.courses_limit,
         (SELECT max(used) FROM sessions s WHERE s.user_id = u.id) seen,
         (SELECT coalesce(sum(size), 0) FROM files f WHERE f.user_id = u.id) bytes,
@@ -26,8 +26,19 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
       env.DB.prepare('SELECT at, model, mode, note FROM ai_log WHERE ok = 0 ORDER BY at DESC LIMIT 12'),
       env.DB.prepare('SELECT model, until, note FROM ai_rest WHERE until > ?').bind(now),
       env.DB.prepare('SELECT coalesce(sum(size), 0) bytes FROM files'),
+      env.DB.prepare('SELECT at, model, ok FROM ai_log WHERE ok = 1 AND at > ?').bind(now - 33 * 3600_000),
     ])
-    return json({ settings: await readSettings(env), users: users.results, models: models.results, errors: errors.results, rest: rest.results, bytes: (total.results[0] as { bytes: number }).bytes, keys: { gemini: !!env.GEMINI_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, workersai: !!env.AI } })
+    // What the keys of the server have left. OpenRouter says so itself; Gemini does not, so what this server asked for today is counted, in the days of the west coast of America, where the daily limits of Gemini turn over.
+    const pt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }), today = pt.format(now), gemini = new Map<string, number>()
+    for (const l of logs.results as { at: number; model: string; ok: number }[]) if (l.model.startsWith('gemini:') && pt.format(l.at) === today) gemini.set(l.model, (gemini.get(l.model) ?? 0) + 1)
+    let openrouter: { used: number; limit: number; remaining: number } | null = null
+    if (env.OPENROUTER_API_KEY) {
+      const r = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
+      const free = r?.ok ? await r.json<{ data?: { free_model_daily_requests?: { used?: number; limit?: number; remaining?: number } } }>().catch(() => undefined) : undefined
+      const f = free?.data?.free_model_daily_requests
+      if (f && Number.isFinite(f.used) && Number.isFinite(f.limit)) openrouter = { used: f.used!, limit: f.limit!, remaining: Number.isFinite(f.remaining) ? f.remaining! : Math.max(0, f.limit! - f.used!) }
+    }
+    return json({ settings: await readSettings(env), users: users.results, models: models.results, errors: errors.results, rest: rest.results, bytes: (total.results[0] as { bytes: number }).bytes, keys: { gemini: !!env.GEMINI_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, workersai: !!env.AI }, providers: { openrouter, gemini: [...gemini].map(([model, used]) => ({ model, used })) } })
   }
   if (req.method === 'GET' && what === 'models') {
     // What the providers offer to these keys right now.
@@ -55,7 +66,9 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
     // Both are optional. An admin page from before they existed does not send them, and must not delete them.
     const old = await readSettings(env), per = <T>(v: unknown, read: (x: unknown) => T): Partial<Record<Mode, T>> => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'request'); return Object.fromEntries(Object.entries(v).map(([k, x]) => { if (!MODES.includes(k as Mode)) throw new HttpError(400, 'request'); return [k, read(x)] })) as Partial<Record<Mode, T>> }
     const routes = b.routes === undefined ? old.routes : per(b.routes, list), thinking = b.thinking === undefined ? old.thinking : per(b.thinking, x => { if (!LEVELS.includes(x as Level)) throw new HttpError(400, 'request'); return x as Level })
-    const s: Settings = { check: list(b.check), write: list(b.write), checksPerDay: whole(b.checksPerDay, 5000), writesPerDay: whole(b.writesPerDay, 5000), storageMb: whole(b.storageMb, 9000), courses: whole(b.courses, 1000), ...(routes && Object.keys(routes).length ? { routes } : {}), ...(thinking && Object.keys(thinking).length ? { thinking } : {}) }
+    // The caps of Gemini, copied from AI Studio by hand. They hold the count of this server, not a promise of Google.
+    const caps = b.gemini === undefined ? old.gemini : Object.fromEntries(Object.entries(b.gemini as Record<string, unknown>).map(([k, v]) => { if (!MODEL.test(k)) throw new HttpError(400, 'models'); return [k, whole(v, 100000)] }))
+    const s: Settings = { check: list(b.check), write: list(b.write), checksPerDay: whole(b.checksPerDay, 5000), writesPerDay: whole(b.writesPerDay, 5000), storageMb: whole(b.storageMb, 9000), courses: whole(b.courses, 1000), ...(routes && Object.keys(routes).length ? { routes } : {}), ...(thinking && Object.keys(thinking).length ? { thinking } : {}), ...(caps && Object.keys(caps).length ? { gemini: caps } : {}) }
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ai', ?)").bind(JSON.stringify(s)).run()
     return json({ settings: s })
   }

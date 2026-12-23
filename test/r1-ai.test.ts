@@ -45,7 +45,7 @@ beforeAll(async () => {
     const url = String(u)
     if (url.startsWith('/api/')) { if (/ai$/.test(url)) { asked.push(JSON.parse(String(i.body).split('\n')[0])); if (asked.length >= stopAt) await W.stopWriting('c') } return call(url.slice(5), '', { ...i }) }
     calls.push(url.replace(/.*models\//, '').replace(/:generateContent$/, ''))
-    return up(url, JSON.parse(await new Response(i.body).text()))
+    return up(url, i.body ? JSON.parse(await new Response(i.body).text()) : '')
   }
   g.setTimeout = (f: any, ms = 0, ...a: any[]) => { if (fast && ms >= 1000 && ms < 1e8) { pauses.push(ms); skew += ms; return ST(f, 1, ...a) } return ST(f, ms, ...a) }
   Date.now = () => realNow() + skew
@@ -321,6 +321,25 @@ it('an answer of an older server is understood', async () => {
     r = new Response('{"error":"busy","retryAt":5}', { status: 503 }); await expect(B.backend.ai({}, [])).rejects.toMatchObject({ message: 'busy', status: 503 })
     r = new Response('{"text":"x","model":"m","cut":false}'); expect(await B.backend.ai({}, [])).toEqual({ text: 'x', model: 'm', cut: false })
   } finally { globalThis.fetch = f }
+})
+
+describe('what the keys have left', () => {
+  const key = () => new Response(JSON.stringify({ data: { free_model_daily_requests: { used: 7, limit: 50, remaining: 43 } } }))
+  it('openrouter says exactly what is left, and gemini is counted here', async () => {
+    up = (u: any) => (String(u).includes('/api/v1/key') ? key() : gem('hello'))
+    await post('ai', ask(chat, 0), FRIEND)
+    const panel = await (await call('admin', OWNER)).json() as any
+    expect(panel.providers.openrouter).toEqual({ used: 7, limit: 50, remaining: 43 })
+    const g = panel.providers.gemini.find((m: any) => m.model.startsWith('gemini:'))
+    expect(g.used).toBeGreaterThan(0)
+  })
+  it('the caps of gemini are kept with the settings, and wrong ones are refused', async () => {
+    up = () => key()
+    await post('admin/settings', { check: LIST, write: LIST, checksPerDay: 10, writesPerDay: 250, storageMb: 200, courses: 2, gemini: { [LIST[0]]: 1400, 'nonsense': 3 } }, OWNER)
+    expect((await (await call('admin', OWNER)).json() as any).settings.gemini).toBeUndefined()
+    const r = await post('admin/settings', { check: LIST, write: LIST, checksPerDay: 10, writesPerDay: 250, storageMb: 200, courses: 2, gemini: { [LIST[0]]: 1400 } }, OWNER)
+    expect(r.body.settings.gemini).toEqual({ [LIST[0]]: 1400 })
+  })
 })
 
 describe('sharing on the server', () => {

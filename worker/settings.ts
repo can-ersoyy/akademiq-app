@@ -6,7 +6,9 @@ export interface Settings { check: string[]; write: string[]; checksPerDay: numb
   /** Own model lists for single tasks. Tasks without one use `check` or `write`. */
   routes?: Partial<Record<Mode, string[]>>;
   /** How long Gemini thinks for a task. Without it the model decides. */
-  thinking?: Partial<Record<Mode, Level>> }
+  thinking?: Partial<Record<Mode, Level>>;
+  /** Daily request caps per Gemini model, copied from AI Studio. Gemini itself says nothing about what is left, so the count of this server is held against these. */
+  gemini?: Record<string, number> }
 
 /** Model names carry their provider, for example "gemini:gemini-3.8-flash" or "workersai:gemma-4-26b-a4b-it". */
 export const DEFAULTS: Settings = {
