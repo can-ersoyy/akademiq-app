@@ -308,6 +308,8 @@ describe('write this topic again', () => {
   }, 30000)
   it('offers the text that an earlier version hid, and only brings it back when asked', async () => {
     await start(); await D.remove('lesson', 'c/t1'); expect(await text()).toBeUndefined(); expect((await W.topicState('c', 't1')).hidden).toBe(true); expect(await text()).toBeUndefined()
+    // Not even the second chance for parts that were given up writes over it.
+    await D.setMeta('fails:c', { 'c/t1': 3 }); await D.setMeta('texts:c', 1); await W.repairTexts('c'); await quiet(); expect(asked.length).toBe(0)
     await W.bringBack('c', 't1'); expect(await text()).toBe('GOOD OLD TEXT'); expect(await D.get('lesson', 'c/t1')).toEqual(OLD); expect((await W.topicState('c', 't1')).hidden).toBe(false)
   })
 })

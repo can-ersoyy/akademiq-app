@@ -472,11 +472,13 @@ async function secondChance(courseId: string) {
   const course = await db.get('course', courseId)
   if (!course || course.deleted || course.archived || !backend.signedIn()) return
   await db.setMeta(`chance:${courseId}`, 1)
-  const fails = await failsOf(courseId), kept = Object.fromEntries(Object.entries(fails).filter(([k, n]) => n < 3 || k.startsWith('t:')))
+  // A topic whose earlier text is only hidden is left alone: the page offers to bring that text back.
+  const hidden = new Set((await db.listAll('lesson', courseId)).filter(l => l.gone).map(l => l.id))
+  const fails = await failsOf(courseId), kept = Object.fromEntries(Object.entries(fails).filter(([k, n]) => n < 3 || k.startsWith('t:') || hidden.has(k)))
   if (Object.keys(kept).length === Object.keys(fails).length) return
   const p = await progressOf(courseId), finished = p.planned && p.topicsDone + p.problemsDone + p.failed >= p.topics + p.problems
   await db.setMeta(`fails:${courseId}`, kept)
-  if (finished && course.ai !== false && course.by !== 'device' && !(await isOn(courseId))) await startWriting(courseId)
+  if (finished && course.ai !== false && course.by !== 'device' && !(await isOn(courseId))) { await db.setMeta(`write:${courseId}`, true); go() }
 }
 /** Finds texts that an earlier version saved under the wrong problem, and has them written again. */
 export async function repairTexts(courseId: string) {

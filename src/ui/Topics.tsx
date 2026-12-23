@@ -71,7 +71,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
       {d.lesson && d.shown.lang && !d.tongue && <p className="note">This topic is not translated yet, so you see the original.</p>}
-      <Rewriting courseId={courseId} topicId={topicId} />
+      <Rewriting course={d.course} topicId={topicId} />
       {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}
       {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topicHere} />}
       {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
@@ -110,14 +110,14 @@ function DropSet({ file }: { file: FileRec }) {
 /** Puts the topic in line again. The text stays until the new one is saved. */
 const rewrite = (courseId: string, l: LessonRec, cloud = false) => writeAgain(courseId, l.id.slice(courseId.length + 1), cloud)
 /** Says what happens with the text of a topic that is written again, that broke off, or that an earlier version hid. */
-function Rewriting({ courseId, topicId }: { courseId: string; topicId: string }) {
-  const w = useWriter(), s = useLive(() => topicState(courseId, topicId), ['lesson'], [courseId, topicId, w])
+function Rewriting({ course, topicId }: { course: CourseRec; topicId: string }) {
+  const courseId = course.id, w = useWriter(), s = useLive(() => topicState(courseId, topicId), ['lesson'], [courseId, topicId, w])
   if (!s) return null
   if (s.hidden) return <p className="note"><span>The earlier text of this topic is still saved.</span><button onClick={() => void bringBack(courseId, topicId)}>Bring back the earlier text</button></p>
-  if (s.again === 'failed') return <p className="note bad" role="alert"><span>AI could not write this topic again, so you see the text you had before.</span><button onClick={() => void writeAgain(courseId, topicId)}>Try again</button><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>
-  const signedIn = backend.signedIn()
-  if (s.again) return <p className="note" role="status"><span>{s.now ? 'AI is writing this topic again.' : s.on && signedIn ? 'This topic waits to be written again.' : signedIn ? 'Writing is paused, so this topic is not written again yet.' : 'Sign in to have this topic written again.'} The text below stays until the new one is saved.</span>{!s.on && signedIn && <button onClick={() => void startWriting(courseId)}>Continue</button>}<button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>
-  if (s.cut) return <p className="note"><span>The AI stopped before the end of this topic, so something is missing. {s.on && !s.gaveUp ? 'It will be asked for the rest.' : ''}</span>{(!s.on || s.gaveUp) && signedIn && <button onClick={() => void startWriting(courseId)}>Write the rest</button>}</p>
+  if (s.again === 'failed') return <p className="note error" role="alert"><span>AI could not write this topic again, so you see the text you had before.</span><button onClick={() => void writeAgain(courseId, topicId)}>Try again</button><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>
+  // The panel says why nothing is being written, and has the button to go on.
+  if (s.again) return <><p className="note" role="status"><span>{s.now ? 'AI is writing this topic again.' : 'This topic waits to be written again.'} The text below stays until the new one is saved.</span><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>{!s.on && <WriterPanel course={course} />}</>
+  if (s.cut) return <><p className="note"><span>The AI stopped before the end of this topic, so something is missing.{s.on && !s.gaveUp && ' It will be asked for the rest.'}</span></p>{!s.on && <WriterPanel course={course} />}</>
   return null
 }
 
