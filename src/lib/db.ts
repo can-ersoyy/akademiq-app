@@ -91,7 +91,7 @@ export function forget(account: string) { if (current?.account === account) drop
 
 // What goes wrong ---------------------------------------------------------
 
-const NEWER = 'A newer version of akademiq is open in another window. Load it here too.'
+const NEWER = 'A newer version of akademiq is open in another window. Reload to use it here too.'
 /** Says in plain words why something could not be saved or read. */
 export function why(e: unknown): string {
   const name = (e as Error)?.name
