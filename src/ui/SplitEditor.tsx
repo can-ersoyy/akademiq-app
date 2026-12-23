@@ -12,6 +12,7 @@ import type { FileRec, Marker } from '../lib/types'
 import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { useLive } from './hooks'
+import { back } from './nav'
 
 /** Lets the person move, add and remove the lines where problems start. */
 export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: string }) {
@@ -43,10 +44,10 @@ export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: st
     // The id of a problem never changes, so handwriting stays with it even if it is renamed.
     const f = (await db.get('file', fileId)) as FileRec
     await db.put('file', { ...f, markers: sorted, bands: f.bands.length ? f.bands : Array.from({ length: n }, () => ({ top: 0, bottom: 1 })), splitByHand: true, ...(!f.markers.length && sorted.length && await usedWhole(f) ? { whole: true } : {}) })
-    syncSoon(); history.back()
+    syncSoon(); back(`/c/${courseId}/sort`, true)
   }
   return <main className="study split">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back without saving" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>Tap a page to start a problem there. Drag a line to move it.</span></div>{backend.signedIn() && !marks.some(m => m.id !== 'all' && file.markers.some(x => x.id === m.id)) && <button disabled={busy} onClick={() => void find()}>Find with AI</button>}<button className="main" disabled={busy} onClick={() => void save()}>Save problems</button></header>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back without saving" onClick={() => back(`/c/${courseId}/sort`, true)}><Icon name="back" /></button><div className="where"><h1>{pretty(file.name)}</h1><span>Tap a page to start a problem there. Drag a line to move it.</span></div>{backend.signedIn() && !marks.some(m => m.id !== 'all' && file.markers.some(x => x.id === m.id)) && <button disabled={busy} onClick={() => void find()}>Find with AI</button>}<button className="main" disabled={busy} onClick={() => void save()}>Save problems</button></header>
     {note && <p className="pane-note" role="status">{note}</p>}
     {cur && <div className="split-edit">
       {cur.skip ? <span>Nothing counts from here to the next line.</span> : <>

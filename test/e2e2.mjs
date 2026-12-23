@@ -21,7 +21,7 @@ await B.p.click('.courses a'); await B.p.click('.chip:has-text("Ü4.1")'); await
 // both write on the same page, B offline
 await A.p.click('.courses a'); await A.p.click('.chip:has-text("Ü4.1")'); await A.p.waitForTimeout(1200)
 await B.c.setOffline(true); await draw(B, 150); await draw(A, 200); await draw(A, 260); await A.p.waitForTimeout(4000)
-await B.p.reload(); await B.p.waitForTimeout(2500); console.log('B offline after reload', await ink(B.p), await B.p.locator('.where b').innerText()); await B.p.screenshot({ path: '/tmp/shots/b2.png' })
+await B.p.reload(); await B.p.waitForTimeout(2500); console.log('B offline after reload', await ink(B.p), await B.p.locator('.where h1').innerText()); await B.p.screenshot({ path: '/tmp/shots/b2.png' })
 await B.c.setOffline(false); await B.p.waitForTimeout(5000); await A.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await A.p.waitForTimeout(3000)
 console.log('merged A', await ink(A.p), 'B', await ink(B.p))
 // write on the PDF, then AI check

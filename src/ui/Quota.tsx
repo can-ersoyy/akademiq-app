@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { leftOf, onQuota, quota, quotaText, type Kind } from '../lib/quota'
 import { Sheet } from './bits'
 
-const useQuota = () => useSyncExternalStore(onQuota, quota)
+export const useQuota = () => useSyncExternalStore(onQuota, quota)
 /** "32 left today", for use inside a sentence or button. */
 export function Left({ kind = 'checks', before = '' }: { kind?: Kind; before?: string }) { const q = useQuota(); return q ? <>{before}{quotaText(q[kind])}</> : null }
 /** The number that is always in sight. A tap explains it. */

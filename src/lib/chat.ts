@@ -1,9 +1,11 @@
 import { backend } from './backend'
 import { aiError } from './check'
+import { problemsOf } from './course'
 import * as db from './db'
 import { languageName } from './languages'
 import { askLocal, type By } from './local'
 import { newId } from '../pen/ink'
+import { note } from './log'
 import { syncSoon } from './sync'
 import { answerLang } from './translate'
 import { gather, linked, noted, readAnswer, type Spot } from './tutor'
@@ -21,7 +23,7 @@ export const setMode = (courseId: string, mode: Mode) => change(courseId, () => 
 const SMALL: Record<Mode, string> = { direct: '', guided: ' Do not give the answer or the result away. Explain only the next small step and end with one question about it.', socratic: ' Never explain and never give the answer. Reply only with one or two short questions that lead the student to it.' }
 
 /** The chat with aka, the helper of a course. It goes on while the person looks at another page. */
-export interface ChatState { open: boolean; /** A piece of text that the next question is about. */ quote: string; /** Courses in which an answer is on its way. */ busy: string[]; /** Course and what went wrong there. */ error: { courseId: string; text: string } | null; /** Courses with an answer that nobody has seen. */ fresh: string[] }
+export interface ChatState { open: boolean; /** A piece of text that the next question is about. */ quote: string; /** Courses in which an answer is on its way. */ busy: string[]; /** Course and what went wrong there. */ error: { courseId: string; text: string; /** Until then, asking again is of no use. */ until?: number } | null; /** Courses with an answer that nobody has seen. */ fresh: string[] }
 let now: ChatState = { open: false, quote: '', busy: [], error: null, fresh: [] }
 const subs = new Set<() => void>()
 export const chatState = () => now
@@ -57,9 +59,16 @@ export async function askTutor(o: { courseId: string; chatId: string; text?: str
     const a = readAnswer(answer)
     if (!a.text) throw new Error('empty answer')
     await append(chatId, courseId, { id: newId(), role: 'ai', text: cleanVisuals(linked(a.text, k.links)), at: Date.now(), model, saw: o.by === 'device' ? k.saw.slice(0, 1) : k.saw })
+    void helped(courseId, o.spot).catch(() => {})
     if (o.by === 'cloud' && !notes?.off && (a.add.length || a.drop.length)) { await db.update('notes', courseId, old => (old?.off ? old : noted(old, courseId, a.add.map(text => ({ id: newId(), text })), a.drop, Date.now()))); syncSoon() }
     if (!now.open) set({ fresh: [...new Set([...now.fresh, courseId])] })
-  } catch (e) { console.warn('akademiq chat', e); set({ error: { courseId, text: (e as Error).message === 'signin' ? 'Sign in to talk to aka.' : aiError(e) } }) } finally { set({ busy: now.busy.filter(c => c !== courseId) }) }
+  } catch (e) { console.warn('akademiq chat', e); set({ error: { courseId, text: (e as Error).message === 'signin' ? 'Sign in to talk to aka.' : aiError(e), ...((e as Error).message === 'daily' ? { until: new Date().setUTCHours(24, 0, 0, 0) } : {}) } }) } finally { set({ busy: now.busy.filter(c => c !== courseId) }) }
+}
+/** Help with a problem that is not done yet is evidence for later, like a hint. */
+async function helped(courseId: string, spot: Spot) {
+  if (spot.kind !== 'problem') return
+  const file = await db.get('file', spot.fileId), l = file ? problemsOf(file) : [], p = l.find(x => x.marker.id === spot.markerId) ?? l[0]
+  if (p && (await db.get('progress', p.key))?.status !== 'done') note(courseId, p.key, 'help')
 }
 export async function deleteChat(c: ChatRec) { await db.update('chat', c.id, o => ({ ...(o ?? c), messages: [], deleted: true })); syncSoon() }
 

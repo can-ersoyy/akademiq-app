@@ -33,16 +33,17 @@ export function Rich({ text, inline }: { text: string; inline?: boolean }) {
 }
 
 /** The score boxes from the margin of a TUM exam, crossed at the points reached. */
-export function ScoreStrip({ score, big }: { score: number; big?: boolean }) {
+export function ScoreStrip({ score, of = 5, big }: { score: number; of?: number; big?: boolean }) {
   const full = Math.floor(score), half = score % 1 !== 0
-  return <div className={'strip' + (big ? ' big' : '')} role="img" aria-label={`${score} of 5 points`}>
-    {[0, 1, 2, 3, 4, 5].map(n => <span key={n} className={!half && n === full ? 'hit' : half && (n === full || n === full + 1) ? 'half' : ''}>{n}</span>)}
+  return <div className={'strip' + (big ? ' big' : '') + (of > 6 ? ' many' : '')} role="img" aria-label={`${score} of ${of} points`}>
+    {Array.from({ length: of + 1 }, (_, n) => n).map(n => <span key={n} className={!half && n === full ? 'hit' : half && (n === full || n === full + 1) ? 'half' : ''}>{n}</span>)}
   </div>
 }
 
 export function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal() }, [])
+  // Whoever uses a keyboard goes on at the button that opened it.
+  useEffect(() => { const d = ref.current!, from = document.activeElement; if (!d.open) d.showModal(); return () => { if (document.activeElement === document.body && from?.isConnected && from.matches('button,a')) (from as HTMLElement).focus({ preventScroll: true }) } }, [])
   return <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={e => { e.preventDefault(); onClose() }} onClick={e => { if (e.target === ref.current) onClose() }}>
     <div className="dialog-in">
       <header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>

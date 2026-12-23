@@ -117,7 +117,7 @@ function Room() {
   useEffect(() => { backend.limits().then(setR, () => {}) }, [])
   if (!r) return null
   const mb = (n: number) => Math.round(n / 1024 ** 2)
-  return <p>{r.used.courses}{r.limit.courses < 1000 ? ` of ${r.limit.courses}` : ''} courses and {mb(r.used.bytes)} of {mb(r.limit.bytes)} MB in use.</p>
+  return <p>{r.used.courses}{r.limit.courses < 1000 ? ` of ${r.limit.courses}` : ''} {(r.limit.courses < 1000 ? r.limit.courses : r.used.courses) === 1 ? 'course' : 'courses'} and {mb(r.used.bytes)} of {mb(r.limit.bytes)} MB in use.</p>
 }
 
 export function InstallWeb() {
