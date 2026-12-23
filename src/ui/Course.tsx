@@ -12,6 +12,8 @@ import { ankiFile, cards } from '../lib/anki'
 import { inPoints, link } from './steps'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { ExamPlan } from './Plan'
+import { buildMock } from '../lib/mock'
+import { aiError } from '../lib/check'
 import { ExamLink } from './Exam'
 import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
@@ -56,7 +58,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {active === '' && plan && !course.archived && <ExamPlan course={course} plan={plan} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
-      {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} />}
+      {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <MockExam course={course} />}<SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'sort' && real.length > 0 && <Sorting files={real} />}
     </div>
@@ -64,6 +66,14 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
     {menu && <Options course={course} onClose={() => setMenu(false)} />}
     {zip && <ImportDialog files={zip} into={course} onClose={() => setZip(null)} />}
   </main>
+}
+
+/** Puts problems of the course together into one exam-like sheet. */
+function MockExam({ course }: { course: CourseRec }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const make = () => { setBusy(true); setError(''); buildMock(course).catch(e => setError(e.message === 'notext' ? 'No problem of the course has readable text yet. Open one and let it be shown as text first.' : aiError(e))).finally(() => setBusy(false)) }
+  return <section className="part more-practice"><h2>Mock exam</h2><p className="fine">Puts problems from your past exams and the AI practice sets together into one sheet, like the exam will be. No AI request.</p>
+    <div className="row"><button disabled={busy} onClick={make}>{busy ? 'Putting together' : 'Make a mock exam'}</button></div>{error && <p className="bad" role="alert">{error}</p>}</section>
 }
 
 function SheetList({ files, kind, progress, checks, exact, shown }: { exact: Map<string, number>; shown: Shown; files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {

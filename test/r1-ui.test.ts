@@ -166,6 +166,16 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('mock exams', async () => {
+  const { pick } = await import('../src/lib/mock')
+  const sheet = (id: string, n: number): any => ({ id, courseId: 'c', name: id, folder: '', order: 1, sha: id, size: 1, mime: 'application/pdf', category: 'exam', forId: null, markers: Array.from({ length: n }, (_, i) => ({ id: `${i + 1}`, label: `${i + 1}`, title: `T${i + 1}`, points: 5, page: 1, y: 0 })), bands: [] })
+  it('take problems one after the other from every source, exams first', () => {
+    expect(pick([sheet('e1', 3), sheet('e2', 3)], [sheet('q1', 3)], 8).map(p => `${p.file.id}/${p.marker}`)).toEqual(['e1/1', 'e2/1', 'q1/1', 'e1/2', 'e2/2', 'q1/2', 'e1/3', 'e2/3'])
+    expect(pick([sheet('e1', 2)], [], 8)).toHaveLength(2)
+    expect(pick([], [], 8)).toEqual([])
+  })
+})
+
 describe('questions for Anki', async () => {
   const { cards, ankiFile } = await import('../src/lib/anki')
   const lesson = { id: 'c/t1', sections: [{ kind: 'explanation' as const, text: 'x' }], cards: [{ q: 'What is **w**?\nwith a second line', a: 'A weight.\n```plot\nbroken\n```' }], images: [], model: 'm', at: 1 } as any
