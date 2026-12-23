@@ -50,6 +50,8 @@ export async function list<K extends Kind>(kind: K, courseId?: string): Promise<
   const rows: Row<K>[] = courseId === undefined ? await d.getAllFromIndex('records', 'kind', kind) : await d.getAllFromIndex('records', 'course', [kind, courseId])
   return rows.map(r => r.data).filter(d => !(d as { gone?: boolean }).gone)
 }
+/** Also those that were emptied: their content is still in the record. */
+export async function listAll<K extends Kind>(kind: K, courseId: string): Promise<(Kinds[K] & { gone?: boolean })[]> { return (await (await db()).getAllFromIndex('records', 'course', [kind, courseId])).map(r => r.data) }
 export async function put<K extends Kind>(kind: K, ...items: Kinds[K][]) {
   const tx = (await db()).transaction('records', 'readwrite')
   for (const data of items) {

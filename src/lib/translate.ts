@@ -156,10 +156,10 @@ export async function dropLanguage(courseId: string, lang: Lang) {
   syncSoon()
 }
 
-/** The next texts to translate, for the writer. null: everything is done, or failed three times. */
-export async function nextBatch(course: CourseRec, lang: Lang, fails: Record<string, number>): Promise<{ id: string; label: string; run: (by: By) => Promise<void> } | null> {
-  const pieces = await piecesOf(course), have = await done(course.id), left = pieces.filter(p => have.get(idOf(course.id, lang, p.what))?.sig !== p.sig), todo = left.filter(p => (fails[`t:${lang}:${p.what}`] ?? 0) < 3)
-  if (!todo.length) return null
+/** The next texts to translate, for the writer. null: everything is done, or failed three times. waiting: there is more, but not now. */
+export async function nextBatch(course: CourseRec, lang: Lang, fails: Record<string, number>, blocked: (id: string) => boolean = () => false): Promise<{ id: string; label: string; run: (by: By) => Promise<void> } | 'waiting' | null> {
+  const pieces = await piecesOf(course), have = await done(course.id), left = pieces.filter(p => have.get(idOf(course.id, lang, p.what))?.sig !== p.sig), open = left.filter(p => (fails[`t:${lang}:${p.what}`] ?? 0) < 3), todo = open.filter(p => !blocked(`t:${lang}:${p.what}`))
+  if (!todo.length) return open.length ? 'waiting' : null
   const first = todo[0], id = `t:${lang}:${first.what}`, some = fails[id] ? [first] : batches(todo)[0]
   return { id, label: `Translating into ${LANGUAGES[lang]}, ${pieces.length - left.length} of ${pieces.length} texts done`, run: by => translate(course, lang, some, by) }
 }

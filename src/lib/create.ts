@@ -3,10 +3,10 @@ import { exercisesOf, type Chapter } from './book'
 import * as db from './db'
 import { sha256, shortId } from './importer'
 import { problemsOf } from './course'
-import { readOutline, type DraftTopic } from './parse'
+import { freeTopicId, readOutline, type DraftTopic } from './parse'
 import { outlineHere } from './small'
 import { syncSoon } from './sync'
-import { startWriting } from './writer'
+import { startWriting, topicIds } from './writer'
 import type { DocText } from './split'
 import type { CourseRec, FileRec, Topic } from './types'
 
@@ -85,9 +85,9 @@ export async function createCourse(s: NewCourseSpec): Promise<string> {
 export async function addChapters(course: CourseRec, book: FileRec, drafts: DraftTopic[], found: Exercises): Promise<void> {
   const order = Math.max(0, ...(await db.list('file', course.id)).filter(f => f.order < 1e6).map(f => f.order)) + 1, extra = exerciseFiles(course.id, book, found, order, course.lang)
   if (extra.length) await db.put('file', ...extra)
+  const once = await topicIds(course.id)
   await db.update('plan', course.id, p => {
-    let n = 0
-    const added = drafts.map(t => { do n++; while (p!.topics.some(x => x.id === `t${n}`)); return topicFrom(t, `t${n}`, [book]) })
+    const used = new Set([...once, ...p!.topics.map(x => x.id)]), added = drafts.map(t => topicFrom(t, freeTopicId(used), [book]))
     assign(added, book, extra)
     // Chapters stay in the order of the book.
     const at = (t: Topic) => t.sources[0]?.from ?? 0

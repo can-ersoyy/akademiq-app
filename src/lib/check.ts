@@ -15,6 +15,7 @@ export const AI_ERRORS: Record<string, string> = {
   empty: 'There is nothing to check yet. Write your solution first.',
   nokey: 'The AI is not set up yet: the server has no Gemini or OpenRouter key.',
   refused: 'The AI models refused this request. Try again, or choose another model in the admin panel.',
+  setup: 'The AI models are not set up correctly right now. The admin panel shows the reason.',
   daily: 'You have used up today’s AI requests. The limit resets tomorrow.',
   nomodel: 'This course is written by the AI on a device, and none is turned on here. Turn one on in the settings, or let the cloud AI write the rest.',
   busy: 'All free AI models are busy right now. Your work is saved, so try again in a few minutes.',
@@ -105,7 +106,7 @@ const language = (c: CourseRec) => languageName(answerLang(c))
 export async function writeSolution(course: CourseRec, p: Problem, by: By = 'cloud'): Promise<AiSolutionRec> {
   const problem = by === 'device' ? [] : await shots(await regionOf(p.file, p.index), 6)
   const r = by === 'device' ? await askLocal(`You are a university tutor. Solve the problem step by step in ${language(course)}, part by part, and state the result of each part. If information is missing, say so. Write formulas in LaTeX between $ signs.`, await problemText(p), 900) : await backend.ai({ mode: 'solve', lang: answerLang(course), title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
-  const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.text, model: r.model, at: Date.now() }
+  const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.cut ? `${r.text}\n\n*The AI stopped here, so the end is missing. Ask again for the whole solution.*` : r.text, model: r.model, at: Date.now() }
   await db.put('aisolution', rec)
   syncSoon()
   return rec

@@ -109,14 +109,14 @@ export async function grade(id: string): Promise<void> {
     const max = maxOf(start), ps = problemsOf(start.file)
     const solution = (await db.list('file', start.courseId)).find(f => !f.deleted && f.forId === start.file.id && f.category === 'solution' && f.mime === 'application/pdf') ?? null
     for (const [i, p] of ps.entries()) {
-      for (;;) {
+      for (let tries = 1; ; tries++) {
         const a = await db.get('attempt', id)
         if (!a || a.deleted || db.account() !== account) return
         if (a.marks[p.marker.id]) break
         tell({ label: `Checking problem ${i + 1} of ${ps.length}`, until: 0 })
         try { await gradeOne(a, course, p, max.get(p.marker.id)!, solution); break } catch (e) {
           const wait = e instanceof ApiError && e.message === 'busy' ? e.retryAt - Date.now() : 0
-          if (wait <= 0 || wait > 15 * MIN) throw e
+          if (wait <= 0 || wait > 15 * MIN || tries > 10) throw e
           tell({ until: e instanceof ApiError ? e.retryAt : 0 })
           await new Promise(r => setTimeout(r, wait + 1500))
         }
