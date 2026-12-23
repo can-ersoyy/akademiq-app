@@ -21,10 +21,10 @@ export function straighten(s: Stroke): Stroke | null {
   if (worst > 0.07 * len) return null
   // Horizontal, vertical or diagonal, if the hand was close to one: axes and straight lines come out clean.
   const angle = Math.atan2(dy, dx), step = Math.PI / 4, near = Math.round(angle / step) * step
-  let ex = x1, ey = y1
-  if (Math.abs(angle - near) < 0.18) { const c = (x0 + x1) / 2, d = (y0 + y1) / 2; ex = c + Math.cos(near) * (len / 2); ey = d + Math.sin(near) * (len / 2) }
+  let bx = x0, by = y0, ex = x1, ey = y1
+  if (Math.abs(angle - near) < 0.18) { const c = (x0 + x1) / 2, d = (y0 + y1) / 2; bx = c - Math.cos(near) * (len / 2); by = d - Math.sin(near) * (len / 2); ex = c + Math.cos(near) * (len / 2); ey = d + Math.sin(near) * (len / 2) }
   const press = p[p.length - 1]
-  return { ...s, p: [Math.round(x0), Math.round(y0), press, Math.round(ex), Math.round(ey), press] }
+  return { ...s, p: [Math.round(bx), Math.round(by), press, Math.round(ex), Math.round(ey), press] }
 }
 
 /** Whether a point lies in a polygon, no matter which way it is wound. */

@@ -45,10 +45,11 @@ export function Board({ label, locked = false, late = false, pages, courseId, re
   const cbs = useRef({ onHistory, onWrote, onFocus }); cbs.current = { onHistory, onWrote, onFocus }
   const shown = useRef('')
   const [error, setError] = useState('')
+  const [sel, setSel] = useState(0), mine = useRef<Surface | null>(null)
   useEffect(() => {
     const el = host.current!
-    const s = new Surface(el, courseId, { history: (undo, redo) => cbs.current.onHistory?.({ undo, redo }), wrote: k => cbs.current.onWrote?.(k), focus: () => cbs.current.onFocus?.() })
-    surface.current = s; shown.current = ''
+    const s = new Surface(el, courseId, { history: (undo, redo) => cbs.current.onHistory?.({ undo, redo }), wrote: k => cbs.current.onWrote?.(k), focus: () => cbs.current.onFocus?.(), selection: n => setSel(n) })
+    surface.current = s; mine.current = s; shown.current = ''
     const bad = (e: Event) => setError(((e as CustomEvent).detail as Error)?.message ?? 'This page could not be shown.')
     el.addEventListener('surface-error', bad)
     onReady?.(s)
@@ -57,7 +58,9 @@ export function Board({ label, locked = false, late = false, pages, courseId, re
   }, [courseId])
   useEffect(() => { const s = surface.current; if (s) { s.locked = locked; s.late = late } }, [locked, late, courseId])
   useEffect(() => { if (!pages) return; setError(''); surface.current?.setPages(pages, shown.current === resetKey); shown.current = resetKey }, [pages, resetKey])
-  return <div className="board" role={label && 'group'} aria-label={label}><div ref={host} className="board-host" />{error && <p className="board-error bad">{error}</p>}</div>
+  return <div className="board" role={label && 'group'} aria-label={label}><div ref={host} className="board-host" />
+    {sel > 0 && <div className="sel-actions" role="group" aria-label="What to do with the selected writing"><button onClick={() => mine.current?.copySelection()}>Copy</button><button className="danger" onClick={() => mine.current?.deleteSelection()}>Delete</button><button onClick={() => mine.current?.dropSelection()}>Done</button></div>}
+    {error && <p className="board-error bad">{error}</p>}</div>
 }
 
 export function Study({ courseId, fileId, markerId, topicId, onAccount }: { courseId: string; fileId: string; markerId?: string; /** Set if it was opened from a topic. */ topicId?: string; onAccount: () => void }) {

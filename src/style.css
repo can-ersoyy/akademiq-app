@@ -199,4 +199,5 @@ body.print-export > *:not(.print-pages) { display:none !important } body.print-e
 [data-read="easier"] .read, [data-read="easier"] .lesson { max-width:44rem; margin-inline:auto }
 [data-read="easier"] .rich p + p, [data-read="easier"] .content p + p { margin-top:1.05em }
 [data-read="easier"] .lesson section { padding-block:.4rem }
+.sel-actions { position:absolute; top:.6rem; right:.6rem; display:flex; gap:.4rem; z-index:12 } .sel-actions button { padding:.3rem .8rem; font-size:.9rem; box-shadow:0 3px 12px rgb(var(--shade)/.25) }
 .exam-plan ul { display:grid; gap:.4rem } .exam-plan li { display:flex; gap:.8rem; align-items:baseline; flex-wrap:wrap } .exam-plan b { min-width:9.5rem; font-weight:600 } .exam-plan .chips { display:inline-flex; flex-wrap:wrap }

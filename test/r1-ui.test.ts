@@ -220,6 +220,35 @@ describe('languages from the right to the left', async () => {
   })
 })
 
+describe('straight lines and the lasso', async () => {
+  const { straighten, lassoed, moved, boxOf } = await import('../src/pen/shapes')
+  const stroke = (p: number[]): any => ({ id: 'x', t: 'pen', c: '#000', w: 4, p })
+  it('a wobbly line becomes straight, and its angle snaps to the axis', () => {
+    const wobbly = stroke([100, 100, 50, 180, 103, 50, 260, 95, 50, 340, 104, 50, 420, 98, 50, 500, 102, 50])
+    const s = straighten(wobbly)!
+    expect(s.p.slice(0, 3)).toEqual([100, 101, 50]); expect(s.p.slice(-3)).toEqual([500, 101, 50])
+    for (let i = 1; i < s.p.length; i += 3) expect(s.p[i]).toBe(101)
+    expect(straighten(stroke([100, 100, 50, 400, 200, 50, 200, 500, 50]))).toBe(null)
+    expect(straighten(stroke([100, 100, 50]))).toBe(null)
+    // Nearly diagonal: the angle snaps to exactly 45°.
+    const d = straighten(stroke([0, 0, 50, 60, 70, 50, 130, 135, 50, 200, 210, 50]))!
+    expect(d.p[4] - d.p[1]).toBe(d.p[3] - d.p[0])
+  })
+  it('the lasso catches what mostly lies in the loop', () => {
+    const ring: [number, number][] = [[0, 0], [100, 0], [100, 100], [0, 100]]
+    expect(lassoed(stroke([10, 10, 50, 90, 10, 50, 90, 90, 50]), ring)).toBe(true)
+    expect(lassoed(stroke([150, 150, 50, 300, 150, 50]), ring)).toBe(false)
+    // Half outside: it stays where it is.
+    expect(lassoed(stroke([-50, 50, 50, 60, 50, 50, 400, 50, 50]), ring)).toBe(false)
+  })
+  it('what is selected can be moved and copied as a whole', () => {
+    const s = moved(stroke([100, 100, 50, 200, 150, 70]), 250, -100)
+    expect(s.p).toEqual([350, 0, 50, 450, 50, 70])
+    expect(boxOf([stroke([100, 100, 50, 300, 100, 50]), stroke([50, 500, 50, 60, 550, 50])])).toEqual([50, 100, 300, 550])
+    expect(boxOf([])).toBe(null)
+  })
+})
+
 describe('easier reading', async () => {
   const { setLook } = await import('../src/lib/theme')
   it('is a switch of its own, on for the whole app', () => {

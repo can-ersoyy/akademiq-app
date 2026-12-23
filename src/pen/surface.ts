@@ -71,8 +71,12 @@ export class Surface {
   private stroke: { id: number; type: string; page: Page; s: Stroke; mouse: boolean; watch: PressWatch | null; x: number; y: number; from: number; away: boolean; joined: boolean } | null = null
   private eraser: { id: number; type: string; page: Page; x: number; y: number; op: Op; fresh: Set<Stroke>; sx: number; sy: number; from: number } | null = null
   private drag: { id: number; type: string; x: number; y: number } | null = null
+  /** The lasso: the loop being drawn, the strokes it caught, and the moving of them. */
+  private lasso: { id: number; type: string; page: Page; ring: [number, number][] } | null = null
+  private sel: { page: Page; strokes: Stroke[] } | null = null
+  private dragSel: { id: number; type: string; page: Page; origin: Stroke[]; from: { x: number; y: number }; dx: number; dy: number } | null = null
 
-  constructor(private host: HTMLElement, private courseId: string, private cb: { history?: (undo: boolean, redo: boolean) => void; wrote?: (pageKey: string) => void; focus?: () => void; zoom?: (percent: number) => void } = {}) {
+  constructor(private host: HTMLElement, private courseId: string, private cb: { history?: (undo: boolean, redo: boolean) => void; wrote?: (pageKey: string) => void; focus?: () => void; zoom?: (percent: number) => void; selection?: (n: number) => void } = {}) {
     host.classList.add('surface')
     for (const c of [this.base, this.live]) { c.className = 'surface-layer'; host.append(c) }
     this.bctx = this.base.getContext('2d')!
@@ -90,14 +94,14 @@ export class Surface {
     for (const [on, n] of [[document, 'visibilitychange'], [window, 'pagehide']] as const) { on.addEventListener(n, leave); this.off.push(() => on.removeEventListener(n, leave)) }
     const on = (n: string, f: (e: any) => void, o?: AddEventListenerOptions) => { host.addEventListener(n, f, o); this.off.push(() => host.removeEventListener(n, f, o)) }
     on('pointerdown', this.down); on('pointermove', this.move); on('pointerup', this.up); on('pointercancel', this.cancel); on('lostpointercapture', this.lost)
-    on('pointerleave', () => { if (!this.stroke && !this.eraser) this.clearLive() })
+    on('pointerleave', () => { if (!this.stroke && !this.eraser && !this.sel && !this.lasso) this.clearLive() })
     on('wheel', this.wheel, { passive: false })
     on('contextmenu', e => e.preventDefault())
     // Some Android versions scroll or select on touchstart despite touch-action.
     on('touchstart', e => e.preventDefault(), { passive: false })
     const ro = new ResizeObserver(() => this.resize())
     ro.observe(host)
-    this.off.push(() => ro.disconnect(), onTools(() => this.redraw()), onChange((kind, id) => { if (kind === 'ink') void this.reload(id) }))
+    this.off.push(() => ro.disconnect(), onTools(() => { if (tools().tool !== 'lasso' && (this.sel || this.lasso || this.dragSel)) { this.lasso = null; this.dragSel = null; this.sel = null; this.tellSel(); this.clearLive() } this.redraw() }), onChange((kind, id) => { if (kind === 'ink') void this.reload(id) }))
     this.resize()
   }
 
@@ -127,6 +131,7 @@ export class Surface {
     if (this.stroke) { const p = same(this.stroke.page); if (p) this.stroke.page = p; else this.finishStroke() }
     if (this.eraser) { const p = same(this.eraser.page); if (p) this.eraser.page = p; else this.finishErase() }
     this.sharp = []
+    this.lasso = null; this.dragSel = null; if (this.sel) { this.sel = null; this.tellSel() }
     if (!keepView) { this.undoStack = []; this.redoStack = []; this.report(); this.fitted = false; this.fit() }
     for (const k of new Set(this.pages.map(p => p.key))) void this.reload(k)
     this.changed()
@@ -346,6 +351,14 @@ export class Surface {
     // The S Pen side button, or the other end of a pen, erases.
     const button = e.pointerType === 'pen' && (e.buttons & 0b100010) !== 0
     if (tools().tool === 'eraser' || button) return this.startErase(e, page, x, y)
+    if (tools().tool === 'lasso' && !button) {
+      this.capture(e)
+      if (this.sel && this.sel.page.key === page.key && this.onSel(page, x, y)) return void (this.dragSel = { id: e.pointerId, type: e.pointerType, page: this.sel.page, origin: [...this.sel.strokes], from: this.toPage(this.sel.page, x, y, true), dx: 0, dy: 0 })
+      if (this.sel) { this.sel = null; this.tellSel(); this.clearLive() }
+      const q = this.toPage(page, x, y, true)
+      this.lasso = { id: e.pointerId, type: e.pointerType, page, ring: [[Math.round(q.x * 10), Math.round(q.y * 10)]] }
+      return
+    }
     this.stroke = { id: e.pointerId, type: e.pointerType, page, s: this.fresh(page), mouse: e.pointerType !== 'pen', watch: this.press(e.pointerType), x, y, from: now, away: !on, joined: false }
     this.sample(e)
     this.drawLive()
@@ -387,6 +400,8 @@ export class Surface {
     if (this.drag?.id === e.pointerId) { this.view.x += x - this.drag.x; this.view.y += y - this.drag.y; Object.assign(this.drag, { x, y }); this.clamp(); return this.changed() }
     const events = e.getCoalescedEvents?.() ?? []
     if (!events.length) events.push(e)
+    if (this.lasso?.id === e.pointerId) { for (const c of events) this.lassoTo(c); return this.drawLasso() }
+    if (this.dragSel?.id === e.pointerId) { for (const c of events) { const q = this.at(c), r = this.toPage(this.dragSel.page, q.x, q.y, true); this.dragSel.dx = Math.round((r.x - this.dragSel.from.x) * 10); this.dragSel.dy = Math.round((r.y - this.dragSel.from.y) * 10) } return this.drawMoved() }
     if (this.stroke?.id === e.pointerId) {
       for (const c of events) {
         if (this.eraser) { const q = this.at(c); this.eraseTo(q.x, q.y) } else if (this.stroke) this.sample(c)
@@ -453,11 +468,15 @@ export class Surface {
     if (e.pointerType === 'pen') { this.penDown = false; this.penAt = performance.now() }
     if (this.touches.has(e.pointerId)) return this.touchUp(e)
     if (this.drag?.id === e.pointerId) this.drag = null
+    if (this.lasso?.id === e.pointerId) return this.endLasso()
+    if (this.dragSel?.id === e.pointerId) return this.endMove()
     if (this.stroke?.id === e.pointerId) this.finishStroke()
     if (this.eraser?.id === e.pointerId) this.finishErase()
   }
   private cancel = (e: PointerEvent) => {
     if (e.pointerType === 'touch' && this.stroke?.id === e.pointerId) { this.stroke = null; this.clearLive() }
+    if (this.lasso?.id === e.pointerId) { this.lasso = null; this.clearLive() }
+    if (this.dragSel?.id === e.pointerId) { this.dragSel = null; this.clearLive(); this.drawSel() }
     if (this.touches.delete(e.pointerId)) this.pinch = null
     else this.up(e)
   }
@@ -467,6 +486,8 @@ export class Surface {
     if (e.pointerType === 'pen') this.penDown = false
     if (this.touches.delete(e.pointerId)) this.pinch = null
     if (this.drag?.id === e.pointerId) this.drag = null
+    if (this.lasso?.id === e.pointerId) return this.endLasso()
+    if (this.dragSel?.id === e.pointerId) return this.endMove()
     if (this.stroke?.id === e.pointerId) this.finishStroke()
     if (this.eraser?.id === e.pointerId) this.finishErase()
   }
@@ -477,6 +498,9 @@ export class Surface {
     this.stroke = null
     if (!st.s.p.length) return this.clearLive()
     st.s.p = densify(st.s.p)
+    // A line that was meant straight becomes one, with enough points that the eraser can still cut pieces out of it.
+    const line = straighten(st.s)
+    if (line) st.s = { ...line, p: densify(line.p) }
     const op = { page: st.page.key, add: [st.s], del: [], joined: st.joined || undefined }
     this.commit(op)
     if (st.s.t === 'marker') this.draw()
@@ -530,6 +554,92 @@ export class Surface {
     if (hit) { for (const p of this.pages) if (p.key === er.page.key) p.strokes = next; this.redraw() }
   }
   private finishErase() { const er = this.eraser; if (!er) return; this.eraser = null; this.commit(er.op, true); this.clearLive(); this.redraw() }
+
+  // The lasso -------------------------------------------------------------
+
+  private tellSel() { this.cb.selection?.(this.sel?.strokes.length ?? 0) }
+  /** Whether a place is in the box around the selection, with a little room to catch it. */
+  private onSel(page: Page, x: number, y: number): boolean {
+    const sel = this.sel!, q = this.toPage(page, x, y, true), [x0, y0, x1, y1] = boxOf(sel.strokes)!
+    return q.x * 10 >= x0 - 30 && q.x * 10 <= x1 + 30 && q.y * 10 >= y0 - 30 && q.y * 10 <= y1 + 30
+  }
+  private lassoTo(e: PointerEvent) {
+    const l = this.lasso!, { x, y } = this.at(e)
+    if (this.pageAt(x, y) !== l.page) return
+    const q = this.toPage(l.page, x, y, true), last = l.ring[l.ring.length - 1], t = [Math.round(q.x * 10), Math.round(q.y * 10)] as [number, number]
+    if (Math.hypot(t[0] - last[0], t[1] - last[1]) > 8) l.ring.push(t)
+  }
+  private endLasso() {
+    const l = this.lasso
+    this.lasso = null; this.sel = null
+    if (l && l.ring.length >= 3) {
+      const got = l.page.strokes.filter(s => lassoed(s, l.ring))
+      if (got.length) this.sel = { page: l.page, strokes: got }
+    }
+    this.clearLive(); this.tellSel(); this.drawSel()
+  }
+  private layer(page: Page) {
+    const c = this.lctx, v = this.view, k = v.k * page.s * this.dpr, d = this.dpr
+    c.save()
+    c.beginPath(); c.rect(v.x * d, (v.y + page.top * v.k) * d, WIDE * v.k * d, page.vh * v.k * d); c.clip()
+    c.setTransform(k, 0, 0, k, v.x * d, (v.y + (page.top - page.cut * page.s) * v.k) * d)
+    return c
+  }
+  private drawLasso() {
+    const l = this.lasso
+    if (!l) return
+    const c = this.layer(l.page)
+    c.beginPath()
+    l.ring.forEach(([x, y], i) => { const px = x / 10, py = y / 10; if (i) c.lineTo(px, py); else c.moveTo(px, py) })
+    c.strokeStyle = '#3b7cff'; c.lineWidth = 1.4 / (this.view.k * l.page.s); c.stroke()
+    c.restore()
+  }
+  private drawSel() {
+    const sel = this.sel
+    if (!sel) return
+    const c = this.layer(sel.page), k = this.view.k * sel.page.s * this.dpr
+    c.fillStyle = 'rgba(59,124,255,.16)'
+    for (const s of sel.strokes) c.fill(outline(s))
+    const [x0, y0, x1, y1] = boxOf(sel.strokes)!.map(n => n / 10)
+    c.strokeStyle = '#3b7cff'; c.lineWidth = 1.4 / k; c.setLineDash([8 / k, 6 / k])
+    c.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10)
+    c.restore()
+  }
+  private drawMoved() {
+    const d = this.dragSel
+    if (!d) return
+    const c = this.layer(d.page)
+    for (const s of d.origin) paintStroke(c, moved(s, d.dx, d.dy))
+    c.restore()
+  }
+  private endMove() {
+    const d = this.dragSel
+    this.dragSel = null
+    if (!d || (!d.dx && !d.dy)) { this.clearLive(); this.drawSel(); return }
+    const next = d.origin.map(s => moved(s, d.dx, d.dy))
+    const ids = new Set(d.origin.map(s => s.id))
+    for (const p of this.pages) if (p.key === d.page.key) p.strokes = [...p.strokes.filter(s => !ids.has(s.id)), ...next]
+    this.commit({ page: d.page.key, add: next, del: [...d.origin] }, true)
+    this.sel = { page: d.page, strokes: next }
+    this.clearLive(); this.redraw(); this.tellSel()
+  }
+  /** What the lasso caught: a copy stands beside it and stays selected. */
+  copySelection() {
+    const sel = this.sel
+    if (!sel) return
+    const copies = sel.strokes.map(s => ({ ...moved(s, 150, 150), id: newId(), at: Date.now() }))
+    this.commit({ page: sel.page.key, add: copies, del: [] })
+    this.sel = { page: sel.page, strokes: copies }
+    this.clearLive(); this.redraw(); this.tellSel(); this.drawSel()
+  }
+  deleteSelection() {
+    const sel = this.sel
+    if (!sel) return
+    this.commit({ page: sel.page.key, add: [], del: [...sel.strokes] })
+    this.sel = null
+    this.clearLive(); this.redraw(); this.tellSel()
+  }
+  dropSelection() { this.sel = null; this.clearLive(); this.tellSel() }
 
   private touchDown(e: PointerEvent, x: number, y: number, now: number) {
     // Palm rejection: nothing while the pen writes, and no large contacts once a pen is in use.

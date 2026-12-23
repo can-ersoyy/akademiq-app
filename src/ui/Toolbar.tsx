@@ -15,10 +15,10 @@ export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: 
   const pen = t.tool === 'pen', mark = t.tool === 'marker'
   return <div className="toolbar" role="toolbar" aria-label="Writing tools">
     <div className="group">
-      {([['pen', 'Pen'], ['marker', 'Highlighter'], ['eraser', 'Eraser']] as const).map(([k, name]) => <button key={k} className="icon" aria-label={name} title={name} aria-pressed={t.tool === k} onClick={() => setTools({ tool: k })}><Icon name={k} /></button>)}
+      {([['pen', 'Pen'], ['marker', 'Highlighter'], ['eraser', 'Eraser'], ['lasso', 'Lasso: circle writing to move, copy or delete it']] as const).map(([k, name]) => <button key={k} className="icon" aria-label={name} title={name} aria-pressed={t.tool === k} onClick={() => setTools({ tool: k })}><Icon name={k} /></button>)}
     </div>
     {(pen || mark) && <div className="group">{(pen ? INKS : MARKS).map(c => <button key={c} className="dot" aria-label={colourName(c)} title={colourName(c)} aria-pressed={(pen ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => setTools(pen ? { color: c } : { markerColor: c })} />)}</div>}
-    <label className="size" title="Size"><input type="range" aria-label="Size" min={pen ? 1 : mark ? 8 : 6} max={pen ? 8 : mark ? 40 : 44} step={pen ? 0.2 : 1} value={pen ? t.width : mark ? t.markerWidth : t.eraserSize} onChange={e => { const v = Number(e.target.value); setTools(pen ? { width: v } : mark ? { markerWidth: v } : { eraserSize: v }) }} /></label>
+    {t.tool !== 'lasso' && <label className="size" title="Size"><input type="range" aria-label="Size" min={pen ? 1 : mark ? 8 : 6} max={pen ? 8 : mark ? 40 : 44} step={pen ? 0.2 : 1} value={pen ? t.width : mark ? t.markerWidth : t.eraserSize} onChange={e => { const v = Number(e.target.value); setTools(pen ? { width: v } : mark ? { markerWidth: v } : { eraserSize: v }) }} /></label>}
     <span className="grow" />
     <div className="group">
       <button className="icon" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><Icon name="undo" /></button>

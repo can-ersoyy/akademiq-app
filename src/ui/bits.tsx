@@ -17,6 +17,7 @@ const PATHS: Record<string, string> = {
   mic: 'M12 2a3 3 0 013 3v6a3 3 0 01-6 0V5a3 3 0 013-3zM5 11a7 7 0 0014 0M12 18v3M8 21h8',
   sound: 'M3 10v4h4l5 4V6l-5 4H3zM16 8a5 5 0 010 8M18.5 5.5a9 9 0 010 13',
   soundoff: 'M3 10v4h4l5 4V6l-5 4H3zM16 9l6 6M22 9l-6 6',
+  lasso: 'M14 3.5c3.9 0 7 2.2 7 5s-3.1 5-7 5c-1.2 0-2.4-.2-3.4-.6-.6 1.9-2 3.1-3.1 4.3-1 1.1-1.7 2-1.4 3.3.2.8 1 1.5 2 1.5',
 }
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={PATHS[name]} /></svg>
