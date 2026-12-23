@@ -1,6 +1,6 @@
 import { languageName } from '../src/lib/languages'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'extras' | 'draw' | 'translate' | 'chat'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper';
@@ -134,6 +134,14 @@ The material gives the course, the chapter or problem, the selected text and the
 - If a whole sentence or formula is selected, explain it step by step in plain words.
 ${a.problem ? '- The text is a problem that the student still has to solve. Explain only the words. Do not say how to solve it, and give no result.\n' : ''}- If there is an earlier explanation that did not help, explain it in another way, for example with a comparison or an example.
 Write in ${language}, in Markdown, without a heading and without a preamble. ${MATHS}`
+
+  if (a.mode === 'simplify') return `A university student is reading a course and selected a passage that they find hard to read. Write the same passage again in easier words. ${SAFE}
+
+- Say exactly what the passage says, in simple words and short sentences. Leave nothing out and add nothing: no examples, no explanations, no summary.
+- Keep every formula in LaTeX between $ signs, or $$ on their own lines, exactly as it is.
+- Answer with the easier passage only, without heading, introduction or comment.${a.problem ? `
+- The passage belongs to a problem that the student still has to solve. Change the words, never the task, and give nothing of the solution away.` : ''}
+Write in ${language}, in Markdown.`
 
   if (a.mode === 'chat') return `You are aka, the personal helper for the course "${a.title}" in akademiq, a study app. You are an expert in its subject, and the material shows you the situation of this one student: the place in the course, the screen, the progress, the course itself and the conversation so far. ${SAFE}
 

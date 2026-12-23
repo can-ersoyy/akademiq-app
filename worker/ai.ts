@@ -7,7 +7,7 @@ import { readSettings, type Level } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'extras', 'draw', 'translate', 'chat']
+export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'simplify', 'extras', 'draw', 'translate', 'chat']
 export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'extras', 'translate'])
 type Part = { text: string } | { image: Uint8Array }
 interface Answer { text: string; model: string; cut: boolean; /** Why it stopped, if it did not simply finish. */ why?: string; tin: number; tout: number }

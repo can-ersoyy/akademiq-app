@@ -5,6 +5,7 @@ import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
 import { drawTerm, explain, forget, knownTerm, locate, MOST, wholeWords, type Picked, type Where } from '../lib/terms'
+import { forgetSimpler, knownSimpler, PASSAGE, simplify } from '../lib/simpler'
 import type { TermRec } from '../lib/types'
 import { openChat } from '../lib/chat'
 import { Icon, Rich } from './bits'
@@ -14,7 +15,7 @@ import { BLOCK } from '../lib/visuals'
 import type { Kind } from '../lib/drawing'
 
 type Box = { left: number; right: number; top: number; bottom: number }
-type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string; /** The device failed: the cloud can still do it. */ retry?: Picked } | { ask: Picked; term: string }
+type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string; /** The device failed: the cloud can still do it. */ retry?: Picked; simpler?: boolean } | { ask: Picked; term: string; simpler?: boolean }
 
 /** Wraps some characters of rendered text. A formula is one unit and is wrapped as a whole. */
 function mark(root: HTMLElement, start: number, length: number, id: string) {
@@ -122,11 +123,22 @@ export function Explain({ place, where, children }: { place: string; where: Wher
     const still = (next: Open) => { if (live.current) setOpen(now => (now === mine ? next : now)) }
     try { const r = await explain(p, where, who, again); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have terms explained.' : aiError(e), term: p.term, ...(who === 'device' && backend.signedIn() ? { retry: p } : {}) }) }
   }
-  const go = () => {
-    if (!pick || pick.p.quote.length > MOST) return
-    const same = terms?.find(t => t.place === pick.p.place && t.start === pick.p.start && t.quote === pick.p.quote)
+  const asPicked = (t: TermRec): Picked => ({ place: t.place, start: t.start, quote: t.quote, term: t.term, around: t.around })
+  async function runSimpl(p: Picked, again?: TermRec, by?: By) {
+    // A wording that this course already has needs no AI, so there is nothing to ask.
+    const who = by ?? (!again && await knownSimpler(where.courseId, p) ? 'cloud' : route())
+    if (who === 'ask') { setOpen({ ask: p, term: p.term, simpler: true }); return }
+    const mine: Open = { busy: true, term: p.term }
+    setOpen(mine)
+    const still = (next: Open) => { if (live.current) setOpen(now => (now === mine ? next : now)) }
+    try { const r = await simplify(p, where, who, again); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have passages rewritten.' : aiError(e), term: p.term, simpler: true, ...(who === 'device' && backend.signedIn() ? { retry: p } : {}) }) }
+  }
+  const go = (simpler?: boolean) => {
+    if (!pick || pick.p.quote.length > (simpler ? PASSAGE : MOST)) return
+    const same = terms?.find(t => t.place === pick.p.place && t.start === pick.p.start && t.quote === pick.p.quote && (simpler ? t.simpler : !t.simpler))
     setBox(pick.box); setPick(null); getSelection()?.removeAllRanges()
-    if (same) setOpen({ id: same.id, term: same.term }); else void run(pick.p)
+    if (same) setOpen({ id: same.id, term: same.term })
+    else if (simpler) void runSimpl(pick.p); else void run(pick.p)
   }
   const tap = (t: EventTarget) => { const m = (t as Element).closest?.<HTMLElement>('[data-term]'), r = m && terms?.find(x => x.id === m.dataset.term); if (!m || !r || !getSelection()?.isCollapsed) return false; setBox(boxOf(m)); setOpen({ id: r.id, term: r.term }); return true }
 
@@ -145,11 +157,11 @@ export function Explain({ place, where, children }: { place: string; where: Wher
   const long = !!pick && pick.p.quote.length > MOST
   return <div className="explain" ref={el} onClick={e => { tap(e.target) }} onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && tap(e.target)) e.preventDefault() }}>
     {children}
-    {pick && !open && <div className="explain-pick" style={under(pick.box, 220, 60)}><button className="explain-button" disabled={long} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button>{!long && <button className="ask-aka" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); const t = pick.p.term; setPick(null); getSelection()?.removeAllRanges(); openChat(t) }}>Ask aka</button>}</div>}
+    {pick && !open && <div className="explain-pick" style={under(pick.box, 330, 60)}><button className="explain-button" disabled={long} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button><button className="mid" disabled={pick.p.quote.length > PASSAGE} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go(true) }}>{pick.p.quote.length > PASSAGE ? 'Select less text' : 'Simpler words'}</button>{!long && <button className="ask-aka" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); const t = pick.p.term; setPick(null); getSelection()?.removeAllRanges(); openChat(t) }}>Ask aka</button>}</div>}
     {open && box && <div ref={card} className={'explain-card' + (tall ? ' drawn' : '')} role="dialog" aria-label={`Explanation of ${open.term}`} style={beside(box, tall ? 460 : 360, tall ? 480 : 300)} onClick={e => e.stopPropagation()}>
       <header><b><Rich inline text={open.term.length > 90 ? open.term.slice(0, 88) + '…' : open.term} /></b><button className="icon" aria-label="Close" onClick={() => setOpen(null)}><Icon name="close" size={18} /></button></header>
-      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'ask' in open ? <Which device="Works offline. Knows less." onPick={by => void run(open.ask, undefined, by)} /> : 'error' in open ? <><p className="bad">{open.error}</p>{open.retry && <button onClick={() => void run(open.retry!, undefined, 'cloud')}>Ask the cloud AI</button>}</> : shown && <><Content text={shown.text} images={[]} />{mineDraw && <div className="draw">{mineDraw.busy ? <p><Looking what="Drawing it" /></p> : mineDraw.error ? <><p className="bad">{mineDraw.error}</p><div className="row"><button onClick={() => setDraw({ id: shown.id })}>Try again</button>{mineDraw.by === 'device' && backend.signedIn() && <button onClick={() => void sketch(shown, mineDraw.kind!, 'cloud')}>Ask the cloud AI</button>}</div></> : mineDraw.kind ? <Which device="Works offline. Often wrong." onPick={by => void sketch(shown, mineDraw.kind!, by)} /> : <div className="row"><button onClick={() => void sketch(shown, 'plot')}>Plot of a function</button><button onClick={() => void sketch(shown, 'diagram')}>Diagram</button></div>}</div>}</>}</div>
-      {shown && <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Explain differently'}</button><button className="text" onClick={() => { const t = shown.term; setOpen(null); openChat(t) }}>Ask aka</button>{!where.problem && !mineDraw && <button className="text" onClick={() => setDraw({ id: shown.id })}>{drawing ? 'Draw it again' : 'Draw it'}</button>}<button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer>}
+      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'ask' in open ? <Which device="Works offline. Knows less." onPick={by => void (open.simpler ? runSimpl(open.ask, undefined, by) : run(open.ask, undefined, by))} /> : 'error' in open ? <><p className="bad">{open.error}</p>{open.retry && <button onClick={() => void (open.simpler ? runSimpl(open.retry!, undefined, 'cloud') : run(open.retry!, undefined, 'cloud'))}>Ask the cloud AI</button>}</> : shown && <><Content text={shown.text} images={[]} />{!shown.simpler && (mineDraw && <div className="draw">{mineDraw.busy ? <p><Looking what="Drawing it" /></p> : mineDraw.error ? <><p className="bad">{mineDraw.error}</p><div className="row"><button onClick={() => setDraw({ id: shown.id })}>Try again</button>{mineDraw.by === 'device' && backend.signedIn() && <button onClick={() => void sketch(shown, mineDraw.kind!, 'cloud')}>Ask the cloud AI</button>}</div></> : mineDraw.kind ? <Which device="Works offline. Often wrong." onPick={by => void sketch(shown, mineDraw.kind!, by)} /> : <div className="row"><button onClick={() => void sketch(shown, 'plot')}>Plot of a function</button><button onClick={() => void sketch(shown, 'diagram')}>Diagram</button></div>}</div>)}</>}</div>
+      {shown && (shown.simpler ? <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void runSimpl(asPicked(shown), shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Say it simpler again'}</button><button className="text" onClick={() => { const t = shown.term; setOpen(null); openChat(t) }}>Ask aka</button><button className="text" onClick={() => { setOpen(null); void forgetSimpler(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer> : <footer><button className="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Explain differently'}</button><button className="text" onClick={() => { const t = shown.term; setOpen(null); openChat(t) }}>Ask aka</button>{!where.problem && !mineDraw && <button className="text" onClick={() => setDraw({ id: shown.id })}>{drawing ? 'Draw it again' : 'Draw it'}</button>}<button className="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer>)}
     </div>}
   </div>
 }

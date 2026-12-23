@@ -322,3 +322,15 @@ it('an answer of an older server is understood', async () => {
     r = new Response('{"text":"x","model":"m","cut":false}'); expect(await B.backend.ai({}, [])).toEqual({ text: 'x', model: 'm', cut: false })
   } finally { globalThis.fetch = f }
 })
+
+describe('simpler wording', () => {
+  const used = async () => (await q('SELECT used FROM ai_usage WHERE user_id = ?', 'friend'))[0]?.used ?? 0
+  it('rewrites a passage, and it counts as a check, not as writing', async () => {
+    up = () => gem('Easier words.')
+    const r = (await post('ai', { mode: 'simplify', lang: 'en', title: 'Chapter 1', labels: [], context: 'PASSAGE: hard words' }, FRIEND)).body
+    expect(r.text).toBe('Easier words.'); expect(await used()).toBe(1); expect(r.model).toBeTruthy()
+  })
+  it('an unknown mode is still refused', async () => {
+    expect((await post('ai', { mode: 'simpler', lang: 'en', title: 't', labels: [] }, FRIEND)).body.error).toBe('request')
+  })
+})

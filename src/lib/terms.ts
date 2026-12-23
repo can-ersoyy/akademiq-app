@@ -36,7 +36,7 @@ export function locate(text: string, t: { start: number; quote: string }): numbe
 
 /** Texts in another language have their own places, like "c1/t1/idea@de#0". */
 const langOf = (place: string) => /@([a-z]{2})#\d+$/.exec(place)?.[1] ?? ''
-export const knownTerm = async (courseId: string, term: string, place: string) => (await db.list('term', courseId)).find(t => plain(t.term) === plain(term) && langOf(t.place) === langOf(place))
+export const knownTerm = async (courseId: string, term: string, place: string) => (await db.list('term', courseId)).find(t => !t.simpler && plain(t.term) === plain(term) && langOf(t.place) === langOf(place))
 /** Explains a term and keeps the explanation. A term that this course already explained costs no request. */
 export async function explain(p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> {
   const course = await db.get('course', w.courseId), known = again ? undefined : await knownTerm(w.courseId, p.term, p.place)

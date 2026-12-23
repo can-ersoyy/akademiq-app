@@ -175,7 +175,9 @@ export interface HintRec { id: string; courseId: string; list: { id: string; at:
 /** A term in a text that the person had explained. It stays underlined there. */
 export interface TermRec { id: string; courseId: string;
   /** Which text, and which paragraph block of it. */
-  place: string; start: number; quote: string; term: string; around: string; text: string; model: string; at: number }
+  place: string; start: number; quote: string; term: string; around: string; text: string; model: string; at: number;
+  /** True: an easier wording of the passage, not an explanation of a term. */
+  simpler?: boolean }
 
 /** One text of a course in another language. `what` names the original, `sig` says from which version of it. */
 export interface TranslationRec { id: string; courseId: string; lang: string; what: string; sig: string;

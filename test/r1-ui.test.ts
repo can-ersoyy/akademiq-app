@@ -103,3 +103,27 @@ describe('videos', async () => {
     for (const f of [file('v', 1, [], { name: 'Lecture 5.mp4', mime: 'video/mp4' }), file('v', 1, [], { name: 'Lecture 5.MKV', mime: 'application/octet-stream' })]) { const html = renderToStaticMarkup(createElement(OtherFile, { file: f })); expect(html).toContain('Lecture 5'); expect(html).toContain('not in akademiq'); expect(html).not.toContain('<video') }
   })
 })
+
+describe('simpler wording', async () => {
+  const db = await import('../src/lib/db'), { knownSimpler, simplify } = await import('../src/lib/simpler'), { backend } = await import('../src/lib/backend'), { knownTerm } = await import('../src/lib/terms')
+  beforeEach(async () => { db.openAccount('u' + Math.random()); await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 }) })
+  const pick = { place: 'p#1', start: 5, quote: 'A passage about gradient descent with many long words.', term: 'A passage about gradient descent with many long words.', around: 'before A passage about gradient descent with many long words. after' }
+  const where = { courseId: 'c', title: 'Chapter 1' }
+  it('is asked from the cloud, kept with the passage, and found again without a new request', async () => {
+    const ai = vi.spyOn(backend, 'ai')
+    const r = await simplify(pick, where, 'cloud')
+    expect(ai.mock.calls[0][0]).toMatchObject({ mode: 'simplify', lang: 'en', problem: undefined }); expect(String(ai.mock.calls[0][0].context)).toContain('PASSAGE: A passage')
+    expect(r.text).toBe('Look at part b.'); expect(r.simpler).toBe(true)
+    expect((await db.list('term', 'c'))[0].simpler).toBe(true)
+    ai.mockClear()
+    const again = await simplify(pick, where, 'cloud'); expect(again.text).toBe('Look at part b.'); expect(ai.mock.calls).toHaveLength(0)
+    expect((await knownSimpler('c', pick))?.text).toBe('Look at part b.')
+  })
+  it('is a different thing from an explained term, and neither finds the other', async () => {
+    vi.spyOn(backend, 'ai')
+    await simplify(pick, where, 'cloud')
+    await db.put('term', { id: 't1', courseId: 'c', place: pick.place, start: pick.start, quote: pick.quote, term: pick.term, around: pick.around, text: 'explanation', model: 'm', at: 1 })
+    expect((await knownTerm('c', pick.term, pick.place))?.id).toBe('t1')
+    const found = await knownSimpler('c', pick); expect(found?.simpler).toBe(true); expect(found?.id).not.toBe('t1')
+  })
+})
