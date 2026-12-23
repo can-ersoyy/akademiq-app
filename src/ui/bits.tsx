@@ -42,7 +42,8 @@ export function ScoreStrip({ score, of = 5, big }: { score: number; of?: number;
 
 export function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal() }, [])
+  // Whoever uses a keyboard goes on at the button that opened it.
+  useEffect(() => { const d = ref.current!, from = document.activeElement; if (!d.open) d.showModal(); return () => { if (document.activeElement === document.body && from?.isConnected && from.matches('button,a')) (from as HTMLElement).focus({ preventScroll: true }) } }, [])
   return <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={e => { e.preventDefault(); onClose() }} onClick={e => { if (e.target === ref.current) onClose() }}>
     <div className="dialog-in">
       <header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>

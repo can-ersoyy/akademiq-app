@@ -1,0 +1,96 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FileRec, Marker, Topic } from '../src/lib/types'
+
+// Just enough of a browser for the address, its history and the scroll position.
+const store = new Map<string, string>(), storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }
+const h1 = { textContent: '', closest: () => null, focus: () => {} }
+const entries: { hash: string; state: unknown }[] = [{ hash: '', state: null }]
+let at = 0, tall = 5000
+const bus = new EventTarget(), say = (old: string) => { const e = new Event('hashchange') as Event & { oldURL: string }; e.oldURL = old; bus.dispatchEvent(e) }
+const G = globalThis as any
+Object.assign(G, {
+  window: G, localStorage: storage, sessionStorage: storage, innerHeight: 800, innerWidth: 400, scrollY: 0,
+  addEventListener: bus.addEventListener.bind(bus), removeEventListener: bus.removeEventListener.bind(bus), dispatchEvent: bus.dispatchEvent.bind(bus),
+  HashChangeEvent: class extends Event { oldURL = '' },
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  scrollTo: (_x: number, y: number) => { G.scrollY = Math.min(y, Math.max(0, tall - 800)); bus.dispatchEvent(new Event('scroll')) },
+  document: { title: '', visibilityState: 'visible', activeElement: null, addEventListener() {}, removeEventListener() {}, compatMode: 'CSS1Compat', querySelector: (s: string) => (s === 'main h1' ? h1 : null), documentElement: { get scrollHeight() { return tall }, dataset: {}, style: { setProperty() {} } } },
+  location: { get hash() { return entries[at].hash }, set hash(h: string) { h = h.startsWith('#') ? h : '#' + h; if (h === entries[at].hash) return; entries.splice(++at, 99, { hash: h, state: null }); say('old') } },
+  history: { get length() { return entries.length }, get state() { return entries[at].state }, replaceState(s: unknown, _: string, u?: string) { entries[at] = { hash: u ?? entries[at].hash, state: s } }, back() { if (at) { at--; say('old') } } },
+})
+
+const noted: unknown[][] = []
+vi.mock('../src/lib/log', () => ({ note: (...a: unknown[]) => { noted.push(a) } }))
+vi.mock('../src/lib/pdf', () => ({ pdfOf: vi.fn(), loadPdf: vi.fn() }))
+vi.mock('../src/lib/sync', () => ({ syncSoon() {}, openFile: async () => { throw new Error('a file was opened') }, syncState: () => ({ state: 'idle', note: '', at: 0 }), onSync: () => () => {} }))
+vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, ai: async () => ({ text: 'Look at part b.', model: 'm' }) } } })
+vi.mock('../src/lib/tutor', async o => ({ ...(await o<object>()), gather: async () => ({ context: '', images: [], labels: [], saw: [], links: new Map(), brief: '' }) }))
+
+const mark = (id: string, points: number | null = null): Marker => ({ id, label: id, title: 'T' + id, points, page: 1, y: 0 })
+const file = (id: string, order: number, markers: Marker[], more: Partial<FileRec> = {}): FileRec => ({ id, courseId: 'c', path: id, name: id + '.pdf', folder: '', order, sha: id, size: 1, mime: 'application/pdf', category: 'exercise', forId: null, markers, bands: [], ...more })
+const A = file('a', 1, [mark('1'), mark('2'), mark('3')]), B = file('b', 2, [mark('1'), mark('2')]), X = file('x', 3, [mark('1')], { category: 'exam' })
+const topic = (problems: string[]): Topic => ({ id: 't1', title: 'T', summary: '', sources: [], problems })
+
+describe('the list behind Previous and Next', async () => {
+  const { link, openAfter, topicProblems } = await import('../src/ui/steps'), { problemsOf } = await import('../src/lib/course')
+  it('is the topic, sheet by sheet, as its page shows it', () => {
+    const list = topicProblems([A, B, X, { ...B, id: 'gone', deleted: true }], topic(['a/3', 'b/2', 'a/1', 'x/1', 'gone/1', 'a/9']))
+    expect(list.map(p => p.key)).toEqual(['a/3', 'a/1', 'b/2', 'x/1'])
+  })
+  it('is part of the address, and old addresses stay as they were', () => { const p = problemsOf(A)[0]; expect(link(p)).toBe('/c/c/p/a/1'); expect(link(p, 't1')).toBe('/c/c/p/a/1/t1') })
+  it('offers an open problem at its end, first here, then in a later sheet of the same kind', () => {
+    const l = problemsOf(A), last = l[2], files = [X, B, A]
+    expect(openAfter(l, last, new Set(), files)?.key).toBe('a/1'); expect(openAfter(l, last, new Set(['a/1']), files)?.key).toBe('a/2')
+    expect(openAfter(l, last, new Set(['a/1', 'a/2']), files)?.key).toBe('b/1'); expect(openAfter(l, last, new Set(['a/1', 'a/2', 'b/1', 'b/2']), files)).toBeUndefined()
+    expect(openAfter(l, last, new Set(['a/1', 'a/2']))).toBeUndefined()
+  })
+  it('never offers the whole sheet as an open problem', () => { const w = { ...A, whole: true }, l = problemsOf(w); expect(l).toHaveLength(4); expect(openAfter(l, l[2], new Set(['a/1', 'a/2']))).toBeUndefined() })
+})
+
+describe('results', async () => {
+  const { inPoints } = await import('../src/ui/steps')
+  it('are shown in the points of the problem', () => { expect(inPoints(5, 8)).toEqual({ got: 8, of: 8 }); expect(inPoints(2.5, 8)).toEqual({ got: 4, of: 8 }); expect(inPoints(3, 12)).toEqual({ got: 7, of: 12 }); expect(inPoints(3)).toEqual({ got: 3, of: 5 }); expect(inPoints(3, null)).toEqual({ got: 3, of: 5 }) })
+  it('never round to full points or to nothing', () => { expect(inPoints(4.5, 1)).toEqual({ got: 0.5, of: 1 }); expect(inPoints(4.5, 2).got).toBe(1.5); expect(inPoints(0.5, 1).got).toBe(0.5); expect(inPoints(0, 9).got).toBe(0) })
+})
+
+describe('moving between pages', async () => {
+  const { back, cameFrom, pageOf, watchPages } = await import('../src/ui/nav'), { go } = await import('../src/ui/hooks')
+  const later = (ms: number) => new Promise(f => setTimeout(f, ms))
+  it('sees the tabs of a course as one page', () => { expect(pageOf('/c/1/exams')).toBe('/c/1'); expect(pageOf('/c/1')).toBe('/c/1'); expect(pageOf('/c/1/t/t1')).toBe('/c/1/t/t1') })
+  it('returns to the place where a page was left, also after stepping through a list', async () => {
+    watchPages(); expect(cameFrom()).toBe('')
+    go('/c/1'); go('/c/1/t/t1'); G.scrollTo(0, 1200)
+    go('/c/1/p/a/1/t1'); expect(G.scrollY).toBe(0); go('/c/1/p/a/2/t1', true); go('/c/1/p/a/3/t1', true); expect(cameFrom()).toBe('/c/1/t/t1')
+    tall = 900; back('/c/1/t/t1', true); expect(entries[at].hash).toBe('#/c/1/t/t1')
+    await later(60); expect(G.scrollY).toBe(0); tall = 5000; await later(60); expect(G.scrollY).toBe(1200); await later(450)
+  })
+  it('goes back only if that is the right page, else it opens it', () => {
+    back('/c/1'); expect(entries[at].hash).toBe('#/c/1'); expect(at).toBe(1)
+    go('/analytics'); go('/c/2/t/t1'); const n = at; back('/c/2'); expect(entries[at].hash).toBe('#/c/2'); expect(at).toBe(n + 1)
+  })
+})
+
+describe('evidence for the study coach', async () => {
+  const db = await import('../src/lib/db'), { askTutor } = await import('../src/lib/chat')
+  beforeEach(async () => { noted.length = 0; db.openAccount('u' + Math.random()); await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 }); await db.put('file', A) })
+  const ask = (spot: Parameters<typeof askTutor>[0]['spot']) => askTutor({ courseId: 'c', chatId: 'x' + Math.random(), text: 'How do I start?', spot, screen: false, by: 'cloud' })
+  it('counts help from aka only for a problem that is not done', async () => {
+    await ask({ kind: 'problem', fileId: 'a', markerId: '2' }); await vi.waitFor(() => expect(noted).toEqual([['c', 'a/2', 'help']]))
+    await ask({ kind: 'problem', fileId: 'a', markerId: '' }); await vi.waitFor(() => expect(noted[1]).toEqual(['c', 'a/1', 'help']))
+    await db.put('progress', { id: 'a/2', courseId: 'c', status: 'done', pages: 1, at: 1 }); await ask({ kind: 'problem', fileId: 'a', markerId: '2' }); await ask({ kind: 'course' })
+    await new Promise(f => setTimeout(f, 50)); expect(noted).toHaveLength(2)
+  })
+  it('counts the seconds in which something was used, and stops when nobody is there', async () => {
+    const { countUse } = await import('../src/lib/clock'); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const got: number[] = [], stop = countUse(s => got.push(s)); vi.advanceTimersByTime(90_000); stop(); expect(got).toEqual([90])
+    const idle = countUse(s => got.push(s)); vi.advanceTimersByTime(3_600_000); idle(); expect(got[1]).toBeLessThanOrEqual(240); vi.useRealTimers()
+  })
+})
+
+describe('videos', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server'), { createElement } = await import('react'), { OtherFile } = await import('../src/ui/Viewer')
+  it('are never played or loaded inside the app', () => {
+    for (const f of [file('v', 1, [], { name: 'Lecture 5.mp4', mime: 'video/mp4' }), file('v', 1, [], { name: 'Lecture 5.MKV', mime: 'application/octet-stream' })]) { const html = renderToStaticMarkup(createElement(OtherFile, { file: f })); expect(html).toContain('Lecture 5'); expect(html).toContain('not in akademiq'); expect(html).not.toContain('<video') }
+  })
+})
