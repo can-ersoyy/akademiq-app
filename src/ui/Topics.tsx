@@ -5,13 +5,14 @@ import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec } from '../lib/types'
 import { addExtras, bringBack, isOn, keepText, onWriter, progressOf, startWriting, stopWriting, topicState, writeAgain, writeBy, writerState } from '../lib/writer'
 import { aiError, AI_ERRORS } from '../lib/check'
-import { dropPractice, writePractice, type Hardness } from '../lib/practice'
+import { dropPractice, writePractice, writePracticeLocal, type Hardness } from '../lib/practice'
+import { route, type By } from '../lib/local'
 import { shownOf } from '../lib/translate'
 import { HEADINGS } from '../lib/languages'
 import { LanguageButton } from './Languages'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
-import { modelName } from './Which'
+import { modelName, Which } from './Which'
 import { localState, onLocal } from '../lib/local'
 import { Explain } from './Explain'
 import { Content } from './Reader'
@@ -85,9 +86,16 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
   </main>
 }
 function MorePractice({ course, topic, first }: { course: CourseRec; topic: PlanRec['topics'][number]; first: boolean }) {
-  const [how, setHow] = useState<Hardness>('mixed'), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const make = async () => { setBusy(true); setError(''); try { await writePractice(course, topic, how) } catch (e) { setError(aiError(e)) } setBusy(false) }
+  const [how, setHow] = useState<Hardness>('mixed'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
+  const make = async (by?: By) => {
+    const who = by ?? route()
+    if (who === 'ask') { setAsk(true); return }
+    setAsk(false); setBusy(true); setError('')
+    try { await (who === 'device' ? writePracticeLocal : writePractice)(course, topic, how) } catch (e) { setError(aiError(e)) }
+    setBusy(false)
+  }
   return <section className="part more-practice"><h2>{first ? 'Practice problems' : 'More practice problems'}</h2><p className="fine">AI makes 5 new problems for this topic, with solutions. They can contain mistakes. Uses one AI request.</p>
+    {ask && <Which device="Makes 2 problems without the internet. They are shorter, and their final result is checked by calculation." onPick={by => void make(by)} />}
     <div className="row"><select aria-label="Difficulty" value={how} disabled={busy} onChange={e => setHow(e.target.value as Hardness)}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="hard">Hard</option></select><button disabled={busy} onClick={() => void make()}>{busy ? 'Making problems' : 'Make problems'}</button></div>{error && <p className="bad" role="alert">{error}</p>}</section>
 }
 /** For topics from before there were tips and visuals. */

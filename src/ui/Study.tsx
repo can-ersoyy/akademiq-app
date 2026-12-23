@@ -6,7 +6,7 @@ import { syncSoon } from '../lib/sync'
 import { Surface, type PageSpec } from '../pen/surface'
 import { countUse } from '../lib/clock'
 import { note as evidence } from '../lib/log'
-import type { AiSolutionRec, AttemptRec, CheckRec, FileRec, HintRec } from '../lib/types'
+import type { AiSolutionRec, AttemptRec, CheckRec, CourseRec, FileRec, HintRec } from '../lib/types'
 import { AkaButton } from './Chat'
 import { HomeButton } from './Main'
 import { Icon, Rich, ScoreStrip, Sheet } from './bits'
@@ -20,6 +20,7 @@ import { Explain } from './Explain'
 import { Left, QuotaPill, useQuota } from './Quota'
 import { modelName, Which } from './Which'
 import { route, type By } from '../lib/local'
+import { checkResultWork } from '../lib/practice'
 import { Content } from './Reader'
 import { shownOf, type Shown } from '../lib/translate'
 import { SavedMark } from './Saved'
@@ -245,6 +246,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
         {reading && <div className="read" style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
+        {practice && tab === 'problem' && typeset?.result && <ResultCheck course={course} problem={problem} result={typeset.result} />}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
         {!text && !practice && <Board label={tab === 'solution' ? 'Pages of the solution' : 'Pages of the sheet. You can write on them'} pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
@@ -270,6 +272,22 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       <Looks />
     </Sheet>}
   </main>
+}
+
+/** The result of a problem written on the device, checked by calculation instead of by AI. */
+function ResultCheck({ course, problem, result }: { course: CourseRec; problem: Problem; result: string }) {
+  const [given, setGiven] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [said, setSaid] = useState('')
+  const check = async () => {
+    setBusy(true); setError(''); setSaid('')
+    try { const r = await checkResultWork(course, problem, given); setSaid(r.summary) } catch (e) { setError((e as Error).message === 'notanumber' ? 'Enter the result as a number, a fraction or a formula of numbers, like 3/4 or 12.5.' : 'The result of this problem could not be checked.') }
+    setBusy(false)
+  }
+  return <form className="result-check" onSubmit={e => { e.preventDefault(); void check() }}>
+    <div className="row"><input inputMode="decimal" aria-label="Your result" placeholder="Like 3/4 or 12.5" maxLength={60} value={given} onChange={e => setGiven(e.target.value)} /><button disabled={busy || !given.trim()}>{busy ? 'Checking' : 'Check the result'}</button></div>
+    {said && <p className={said === 'The result is right.' ? 'good' : 'bad'} role="status"><Rich inline text={said} /></p>}
+    {error && <p className="bad" role="alert">{error}</p>}
+    <p className="fine">The result is checked by calculation, without AI. The whole solution is on the “Solution” tab.</p>
+  </form>
 }
 
 /** Shown when a sheet counts as one problem. */

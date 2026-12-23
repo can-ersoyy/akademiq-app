@@ -138,7 +138,7 @@ export function readOutline(text: string, files: { pages: number }[] = []): { ti
   return { title, topics: topics.slice(0, 40) }
 }
 
-export interface PracticeProblem { title: string; points: number | null; text: string; solution: string }
+export interface PracticeProblem { title: string; points: number | null; text: string; solution: string; /** The final result as a formula of numbers only, stated by the AI. */ result?: string }
 /** Some models number every problem 1. Then the order decides which solution belongs to which problem. */
 function renumber(text: string): string {
   const heads = [...text.matchAll(/^\W*={2,}\s*PROBLEM\s+(\d+)/gm)].map(m => m[1])
@@ -159,14 +159,15 @@ export function readStarts(text: string): Start[] {
 /** Only problems that have a solution count. */
 export function readPractice(text: string, cut: boolean): PracticeProblem[] {
   return [...readTypeset(renumber(text), cut).values()].filter(p => p.solution).flatMap(p => {
-    let title = '', points: number | null = null
+    let title = '', points: number | null = null, result = ''
     const body = p.text.split('\n').filter(l => {
       const m = /^\W*(TITLE|POINTS)\W*:\W*(.*)$/.exec(l)
       if (!m) return true
       if (m[1] === 'TITLE') title = m[2].replace(/[*]/g, '').trim().slice(0, 80); else points = Number(/\d+/.exec(m[2])?.[0]) || null
       return false
     }).join('\n').trim()
-    return body ? [{ title, points: points && Math.min(50, points), text: body, solution: p.solution }] : []
+    const solution = p.solution.replace(/^[ \t]*RESULT[ \t]*:[ \t]*(\S.*?)[ \t]*$/mi, (_, r: string) => { result = r; return '' }).replace(/\n{3,}/g, '\n\n').trim()
+    return body ? [{ title, points: points && Math.min(50, points), text: body, solution, result: result || undefined }] : []
   })
 }
 

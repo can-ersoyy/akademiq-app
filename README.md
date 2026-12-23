@@ -72,9 +72,9 @@ Accounts need an invite link, which the owner creates in the settings.
 Ideas, not promises. The order inside each group is roughly by value for studying.
 
 **Next**
-- [ ] Simpler wording: rewrite a paragraph in easier words, in the cloud or on the device
-- [ ] Measure the small models with the second drawing test, and suggest the best one for each device
-- [ ] Practice problems from the AI on the device, with their results checked by calculation
+- [x] Simpler wording: rewrite a paragraph in easier words, in the cloud or on the device
+- [x] Measure the small models with the second drawing test, and suggest the best one for each device
+- [x] Practice problems from the AI on the device, with their results checked by calculation
 
 **Studying**
 - [ ] Spaced repetition: questions and explained terms come back shortly before they are forgotten

@@ -26,6 +26,22 @@ vi.mock('../src/lib/pdf', () => ({ pdfOf: vi.fn(), loadPdf: vi.fn() }))
 vi.mock('../src/lib/sync', () => ({ syncSoon() {}, openFile: async () => { throw new Error('a file was opened') }, syncState: () => ({ state: 'idle', note: '', at: 0 }), onSync: () => () => {} }))
 vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, ai: async () => { if (G.usedUp) throw new Error('daily'); return { text: 'Look at part b.', model: 'm' } } } } })
 vi.mock('../src/lib/tutor', async o => ({ ...(await o<object>()), gather: async () => ({ context: '', images: [], labels: [], saw: [], links: new Map(), brief: '' }) }))
+const PRACTICE_ANSWER = vi.hoisted(() => `=== PROBLEM 1 ===
+TITLE: One step
+POINTS: 4
+Compute one step of gradient descent from w = 1 with learning rate 0.1 for f(w) = w^2.
+=== SOLUTION 1 ===
+The gradient of $f$ is $2w$. One step: $w_1 = w_0 - 0.1 \\cdot 2 w_0 = 1 - 0.2 = 0.8$.
+RESULT: 0.8
+=== PROBLEM 2 ===
+TITLE: Quarter circle
+POINTS: 3
+How large is an angle of a quarter of the full circle, in radians?
+=== SOLUTION 2 ===
+A quarter of $2\\pi$ is $\\pi/2$.
+RESULT: pi/2
+=== END ===`)
+vi.mock('../src/lib/local', async o => ({ ...(await o<object>()), askLocal: async () => ({ text: PRACTICE_ANSWER, model: 'device:m' }) }))
 
 const mark = (id: string, points: number | null = null): Marker => ({ id, label: id, title: 'T' + id, points, page: 1, y: 0 })
 const file = (id: string, order: number, markers: Marker[], more: Partial<FileRec> = {}): FileRec => ({ id, courseId: 'c', path: id, name: id + '.pdf', folder: '', order, sha: id, size: 1, mime: 'application/pdf', category: 'exercise', forId: null, markers, bands: [], ...more })
@@ -117,6 +133,36 @@ describe('the best model of the drawing test', async () => {
     expect(best({ bonsai: run(6, 8, 2), tiny: run(6, 8, 4) }, null)).toBe('bonsai')
     expect(best({ bonsai: run(6, 8, 2), tiny: run(6, 8, 2.5) }, 'bonsai')).toBe(null)
     expect(best({ bonsai: run(6, 8, 2), tiny: run(8, 8, 9) }, 'bonsai')).toBe('tiny')
+  })
+})
+
+describe('practice problems on the device', async () => {
+  const db = await import('../src/lib/db'), { PRACTICE } = await import('../src/lib/course'), { checkResultWork, value, writePracticeLocal } = await import('../src/lib/practice'), { readPractice } = await import('../src/lib/parse')
+  it('the device writes a set whose final results are kept apart', async () => {
+    const made = readPractice(PRACTICE_ANSWER, false)
+    expect(made.map(p => p.result)).toEqual(['0.8', 'pi/2']); expect(made[0].solution).not.toContain('RESULT'); expect(made[0].title).toBe('One step')
+    db.openAccount('u' + Math.random())
+    const course = { id: 'c2', title: 'C', lang: 'en' as const, moodleKey: null, createdAt: 0, importedAt: 0 }
+    await writePracticeLocal(course, { id: 't1', title: 'Gradient descent', summary: 'Update rule', sources: [], problems: [] })
+    const [file] = await db.list('file', 'c2')
+    expect(file?.mime).toBe(PRACTICE); expect(file?.markers).toHaveLength(2)
+    const sets = await db.list('typeset', 'c2')
+    expect(sets.map(t => t.result)).toEqual(['0.8', 'pi/2']); expect(sets.every(t => t.model.startsWith('device:'))).toBe(true)
+  })
+  it('a result may be a number, a fraction or a formula of numbers', () => {
+    for (const [s, n] of [['0.8', 0.8], ['3,5', 3.5], ['3/4', .75], ['2^3', 8], ['pi/2', Math.PI / 2], ['−4', -4]] as [string, number][]) expect(value(s)).toBeCloseTo(n, 6)
+    for (const s of ['x+1', 'about 4', 'w = 0.8', '']) expect(value(s)).toBe(null)
+  })
+  it('is checked by calculation, without AI, and kept as a check', async () => {
+    db.openAccount('u' + Math.random())
+    await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 })
+    await db.put('typeset', { id: 'q/1', courseId: 'c', sha: 'practice-q', solutionSha: 'ai', text: 'p', solution: 's', result: 'pi/2', images: [], doubt: false, model: 'device:m', at: 1 })
+    const problem = { key: 'q/1', file: { id: 'q', courseId: 'c' }, marker: { id: '1' }, index: 0 } as any
+    const right = await checkResultWork({ id: 'c' } as any, problem, '1,5708')
+    expect(right.score).toBe(5); expect(right.model).toBe('calculation')
+    const wrong = await checkResultWork({ id: 'c' } as any, problem, '3')
+    expect(wrong.score).toBe(2.5); expect(wrong.wrong[0].fix).toContain('1.571')
+    expect((await db.list('check', 'c')).map(c => c.score).sort()).toEqual([2.5, 5])
   })
 })
 

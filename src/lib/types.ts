@@ -224,6 +224,8 @@ export interface TypesetRec {
   images: Source[]
   /** The official solution was cut off, so it is asked for again. */
   half?: boolean
+  /** The final result of an AI-written practice problem, as a formula of numbers. */
+  result?: string
   /** Where the problem was on the sheet. Missing in texts from before this was compared. */
   area?: string
   /** The text differs a lot from what the PDF says, so the original is shown first. */
