@@ -58,3 +58,34 @@ describe('exam tries on two devices (L2, B7)', () => {
     expect([d.since, d.used, d.pauses]).toEqual([null, 700, 1])
   })
 })
+
+describe('two devices change different things (B6)', () => {
+  const file = (x: object = {}) => ({ id: 'f1', courseId: 'c1', path: 'a.pdf', name: 'a.pdf', folder: '', order: 0, sha: 's1', size: 9, mime: 'application/pdf', category: 'exercise' as const, forId: null, markers: [] as any[], bands: [{ top: 0, bottom: 1 }], ...x })
+  const course = (x: object = {}) => ({ id: 'c1', title: 'ML', lang: 'en' as const, moodleKey: null, createdAt: 1, importedAt: 1, ...x }) as any
+  const mk = (id: string, y: number) => ({ id, label: id, title: id, points: null, page: 1, y }), split = { markers: [mk('1', .1), mk('2', .5)], splitByHand: true }
+  const from = (kind: 'file' | 'course', rev: number, data: any) => db.applyRemote([{ kind, id: data.id, rev, data }], merge)
+  it('a sheet that the tablet separated stays separated when the phone only linked it', async () => {
+    fresh(); await from('file', 1, file()); await db.update('file', 'f1', f => ({ ...f!, order: 7 })); await db.update('file', 'f1', f => ({ ...f!, forId: 'x', sortedByHand: true }))
+    await from('file', 2, file(split))
+    expect(await db.get('file', 'f1')).toMatchObject({ ...split, forId: 'x', sortedByHand: true, order: 7 }); expect(await db.dirtyCount()).toBe(1)
+  })
+  it('a new name survives sorting the courses on another device, also in the next round', async () => {
+    fresh(); await from('course', 1, course({ by: 'device' })); await db.update('course', 'c1', c => ({ ...c!, position: 3 }))
+    await from('course', 2, course({ title: 'ML exam prep' })); expect(await db.get('course', 'c1')).toEqual(course({ title: 'ML exam prep', position: 3, deleted: undefined }))
+    await from('course', 3, course({ title: 'Even better', position: 9 })); expect(await db.get('course', 'c1')).toMatchObject({ title: 'Even better', position: 3 })
+  })
+  it('the borders of one version of a sheet are never mixed with another version', async () => {
+    fresh(); await from('file', 1, file(split)); await db.update('file', 'f1', f => ({ ...f!, sha: 's2', markers: [mk('1', .3)], splitByHand: undefined }))
+    await from('file', 2, file({ ...split, markers: [mk('9', .9)], name: 'New name.pdf' }))
+    expect(await db.get('file', 'f1')).toMatchObject({ sha: 's2', markers: [mk('1', .3)], name: 'New name.pdf' }); expect((await db.get('file', 'f1'))!.splitByHand).toBeUndefined()
+  })
+  it('keeps what it began with only while something is unsent, and still wins if both changed the same', async () => {
+    fresh(); await from('course', 1, course()); await db.update('course', 'c1', c => ({ ...c!, title: 'Mine' }))
+    let [row] = await db.dirtyRows(1); expect(row.was).toEqual(course())
+    await db.update('course', 'c1', c => ({ ...c!, info: 'later' })); await db.markSent(row, 5);
+    [row] = await db.dirtyRows(1); expect((row.was as any).title).toBe('Mine'); await db.markSent(row, 6); expect(await db.dirtyCount()).toBe(0)
+    await db.update('course', 'c1', c => ({ ...c!, title: 'Again mine' })); await from('course', 7, course({ title: 'Theirs' })); expect((await db.get('course', 'c1'))!.title).toBe('Again mine')
+    // Rows that an older version changed have no `was`: then it works as before.
+    expect(merge('course', course({ position: 3 }), course({ title: 'x' })).data).toMatchObject({ title: 'ML', position: 3 })
+  })
+})

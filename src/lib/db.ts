@@ -10,7 +10,11 @@ export interface Row<K extends Kind = Kind> {
   /** Last version seen on the server; 0 if it was never there. */
   rev: number
   dirty: 0 | 1
+  /** Courses and files: what the server had when this device began to change it. Only here, never sent. Missing in rows from older versions. */
+  was?: Kinds[K]
 }
+/** Keeps `was` for a row that is about to change. */
+const before = (kind: Kind, old: Row | undefined) => { const was = kind !== 'course' && kind !== 'file' ? undefined : old?.dirty ? old.was : old?.data; return was ? { was } : {} }
 
 let current: { account: string; db: Promise<IDBPDatabase> } | null = null
 const listeners = new Set<(kind: Kind | 'blobs', id: string) => void>()
@@ -55,7 +59,7 @@ export async function put<K extends Kind>(kind: K, ...items: Kinds[K][]) {
   for (const data of items) {
     const k = key(kind, data.id)
     const old = await tx.store.get(k)
-    await tx.store.put({ key: k, kind, id: data.id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1 })
+    await tx.store.put({ key: k, kind, id: data.id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1, ...before(kind, old) })
   }
   await tx.done
   for (const i of items) emit(kind, i.id)
@@ -66,7 +70,7 @@ export async function update<K extends Kind>(kind: K, id: string, change: (old: 
   const k = key(kind, id)
   const old = await tx.store.get(k)
   const data = change(old?.data)
-  await tx.store.put({ key: k, kind, id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1 })
+  await tx.store.put({ key: k, kind, id, courseId: (data as { courseId?: string }).courseId ?? '', data, rev: old?.rev ?? 0, dirty: 1, ...before(kind, old) })
   await tx.done
   emit(kind, id)
 }
@@ -78,14 +82,14 @@ export async function dirtyRows(limit: number): Promise<Row[]> { return (await d
 export async function dirtyCount(): Promise<number> { return (await db()).countFromIndex('records', 'dirty', 1) }
 
 /** Stores what the server sent. `merge` decides if this device has unsent changes of its own. */
-export async function applyRemote(rows: { kind: Kind; id: string; rev: number; data: any }[], merge: (kind: Kind, mine: any, theirs: any) => { data: any; dirty: boolean }) {
+export async function applyRemote(rows: { kind: Kind; id: string; rev: number; data: any }[], merge: (kind: Kind, mine: any, theirs: any, was?: any) => { data: any; dirty: boolean }) {
   const tx = (await db()).transaction('records', 'readwrite')
   for (const r of rows) {
     const k = key(r.kind, r.id)
     const old: Row | undefined = await tx.store.get(k)
     if (old && old.rev >= r.rev) continue
-    const m = old?.dirty ? merge(r.kind, old.data, r.data) : { data: r.data, dirty: false }
-    await tx.store.put({ key: k, kind: r.kind, id: r.id, courseId: m.data.courseId ?? '', data: m.data, rev: r.rev, dirty: m.dirty ? 1 : 0 })
+    const m = old?.dirty ? merge(r.kind, old.data, r.data, old.was) : { data: r.data, dirty: false }
+    await tx.store.put({ key: k, kind: r.kind, id: r.id, courseId: m.data.courseId ?? '', data: m.data, rev: r.rev, dirty: m.dirty ? 1 : 0, ...(m.dirty ? before(r.kind, { data: r.data, dirty: 0 } as Row) : {}) })
   }
   await tx.done
   for (const r of rows) emit(r.kind, r.id)
@@ -94,7 +98,7 @@ export async function applyRemote(rows: { kind: Kind; id: string; rev: number; d
 export async function markSent(sent: Row, rev: number) {
   const tx = (await db()).transaction('records', 'readwrite')
   const now: Row | undefined = await tx.store.get(sent.key)
-  if (now) await tx.store.put({ ...now, rev, dirty: JSON.stringify(now.data) === JSON.stringify(sent.data) ? 0 : 1 })
+  if (now) { const { was: _, ...row } = now, dirty = JSON.stringify(now.data) === JSON.stringify(sent.data) ? 0 : 1; await tx.store.put({ ...row, rev, dirty, ...(dirty ? before(now.kind, { ...sent, dirty: 0 }) : {}) }) }
   await tx.done
 }
 

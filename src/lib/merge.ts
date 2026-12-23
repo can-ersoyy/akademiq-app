@@ -20,7 +20,26 @@ function mergeAttempt(mine: AttemptRec, theirs: AttemptRec): AttemptRec {
     marks: { ...older.marks, ...newer.marks }, ...(older.own || newer.own ? { own } : {}), deleted: mine.deleted || theirs.deleted }
 }
 
-export function merge(kind: Kind, mine: any, theirs: any): { data: any; dirty: boolean } {
+/** Fields that only make sense together: the version of a file with its problems, how it is sorted, where it lies. */
+const TOGETHER = [['sha', 'size', 'mime', 'markers', 'bands', 'splitByHand', 'splitTried', 'whole', 'intro', 'part'], ['category', 'forId', 'sortedByHand', 'sortedByAi'], ['path', 'name', 'folder']]
+/**
+ * A course or file that both sides changed. `was` is what both began with, so what only the other device
+ * changed is not undone by old values from here. If both changed the same, this device wins, as it always did.
+ */
+function mergeFields(mine: any, theirs: any, was: any) {
+  const out = { ...theirs }, done = new Set<string>(), same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(was)])) {
+    if (done.has(k)) continue
+    const group = TOGETHER.find(g => g.includes(k)) ?? [k]
+    for (const g of group) done.add(g)
+    if (group.every(g => same(mine[g], was[g]))) continue
+    for (const g of group) if (mine[g] === undefined) delete out[g]; else out[g] = mine[g]
+  }
+  return out
+}
+
+/** Joins two versions of a record. `was`, if known, is the version that this device had from the server before it changed it. */
+export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: any; dirty: boolean } {
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
   if (kind === 'progress') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
@@ -40,6 +59,6 @@ export function merge(kind: Kind, mine: any, theirs: any): { data: any; dirty: b
     for (const n of [...b.list, ...a.list]) { const k = `${n.t}|${n.k}|${n.e}`, old = list.get(k); list.set(k, old && (old.v ?? 0) > (n.v ?? 0) ? old : n) }
     return { data: { ...b, ...a, list: [...list.values()].sort((x, y) => x.t - y.t) }, dirty: true }
   }
-  if (kind === 'course' || kind === 'file') return { data: { ...theirs, ...mine, deleted: mine.deleted || theirs.deleted }, dirty: true }
+  if (kind === 'course' || kind === 'file') return { data: { ...(was ? mergeFields(mine, theirs, was) : { ...theirs, ...mine }), deleted: mine.deleted || theirs.deleted }, dirty: true }
   return { data: mine, dirty: true }
 }
