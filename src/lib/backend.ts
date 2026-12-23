@@ -7,7 +7,7 @@ export interface RemoteRow { kind: Kind; id: string; rev: number; data: any }
 export interface PushItem { kind: Kind; id: string; base: number; data: any }
 export interface PushResult { kind: Kind; id: string; rev: number; conflict?: boolean; data?: any }
 export interface User { id: string; email: string; owner?: boolean }
-export class ApiError extends Error { constructor(message: string, public status: number, public retryAt = 0) { super(message) } }
+export class ApiError extends Error { constructor(message: string, public status: number, public retryAt = 0, /** More about "busy": rest, slow. */ public why = '') { super(message) } }
 
 const ROOT = (Capacitor.isNativePlatform() ? 'https://akademiq.app' : '') + '/api/'
 const TOKEN = 'akademiq-token'
@@ -20,9 +20,9 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   const sent = token
   const res = await fetch(ROOT + path, { ...init, headers: { ...(sent ? { Authorization: `Bearer ${sent}` } : {}), ...init.headers } })
   if (res.ok) return res
-  const { error, retryAt } = (await res.json().catch(() => ({}))) as { error?: string; retryAt?: number }
+  const { error, retryAt, why } = (await res.json().catch(() => ({}))) as { error?: string; retryAt?: number; why?: string }
   if (error === 'signin' && sent && sent === token) { keep(''); expired() }
-  throw new ApiError(error ?? 'server', res.status, retryAt)
+  throw new ApiError(why === 'setup' ? why : error ?? 'server', res.status, retryAt, why)
 }
 const post = async (path: string, body: unknown, method = 'POST') => (await call(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })).json()
 function keep(t: string) { token = t; if (!t) setQuota(null); try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } }
@@ -66,10 +66,12 @@ export const backend = {
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
     if (!token) throw new ApiError('signin', 401)
-    const res = await call('ai', { method: 'POST', body: [JSON.stringify({ v: 2, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
+    const res = await call('ai', { method: 'POST', body: [JSON.stringify({ v: 3, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
     hearQuota(res.headers.get('X-AI-Used'))
     const r = await res.json() as any
-    if (r.error) throw new ApiError(r.error, 502, r.retryAt)
+    // A request without an answer was not counted after all.
+    if (r.used) hearQuota(r.used)
+    if (r.error) throw new ApiError(r.why === 'setup' ? r.why : r.error, 502, r.retryAt, r.why)
     return r
   },
   /** Open sources about a topic. */

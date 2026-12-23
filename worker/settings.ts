@@ -1,6 +1,14 @@
-export interface Settings { check: string[]; write: string[]; checksPerDay: number; writesPerDay: number; storageMb: number; courses: number }
+import type { Mode } from './prompts'
 
-/** Model names carry their provider, for example "gemini:gemini-3.8-flash". */
+export const LEVELS = ['minimal', 'low', 'medium', 'high'] as const
+export type Level = (typeof LEVELS)[number]
+export interface Settings { check: string[]; write: string[]; checksPerDay: number; writesPerDay: number; storageMb: number; courses: number;
+  /** Own model lists for single tasks. Tasks without one use `check` or `write`. */
+  routes?: Partial<Record<Mode, string[]>>;
+  /** How long Gemini thinks for a task. Without it the model decides. */
+  thinking?: Partial<Record<Mode, Level>> }
+
+/** Model names carry their provider, for example "gemini:gemini-3.8-flash" or "workersai:gemma-4-26b-a4b-it". */
 export const DEFAULTS: Settings = {
   check: ['gemini:gemini-3.8-flash', 'gemini:gemini-3.6-flash', 'gemini:gemini-3.5-flash-lite', 'openrouter:openrouter/free'],
   write: ['gemini:gemini-3.8-flash', 'gemini:gemini-3.6-flash', 'gemini:gemini-3.5-flash-lite', 'openrouter:openrouter/free'],

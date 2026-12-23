@@ -7,7 +7,7 @@
     "test": "vitest run",
     "dev": "node scripts.mjs && vite",
     "build": "node scripts.mjs && tsc -p . && tsc -p worker && vite build",
-    "server": "wrangler dev",
+    "server": "wrangler dev --local",
     "deploy": "wrangler deploy"
   },
   "keywords": [],

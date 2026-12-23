@@ -134,6 +134,8 @@ export async function range<K extends Kind>(kind: K, idPrefix: string): Promise<
   return live<K>(await run(d => d.getAll('records', IDBKeyRange.bound(from, from + '\uffff'))))
 }
 const live = <K extends Kind>(rows: Row<K>[]) => rows.map(r => r.data).filter(d => !(d as { gone?: boolean }).gone)
+/** Also those that were emptied: their content is still in the record. */
+export async function listAll<K extends Kind>(kind: K, courseId: string): Promise<(Kinds[K] & { gone?: boolean })[]> { return (await run(d => d.getAllFromIndex('records', 'course', [kind, courseId]))).map(r => r.data) }
 export async function put<K extends Kind>(kind: K, ...items: Kinds[K][]) {
   await write(async store => {
     for (const data of items) {

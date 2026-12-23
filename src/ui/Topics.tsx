@@ -3,7 +3,7 @@ import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec } from '../lib/types'
-import { addExtras, isOn, onWriter, progressOf, startWriting, stopWriting, writeBy, writerState } from '../lib/writer'
+import { addExtras, bringBack, isOn, keepText, onWriter, progressOf, startWriting, stopWriting, topicState, writeAgain, writeBy, writerState } from '../lib/writer'
 import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, type Hardness } from '../lib/practice'
 import { shownOf } from '../lib/translate'
@@ -36,7 +36,7 @@ export function WriterPanel({ course }: { course: CourseRec }) {
         : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `AI could not write ${p.failed} ${p.failed === 1 ? 'part' : 'parts'}, so you see the original pages there. ` : ''}The rest can be written now.</p>
         : <p>AI explains every topic from your lectures and typesets all problems and solutions as clean text. Your files are sent to the free AI models for this.</p>}
       {error && <p className="bad">{error}</p>}
-      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}{p.extras ? `, tips and visuals in ${p.extrasDone} of ${p.extras}` : ''}.{p.on && ' You can study meanwhile. It goes on while akademiq is open' + (device ? ' and the screen is on.' : '.')}</p></>}
+      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}{p.extras ? `, tips and visuals in ${p.extrasDone} of ${p.extras}` : ''}.{p.waiting > 0 && ` ${p.waiting} ${p.waiting === 1 ? 'part is' : 'parts are'} waiting for another try.`}{p.on && ' You can study meanwhile. It goes on while akademiq is open' + (device ? ' and the screen is on.' : '.')}</p></>}
     </div>
     {backend.signedIn() ? p.on ? <button onClick={() => void stopWriting(course.id)}>Pause</button> 
       : device ? <div className="row">{here.size && <button className="main" onClick={() => void startWriting(course.id)}>Continue on this device</button>}<button onClick={() => void writeBy(course.id, 'cloud')}>Let the cloud AI write the rest</button></div>
@@ -71,6 +71,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
       {d.lesson && d.shown.lang && !d.tongue && <p className="note">This topic is not translated yet, so you see the original.</p>}
+      <Rewriting course={d.course} topicId={topicId} />
       {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}
       {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topicHere} />}
       {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
@@ -106,8 +107,19 @@ function DropSet({ file }: { file: FileRec }) {
   return <button className="text" onClick={() => { if (sure) void dropPractice(file); else setSure(true) }}>{sure ? 'Really remove?' : 'Remove'}</button>
 }
 
-/** Clears the lesson, which puts it back in line. */
-async function rewrite(courseId: string, l: LessonRec, cloud = false) { await db.remove('lesson', l.id); if (cloud) await writeBy(courseId, 'cloud'); else await startWriting(courseId) }
+/** Puts the topic in line again. The text stays until the new one is saved. */
+const rewrite = (courseId: string, l: LessonRec, cloud = false) => writeAgain(courseId, l.id.slice(courseId.length + 1), cloud)
+/** Says what happens with the text of a topic that is written again, that broke off, or that an earlier version hid. */
+function Rewriting({ course, topicId }: { course: CourseRec; topicId: string }) {
+  const courseId = course.id, w = useWriter(), s = useLive(() => topicState(courseId, topicId), ['lesson'], [courseId, topicId, w])
+  if (!s) return null
+  if (s.hidden) return <p className="note"><span>The earlier text of this topic is still saved.</span><button onClick={() => void bringBack(courseId, topicId)}>Bring back the earlier text</button></p>
+  if (s.again === 'failed') return <p className="note error" role="alert"><span>AI could not write this topic again, so you see the text you had before.</span><button onClick={() => void writeAgain(courseId, topicId)}>Try again</button><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>
+  // The panel says why nothing is being written, and has the button to go on.
+  if (s.again) return <><p className="note" role="status"><span>{s.now ? 'AI is writing this topic again.' : 'This topic waits to be written again.'} The text below stays until the new one is saved.</span><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>{!s.on && <WriterPanel course={course} />}</>
+  if (s.cut) return <><p className="note"><span>The AI stopped before the end of this topic, so something is missing.{s.on && !s.gaveUp && ' It will be asked for the rest.'}</span></p>{!s.on && <WriterPanel course={course} />}</>
+  return null
+}
 
 function Cards({ lesson }: { lesson: LessonRec }) {
   const [i, setI] = useState(0), [open, setOpen] = useState(false)

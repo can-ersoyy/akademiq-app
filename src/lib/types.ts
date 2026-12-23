@@ -206,6 +206,8 @@ export interface LessonRec { id: string; courseId: string; sections: { kind: Sec
   extras?: boolean;
   /** Open sources that the text cites, in the order of their numbers. */
   web?: { title: string; url: string }[];
+  /** Sections that are missing or end in the middle, because the AI stopped. It is asked for them again. */
+  missing?: (SectionKind | 'cards')[];
   /** The lecture pages it was written from. */
   from?: string; model: string; at: number }
 /** A problem and its official solution as real text. */
@@ -218,6 +220,8 @@ export interface TypesetRec {
   text: string
   solution: string
   images: Source[]
+  /** The official solution was cut off, so it is asked for again. */
+  half?: boolean
   /** Where the problem was on the sheet. Missing in texts from before this was compared. */
   area?: string
   /** The text differs a lot from what the PDF says, so the original is shown first. */
