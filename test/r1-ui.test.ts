@@ -220,6 +220,21 @@ describe('languages from the right to the left', async () => {
   })
 })
 
+describe('marks on the writing', async () => {
+  const { markPath } = await import('../src/lib/marks')
+  type CheckMark = import('../src/lib/types').CheckMark
+  const m = (shape: 'circle' | 'underline' | 'box', box: [number, number, number, number], kind: 'good' | 'wrong' = 'wrong'): CheckMark => ({ image: 0, box, shape, note: 'n', kind })
+  it('a circle goes around, an underline along the bottom, a box with corners that miss', () => {
+    const circle = markPath(m('circle', [100, 100, 200, 400]))
+    expect(circle).toMatch(/^M/); expect(circle).toContain('Q')
+    // The circle leaves the box by the width of the pen, but not far.
+    expect(circle.split(/(?=[MT])/).map(p => p.split(' ').map(Number).filter(n => Number.isFinite(n))).flat().every(n => n > 70 && n < 430)).toBe(true)
+    const under = markPath(m('underline', [100, 100, 200, 400]))
+    expect(Number(under.split(' ').filter((_, i) => i % 2)[0])).toBeGreaterThan(150)
+    expect(markPath(m('box', [0, 0, 500, 500]))).toMatch(/^M/); expect(markPath(m('box', [0, 0, 500, 500]))).toMatch(/Z$/)
+  })
+})
+
 describe('sharing a course', async () => {
   const db = await import('../src/lib/db'), { importShare, makeShare } = await import('../src/lib/share')
   beforeEach(() => { G.shared = undefined; G.shareBundle = undefined })

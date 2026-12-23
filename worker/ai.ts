@@ -161,16 +161,26 @@ export function readJson(text: string): Record<string, unknown> {
   try { return JSON.parse(fixed) as Record<string, unknown> } catch { return JSON.parse(fixed.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, s) => s ?? '')) as Record<string, unknown> }
 }
 
-export function clean(text: string, max = 5) {
+export function clean(text: string, max = 5, work = 0) {
   const raw = readJson(text)
   const str = (v: unknown) => (typeof v === 'string' ? v : '').slice(0, 3000)
   const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
   const score = typeof raw.score === 'number' || typeof raw.score === 'string' ? Number(raw.score) : NaN
   if (!Number.isFinite(score)) throw new Failed('no score in the answer')
+  // The places of the feedback, drawn by hand. Only marks on pages that were sent survive, and only whole ones.
+  const marks = arr(raw.marks).flatMap(m => {
+    const o = (m ?? {}) as { image?: unknown; box?: unknown; shape?: unknown; note?: unknown; kind?: unknown }
+    const image = Math.round(Number(o.image)), b = String(o.box ?? '').split(',').map(n => Number(n)), note = str(o.note).slice(0, 60)
+    const shape = o.shape === 'circle' || o.shape === 'underline' ? o.shape : 'box'
+    if (!(image >= 1 && image <= work) || b.length !== 4 || b.some(n => !Number.isFinite(n)) || !note) return []
+    const box = b.map(n => Math.round(Math.min(1000, Math.max(0, n)))) as [number, number, number, number]
+    return [{ image: image - 1, box, shape, note, kind: o.kind === 'good' ? 'good' : 'wrong' }]
+  }).slice(0, 8)
   return {
     score: Math.round(Math.min(max, Math.max(0, score)) * 2) / 2, summary: str(raw.summary),
     good: arr(raw.good).map(str).filter(Boolean).slice(0, 6),
     wrong: arr(raw.wrong).map(w => { const o = (w ?? {}) as { what?: unknown; fix?: unknown }; return { what: str(o.what), fix: str(o.fix) } }).filter(w => w.what).slice(0, 12),
+    marks,
   }
 }
 
@@ -248,7 +258,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
           if (!half || r.text.length > half.text.length) half = r
           continue
         }
-        answer = a.mode === 'check' ? { ...clean(r.text, a.exam ? Number(a.points) : 5), model: r.model } : reply(r)
+        answer = a.mode === 'check' ? { ...clean(r.text, a.exam ? Number(a.points) : 5, a.labels.filter(l => /WORK/.test(l)).length), model: r.model } : reply(r)
         note(m, true, r.cut ? 'answer was cut off' : '', t0, r)
         for (const x of rowsOf(m)) if (overloaded(x.note)) log.push(env.DB.prepare('DELETE FROM ai_rest WHERE model = ?').bind(x.model))
         break

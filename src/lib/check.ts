@@ -70,7 +70,7 @@ export async function askCheck(course: CourseRec, p: Problem, mine: { page: Page
     mode: 'check', lang: answerLang(course), title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
     hasSolution: !!solved.images.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK (check this)")],
   }, [...problem, ...solved.images, ...pages])
-  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official'>
+  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length, marks: r.marks } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official' | 'marks'>
 }
 
 export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<CheckRec> {

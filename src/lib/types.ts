@@ -116,6 +116,8 @@ export interface ProgressRec {
   at: number
 }
 
+/** What the check drew on the pages of the student: a red pen mark, in the picture of one of their pages. */
+export interface CheckMark { /** Which page of the student's work, counting from 0 in the order they were sent. */ image: number; /** In 1000ths of the page picture: from top, from left, to bottom, to right. */ box: [number, number, number, number]; shape: 'circle' | 'underline' | 'box'; note: string; kind: 'good' | 'wrong' }
 export interface CheckRec {
   id: string
   courseId: string
@@ -127,6 +129,8 @@ export interface CheckRec {
   summary: string
   model: string
   official: boolean
+  /** The marks that were drawn on the writing, newest way of checking only. */
+  marks?: CheckMark[]
   /** The exam it was written in, if it was one. */
   exam?: string
 }

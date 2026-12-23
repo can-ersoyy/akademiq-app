@@ -335,6 +335,21 @@ describe('sharing on the server', () => {
   })
 })
 
+describe('marks on the writing', () => {
+  it('survive only whole, on pages that were sent', async () => {
+    up = () => gem('{"score": 3, "summary": "ok", "marks": [{"image": 1, "box": "100,200,150,320", "shape": "circle", "note": "sign"}, {"image": 2, "box": "1,2,3,4", "note": "no page"}, {"image": 0, "box": "1,2,3,4", "note": "no image"}, {"image": 1, "box": "x,y", "note": "no box"}, {"image": 1, "box": "1,2,3,4", "note": ""}, {"image": 1, "box": "-5,200,150,1500", "note": "clamped", "kind": "good"}]}')
+    const r = (await post('ai', ask(), FRIEND)).body
+    expect(r.marks).toEqual([
+      { image: 0, box: [100, 200, 150, 320], shape: 'circle', note: 'sign', kind: 'wrong' },
+      { image: 0, box: [0, 200, 150, 1000], shape: 'box', note: 'clamped', kind: 'good' },
+    ])
+  })
+  it('a check without places carries none', async () => {
+    up = () => gem('{"score": 4, "summary": "ok"}')
+    expect((await post('ai', ask(), FRIEND)).body.marks).toEqual([])
+  })
+})
+
 describe('simpler wording', () => {
   const used = async () => (await q('SELECT used FROM ai_usage WHERE user_id = ?', 'friend'))[0]?.used ?? 0
   it('rewrites a passage, and it counts as a check, not as writing', async () => {

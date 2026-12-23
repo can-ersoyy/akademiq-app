@@ -86,11 +86,12 @@ ${a.exam ? '- This was written as a mock exam. Give points like a fair examiner,
 - If you cannot read something, say so instead of guessing.
 - score: 0 to ${a.exam ? a.points : 5} in steps of 0.5. ${a.exam ? a.points : 5} = complete and correct, 0 = nothing usable.
 - good: up to 4 short points. wrong: every real mistake, most important first, each with a concrete fix. Empty list if there are none.
+- marks: where the feedback belongs, drawn by hand on the student's pages. image: the number, counting from 1, of one of the images labelled STUDENT'S WORK. box: in that image, from top, from left, to bottom, to right, each 0 to 1000, a tight box around exactly the lines it is about. shape: "circle" around one line or result, "underline" beneath a line, "box" around a block of several lines. note: 2 to 6 words that can be read at a glance, in ${language}. kind: "wrong" for a mistake, "good" where the work earns its points. At most 8 marks, only where the feedback really points, none when everything is right.
 - Refer to the place, for example "part b), second line".
 - Write in ${language}. Put all maths in LaTeX between $ signs.
 
 Answer with JSON only:
-{"score": number, "summary": "one or two sentences", "good": ["..."], "wrong": [{"what": "...", "fix": "..."}]}`
+{"score": number, "summary": "one or two sentences", "good": ["..."], "wrong": [{"what": "...", "fix": "..."}], "marks": [{"image": 1, "box": "100,200,150,320", "shape": "circle", "note": "sign wrong", "kind": "wrong"}]}`
 
   if (a.mode === 'hint') return `You are a patient university tutor. A student is stuck on the problem in the images and asks for one hint, not for the solution.
 The images below are labelled. ${SAFE}
