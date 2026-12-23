@@ -1,8 +1,9 @@
-import { Capacitor } from '@capacitor/core'
 import { useSyncExternalStore } from 'react'
 import { registerSW } from 'virtual:pwa-register'
 import { flush } from '../pen/ink'
-import { applyUpdate, BUILD, checkUpdate } from './update'
+
+declare const __BUILD__: { id: string; time: number }
+export const BUILD = __BUILD__
 
 /** One place that knows about new versions, for the note at the bottom and for the settings. */
 export interface VersionState { found: 'ready' | null; later: boolean; checking: boolean }
@@ -17,8 +18,7 @@ let reload: ((now?: boolean) => Promise<void>) | undefined
 
 export function watchVersion() {
   let last = Date.now()
-  if (!Capacitor.isNativePlatform()) reload = registerSW({ onNeedRefresh: () => set({ found: 'ready', later: !!state.found && state.later }), onRegisteredSW: (_url, r) => { worker = r } })
-  else void look().catch(() => {})
+  reload = registerSW({ onNeedRefresh: () => set({ found: 'ready', later: !!state.found && state.later }), onRegisteredSW: (_url, r) => { worker = r } })
   // An installed app is rarely loaded anew, so it looks for updates when it comes back to the front.
   const quiet = () => { if (document.visibilityState === 'visible' && navigator.onLine && Date.now() - last > 5 * 60_000) { last = Date.now(); void look().catch(() => {}) } }
   document.addEventListener('visibilitychange', quiet)
@@ -26,7 +26,6 @@ export function watchVersion() {
 }
 
 async function look() {
-  if (Capacitor.isNativePlatform()) { const f = await checkUpdate(); if (f) set({ found: f, later: state.found === f && state.later }); return }
   if (!worker) return
   await worker.update()
   const w = worker.installing
@@ -36,12 +35,11 @@ async function look() {
 /** For the button in the settings. Says if the check itself worked. */
 export async function checkNow(): Promise<boolean> {
   set({ checking: true })
-  try { await look(); return !!worker || Capacitor.isNativePlatform() } catch { return false } finally { set({ checking: false }) }
+  try { await look(); return !!worker } catch { return false } finally { set({ checking: false }) }
 }
 export const notNow = () => set({ later: true })
 export async function updateNow() {
   await flush()
-  if (Capacitor.isNativePlatform()) return applyUpdate()
   await reload?.(true)
   // Another open window can hold the old version back. Loading anew is then what is left.
   setTimeout(() => location.reload(), 4000)

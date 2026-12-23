@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { canRun, choose, localState, MODELS, onLocal, turnOff, turnOn, type Choice, type Size } from '../lib/local'
 import { best, labState } from '../lib/lab'
-import { Capacitor } from '@capacitor/core'
 import { SPEECH, speechState, onSpeech, turnOnSpeech, turnOffSpeech, chooseSpeech, speechChoice, speechReady } from '../lib/speech'
 import { backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
@@ -56,7 +55,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <section><h2>Look</h2><Looks /></section>
       <section><h2>Pen</h2><PenSettings /></section>
       <section><h2>Version</h2><Version /><p><a href="#/welcome">What akademiq can do</a></p></section>
-      {!Capacitor.isNativePlatform() && <section><h2>Web app</h2><InstallWeb /></section>}
+      <section><h2>Web app</h2><InstallWeb /></section>
       <section><h2>AI on this device (experiment)</h2><OnDevice /></section>
       <section><h2>Speech on this device (experiment)</h2><SpeechOn /></section>
       <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
@@ -93,7 +92,7 @@ function SpeechOn() {
       : s.size ? <><p className="good">On: {SPEECH.tiny.name}. {speechChoice() === 'device' ? 'aka hears through it.' : 'The browser listens at the moment.'}</p>
         <fieldset className="choice"><legend>Where aka hears the voice</legend>{([['browser', 'The browser, without a download'], ['device', 'This device, offline']] as ['browser' | 'device', string][]).map(([k, name]) => <label key={k} className="tick"><input type="radio" name="speech" checked={speechChoice() === k} onChange={() => { chooseSpeech(k); if (k === 'device' && !speechReady()) void turnOnSpeech() }} />{name}</label>)}</fieldset>
         <div className="row"><button onClick={() => turnOffSpeech('The model is deleted.')}>Turn off and delete the download</button></div></>
-      : <div className="row"><button disabled={Capacitor.isNativePlatform()} onClick={() => void turnOnSpeech()}>Download and turn on ({SPEECH.tiny.mb} MB)</button></div>}
+      : <div className="row"><button onClick={() => void turnOnSpeech()}>Download and turn on ({SPEECH.tiny.mb} MB)</button></div>}
     {s.note && <p className="bad" role="alert">{s.note}</p>}
   </div>
 }

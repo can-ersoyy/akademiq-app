@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core'
 import type { Kind } from './types'
 import { hearQuota, setQuota, type Quota } from './quota'
 
@@ -9,7 +8,7 @@ export interface PushResult { kind: Kind; id: string; rev: number; conflict?: bo
 export interface User { id: string; email: string; owner?: boolean }
 export class ApiError extends Error { constructor(message: string, public status: number, public retryAt = 0, /** More about "busy": rest, slow. */ public why = '') { super(message) } }
 
-const ROOT = (Capacitor.isNativePlatform() ? 'https://akademiq.app' : '') + '/api/'
+const ROOT = '/api/'
 const TOKEN = 'akademiq-token'
 const PART = 20 * 1024 * 1024
 let token = ''

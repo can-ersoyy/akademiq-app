@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react'
-import { App as Native } from '@capacitor/app'
-import { Capacitor } from '@capacitor/core'
 import { backend, type User } from '../lib/backend'
 import { countTime } from '../lib/clock'
 import * as db from '../lib/db'
@@ -42,7 +40,7 @@ export function App() {
   const [dialog, setDialog] = useState<'account' | null>(null)
   const route = useRoute()
   // New visitors first see what this is. Whoever has an account, a course or the installed app goes straight in.
-  const [known, setKnown] = useState<boolean | null>(() => (user || started() || Capacitor.isNativePlatform() || matchMedia('(display-mode: standalone)').matches ? true : null))
+  const [known, setKnown] = useState<boolean | null>(() => (user || started() || matchMedia('(display-mode: standalone)').matches ? true : null))
   useEffect(() => { if (known === null) void db.list('course').then(l => setKnown(l.some(c => !c.deleted)), () => setKnown(true)) }, [known])
   const enter = () => { setStarted(); setKnown(true); go('/'); scrollTo(0, 0) }
 
@@ -55,9 +53,6 @@ export function App() {
     document.addEventListener('visibilitychange', wake); addEventListener('online', online)
     const every = setInterval(() => { if (document.visibilityState === 'visible') syncSoon(0) }, 60_000)
     void navigator.storage?.persist?.()
-    let back: { remove: () => void } | undefined
-    if (Capacitor.isNativePlatform()) void Native.addListener('backButton', () => { const h = location.hash.slice(1) || '/'; if (h === '/') void Native.exitApp(); else history.back() }).then(l => { back = l })
-    return () => { document.removeEventListener('visibilitychange', wake); removeEventListener('online', online); clearInterval(every); back?.remove() }
   }, [])
 
   function signedIn(u: User) {

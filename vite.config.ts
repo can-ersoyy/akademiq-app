@@ -2,14 +2,11 @@ import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { bundle } from './bundle.ts'
 
 const git = (f: string) => { try { return execSync(`git log -1 --format=${f}`).toString().trim() } catch { return '' } }
 const build = {
   id: (process.env.WORKERS_CI_COMMIT_SHA || git('%H') || 'dev').slice(0, 12),
   time: Number(git('%ct')) || Math.floor(Date.now() / 1000),
-  // The last Android app that was given out. Apps already installed still take web updates.
-  native: '2',
 }
 
 export default defineConfig({
@@ -38,5 +35,5 @@ export default defineConfig({
       navigateFallback: 'index.html',
       navigateFallbackDenylist: [/^\/api\//, /^\/download\//],
     },
-  }), bundle(build)],
+  }), ],
 })

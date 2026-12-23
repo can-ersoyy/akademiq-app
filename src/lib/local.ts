@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core'
 import { backend } from './backend'
 import { dropFiles, hasFiles } from './store'
 
@@ -43,7 +42,7 @@ type Gpu = { requestAdapter(): Promise<{ features: { has(n: string): boolean } }
 /** Half precision needs less memory, but not every graphics chip has it. null: this device cannot do it. */
 export async function precision(): Promise<'f16' | 'f32' | null> {
   const gpu = (navigator as { gpu?: Gpu }).gpu
-  if (!gpu || Capacitor.isNativePlatform()) return null
+  if (!gpu) return null
   const a = await gpu.requestAdapter().catch(() => null)
   return a ? (a.features.has('shader-f16') ? 'f16' : 'f32') : null
 }

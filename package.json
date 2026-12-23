@@ -15,9 +15,6 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@capacitor/app": "^9.0.3",
-    "@capacitor/core": "^9.2.0",
-    "@capgo/capacitor-updater": "^9.1.7",
     "@dagrejs/dagre": "^3.1.5",
     "@fontsource-variable/caveat": "^5.3.1",
     "@fontsource-variable/familjen-grotesk": "^5.3.1",

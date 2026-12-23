@@ -1,5 +1,3 @@
-import { Capacitor } from '@capacitor/core'
-
 /*
  * Experiment: speech recognition on this device, a tiny Whisper. It hears what is said without sending it to
  * any provider, and works offline. Like the AI of the settings, the choice belongs to this device only.
@@ -34,7 +32,6 @@ function rest() { clearTimeout(idle); idle = window.setTimeout(() => { drop(); s
 
 /** Downloads the model once and turns it on. */
 export async function turnOnSpeech(): Promise<void> {
-  if (Capacitor.isNativePlatform()) { set({ note: 'Speech on the device works in the browser, not in the app from a store.' }); return }
   if (now.state === 'ready') return
   clearTimeout(idle); drop()
   set({ state: 'loading', progress: 0, got: 0, of: 0, note: '' })
