@@ -166,6 +166,15 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('languages from the right to the left', async () => {
+  const { isRtl, isLang, LANGUAGES } = await import('../src/lib/languages'), { HEADINGS } = await import('../src/lib/languages') as any
+  it('are known, and the texts know their direction', () => {
+    for (const l of ['ar', 'fa', 'he', 'ur']) expect(isLang(l)).toBe(true)
+    expect(isRtl('ar')).toBe(true); expect(isRtl('he')).toBe(true); expect(isRtl('en')).toBe(false); expect(isRtl(undefined)).toBe(false)
+    expect(Object.keys(HEADINGS)).toHaveLength(Object.keys(LANGUAGES).length)
+  })
+})
+
 describe('the voice of aka', async () => {
   const { downsample } = await import('../src/lib/mic'), { speakable, speechLang } = await import('../src/lib/voice')
   it('hears with the code of the course, and reads answers without formulas and drawings', () => {

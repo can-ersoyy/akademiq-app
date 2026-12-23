@@ -8,7 +8,7 @@ import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, writePracticeLocal, type Hardness } from '../lib/practice'
 import { route, type By } from '../lib/local'
 import { shownOf } from '../lib/translate'
-import { HEADINGS } from '../lib/languages'
+import { HEADINGS, isRtl } from '../lib/languages'
 import { LanguageButton } from './Languages'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
@@ -67,7 +67,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
   const bySheet = new Map<string, Problem[]>()
   for (const p of problems) bySheet.set(p.file.id, [...(bySheet.get(p.file.id) ?? []), p])
   const lang = d.tongue || d.course.lang, name = HEADINGS[lang], topicHere = d.source!, next = d.plan.topics[at + 1]
-  return <main className="course" lang={lang}>
+  return <main className="course" lang={lang} dir={isRtl(lang) ? 'rtl' : undefined}>
     <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => back(`/c/${courseId}`)}><Icon name="back" /></button><span className="grow" /><LanguageButton course={d.course} small /><button className="icon" aria-label="Previous topic" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)}><Icon name="back" /></button><span className="pos">{at + 1} / {d.plan.topics.length}</span><button className="icon" aria-label="Next topic" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)}><Icon name="next" /></button></header>
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>

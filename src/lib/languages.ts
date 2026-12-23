@@ -1,10 +1,13 @@
-/** Languages in which a course can be read. Also used by the server. All of them are written from left to right. */
+/** Languages in which a course can be read. Also used by the server. The right-to-left ones come last. */
 export const LANGUAGES = {
-  en: 'English', de: 'German', tr: 'Turkish', es: 'Spanish', fr: 'French', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', hi: 'Hindi',
+  en: 'English', de: 'German', tr: 'Turkish', es: 'Spanish', fr: 'French', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', hi: 'Hindi', ar: 'Arabic', fa: 'Persian', he: 'Hebrew', ur: 'Urdu',
 } as const
 export type Lang = keyof typeof LANGUAGES
 export const isLang = (s: unknown): s is Lang => typeof s === 'string' && Object.hasOwn(LANGUAGES, s)
 export const languageName = (s: string | undefined) => (isLang(s) ? LANGUAGES[s] : 'English')
+/** These are written from the right to the left, so their texts need dir="rtl". */
+const RTL = new Set(['ar', 'fa', 'he', 'ur'])
+export const isRtl = (lang: string | undefined) => !!lang && RTL.has(lang)
 
 const h = (idea: string, explanation: string, formulas: string, example: string, mistakes: string, cards: string, practise: string, sources: string) => ({ idea, explanation, formulas, example, mistakes, cards, practise, sources })
 /** The headings inside a topic. */
@@ -24,4 +27,8 @@ export const HEADINGS: Record<Lang, ReturnType<typeof h>> = {
   ja: h('考え方', '解説', '重要な公式', '例', 'よくある間違い', '自己テスト', '練習', '出典'),
   ko: h('핵심 아이디어', '설명', '중요한 공식', '예시', '흔한 실수', '스스로 테스트', '연습', '출처'),
   hi: h('मूल विचार', 'व्याख्या', 'महत्वपूर्ण सूत्र', 'उदाहरण', 'आम गलतियाँ', 'खुद को परखें', 'अभ्यास', 'स्रोत'),
+  ar: h('الفكرة', 'الشرح', 'الصيغ المهمة', 'مثال', 'أخطاء شائعة', 'اختبر نفسك', 'تمرين', 'المصادر'),
+  fa: h('ایده اصلی', 'توضیح', 'فرمول‌های مهم', 'مثال', 'خطاهای رایج', 'خودت را بسنج', 'تمرین', 'منابع'),
+  he: h('הרעיון', 'הסבר', 'נוסחאות חשובות', 'דוגמה', 'טעויות נפוצות', 'בדוק את עצמך', 'תרגול', 'מקורות'),
+  ur: h('بنیادی خیال', 'وضاحت', 'اہم فارمولے', 'مثال', 'عام غلطیاں', 'خود کو پرکھیں', 'مشق', 'ذرائع'),
 }
