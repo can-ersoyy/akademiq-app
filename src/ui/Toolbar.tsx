@@ -6,6 +6,8 @@ import { Sheet } from './bits'
 
 export const INKS = ['#1b2a6b', '#14171f', '#c4162a', '#0a7a4b', '#7a3db8']
 export const MARKS = ['#ffd500', '#7be07b', '#ff9ec4', '#8fd3ff']
+const NAMES: Record<string, string> = { '#1b2a6b': 'Blue', '#14171f': 'Black', '#c4162a': 'Red', '#0a7a4b': 'Green', '#7a3db8': 'Purple', '#ffd500': 'Yellow', '#7be07b': 'Light green', '#ff9ec4': 'Pink', '#8fd3ff': 'Light blue' }
+export const colourName = (c: string) => NAMES[c] ?? c
 
 export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onFit: () => void }) {
   const t = useTools()
@@ -15,7 +17,7 @@ export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: 
     <div className="group">
       {([['pen', 'Pen'], ['marker', 'Highlighter'], ['eraser', 'Eraser']] as const).map(([k, name]) => <button key={k} className="icon" aria-label={name} title={name} aria-pressed={t.tool === k} onClick={() => setTools({ tool: k })}><Icon name={k} /></button>)}
     </div>
-    {(pen || mark) && <div className="group">{(pen ? INKS : MARKS).map(c => <button key={c} className="dot" aria-label={`Colour ${c}`} aria-pressed={(pen ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => setTools(pen ? { color: c } : { markerColor: c })} />)}</div>}
+    {(pen || mark) && <div className="group">{(pen ? INKS : MARKS).map(c => <button key={c} className="dot" aria-label={colourName(c)} title={colourName(c)} aria-pressed={(pen ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => setTools(pen ? { color: c } : { markerColor: c })} />)}</div>}
     <label className="size" title="Size"><input type="range" aria-label="Size" min={pen ? 1 : mark ? 8 : 6} max={pen ? 8 : mark ? 40 : 44} step={pen ? 0.2 : 1} value={pen ? t.width : mark ? t.markerWidth : t.eraserSize} onChange={e => { const v = Number(e.target.value); setTools(pen ? { width: v } : mark ? { markerWidth: v } : { eraserSize: v }) }} /></label>
     <span className="grow" />
     <div className="group">

@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { setTools, useTools } from '../pen/tools'
 import { Icon, Sheet } from './bits'
 import { PenSettings } from './Settings'
-import { INKS, MARKS } from './Toolbar'
+import { colourName, INKS, MARKS } from './Toolbar'
 
 /** Phones, upright or on their side. Tablets keep problem and paper next to each other. */
 const query = matchMedia('(max-width:600px), (max-height:480px) and (pointer:coarse)')
 export const usePhone = () => useSyncExternalStore(f => { query.addEventListener('change', f); return () => query.removeEventListener('change', f) }, () => query.matches)
+/** Upright tablets and small windows: the bar keeps what is used all the time, the rest is in the menu. */
+const small = matchMedia('(max-width:1000px)')
+export const useNarrow = () => useSyncExternalStore(f => { small.addEventListener('change', f); return () => small.removeEventListener('change', f) }, () => small.matches)
 export type View = 'problem' | 'work'
 
 const ASKED = 'akademiq-finger-asked'
@@ -20,7 +23,7 @@ export function PhoneTools({ paper, canUndo, canRedo, onUndo, onRedo, onFit }: {
   // Someone who writes with a pen never needs the question about fingers.
   useEffect(() => { const pen = (e: PointerEvent) => { if (e.pointerType === 'pen') { answered(); setAsk(false) } }; addEventListener('pointerdown', pen, true); return () => removeEventListener('pointerdown', pen, true) }, [])
   const pick = (tool: 'pen' | 'marker', c: string) => { setTools(tool === 'pen' ? { tool, color: c } : { tool, markerColor: c }); setOpen('') }
-  const dots = (tool: 'pen' | 'marker', name: string, list: string[]) => <div className="group"><span>{name}</span>{list.map(c => <button key={c} className="dot" aria-label={`${name}, colour ${c}`} aria-pressed={t.tool === tool && (tool === 'pen' ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => pick(tool, c)} />)}</div>
+  const dots = (tool: 'pen' | 'marker', name: string, list: string[]) => <div className="group"><span>{name}</span>{list.map(c => <button key={c} className="dot" aria-label={`${name}, ${colourName(c).toLowerCase()}`} aria-pressed={t.tool === tool && (tool === 'pen' ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => pick(tool, c)} />)}</div>
   return <>
     {paper && ask && !t.finger && <div className="finger-ask"><span>Write with your finger? Two fingers then move the page.</span><button onClick={() => { setTools({ finger: true }); answered(); setAsk(false) }}>Turn on</button><button className="icon" aria-label="No, I use a pen" onClick={() => { answered(); setAsk(false) }}><Icon name="close" size={18} /></button></div>}
     {open === 'colours' && <div className="palette">{dots('pen', 'Pen', INKS)}{dots('marker', 'Highlighter', MARKS)}</div>}

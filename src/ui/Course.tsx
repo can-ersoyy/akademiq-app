@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
-import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
+import { isPractice, pretty, problemsOf } from '../lib/course'
 import { deleteCourse, keepOffline, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
 import { matchAll, splitFile } from '../lib/importer'
 import { HomeButton } from './Main'
 import { Icon, Sheet } from './bits'
-import { ACCEPT, ImportDialog } from './Home'
+import { ACCEPT, ImportDialog, Loading, useFirstSync } from './Home'
 import { go, useLive } from './hooks'
+import { inPoints, link } from './steps'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { ExamLink } from './Exam'
 import { archive } from '../lib/archive'
@@ -19,20 +20,24 @@ const TABS = [['', 'Topics'], ['exercises', 'Exercises'], ['exams', 'Past exams'
 
 export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const data = useLive(async () => {
-    const [course, files, progress, checks, plan, lessons] = await Promise.all([db.get('course', courseId), db.list('file', courseId), db.list('progress', courseId), db.list('check', courseId), db.get('plan', courseId), db.list('lesson', courseId)])
+    const [course, files, progress, checks, plan, lessons, attempts] = await Promise.all([db.get('course', courseId), db.list('file', courseId), db.list('progress', courseId), db.list('check', courseId), db.get('plan', courseId), db.list('lesson', courseId), db.list('attempt', courseId)])
     const best = new Map<string, CheckRec>()
     for (const c of checks) if ((best.get(c.problemId)?.at ?? 0) < c.at) best.set(c.problemId, c)
-    return { shown: await shownOf(course), course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best, plan, lessons: new Set(lessons.map(l => l.id)) }
-  }, ['course', 'file', 'progress', 'check', 'plan', 'lesson', 'translation'], [courseId])
+    // The points of an exam are known exactly. The check only holds them on the scale to 5.
+    const exact = new Map([...best.values()].flatMap(c => { const m = c.exam ? attempts.find(a => a.id === c.exam && !a.deleted)?.marks[c.problemId.slice(c.problemId.lastIndexOf('/') + 1)] : undefined; return m ? [[c.problemId, m.points] as const] : [] }))
+    return { shown: await shownOf(course), course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best, exact, plan, lessons: new Set(lessons.map(l => l.id)) }
+  }, ['course', 'file', 'progress', 'check', 'plan', 'lesson', 'translation', 'attempt'], [courseId])
   const [menu, setMenu] = useState(false)
   const [zip, setZip] = useState<File[] | null>(null)
   const [drop, setDrop] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const ready = !!data?.course && !data.course.deleted
   useEffect(() => { if (ready) void autoStart(courseId).then(() => separateMissing(courseId)).then(() => repairTexts(courseId)).catch(() => {}) }, [ready, courseId])
+  const first = useFirstSync()
   if (!data) return null
-  if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><p>This course is not on this device.</p><button onClick={() => go('/')}>Back to courses</button></div></main>
-  const { course, files, progress, checks, plan, lessons, shown } = data
+  if (!data.course && first === 'loading') return <main className="home"><div className="home-in"><Loading /></div></main>
+  if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><h1>This course is not on this device.</h1><button onClick={() => go('/')}>Back to courses</button></div></main>
+  const { course, files, progress, checks, exact, plan, lessons, shown } = data
   const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
   const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
   const has = (t: string) => t === '' ? !!plan : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
@@ -43,12 +48,12 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       <div className="title-row"><h1>{shown.title(course, plan)}</h1>{(plan || live.length > 0) && <LanguageButton course={course} />}</div>
       {!!course.archived && <section className="note"><span>This course is in the archive.</span><button onClick={() => void archive(courseId, false)}>Bring back</button></section>}
       {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
-      <nav className="tabs">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
+      <nav className="tabs" aria-label="Parts of the course">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
       {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && !course.archived && <WriterPanel course={course} />}
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
-      {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} shown={shown} />}
+      {(active === 'exercises' || active === 'exams') && <SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} />}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'sort' && real.length > 0 && <Sorting files={real} />}
     </div>
@@ -58,9 +63,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   </main>
 }
 
-export const link = (p: Problem) => `/c/${p.file.courseId}/p/${p.file.id}/${encodeURIComponent(p.marker.id)}`
-
-function SheetList({ files, kind, progress, checks, shown }: { shown: Shown; files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {
+function SheetList({ files, kind, progress, checks, exact, shown }: { exact: Map<string, number>; shown: Shown; files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {
   const sheets = files.filter(f => f.category === kind && !f.replacedBy)
   const groups = useMemo(() => { const m = new Map<string, FileRec[]>(); for (const f of sheets) { const g = f.folder.split('/')[0] || 'Course'; m.set(g, [...(m.get(g) ?? []), f]) } return [...m] }, [sheets])
   return <>{groups.map(([group, list]) => <section key={group}>
@@ -73,8 +76,8 @@ function SheetList({ files, kind, progress, checks, shown }: { shown: Shown; fil
       return <li key={f.id}>
         <a className="sheet-name" href={'#' + link(last)}><b>{shown.name(f)}</b><span>{done} of {ps.length} done{total ? `, ${total} points` : ''}{isPractice(f) ? ', made by AI' : solved ? '' : ', no official solution'}</span></a>
         <div className="chips">{ps.map(p => {
-          const st = progress.get(p.key)?.status ?? 'open', c = checks.get(p.key)
-          return <a key={p.key} className={'chip ' + st} href={'#' + link(p)} title={`${p.marker.label} ${shown.marker(f, p.marker)}`}>{p.marker.label || 'All'}{c && <i>{c.score}</i>}</a>
+          const st = progress.get(p.key)?.status ?? 'open', c = checks.get(p.key), r = c && inPoints(c.score, p.marker.points), got = r && r.of === p.marker.points ? exact.get(p.key) ?? r.got : r?.got, name = `${p.marker.label} ${shown.marker(f, p.marker)}`.trim()
+          return <a key={p.key} className={'chip ' + st} href={'#' + link(p)} title={name} aria-label={`${name}${st === 'done' ? ', done' : st === 'started' ? ', started' : ''}${r ? `, ${got} of ${r.of} points` : ''}`}>{p.marker.label || 'All'}{r && <i>{got}/{r.of}</i>}</a>
         })}</div>
         {ps.length === 1 && ps[0].index < 0 && f.mime === 'application/pdf' && <a className="apart" href={`#/c/${f.courseId}/split/${f.id}`}>Separate the problems</a>}
         {kind === 'exam' && f.mime === 'application/pdf' && <ExamLink file={f} />}
@@ -115,10 +118,16 @@ function Sorting({ files }: { files: FileRec[] }) {
       <div className="sort-name"><a href={`#/c/${f.courseId}/f/${f.id}`}>{f.name}</a><span>{f.folder}</span></div>
       <select aria-label={`Type of ${f.name}`} value={f.category} onChange={e => void setCategory(f, e.target.value as Category)}>{Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       {LINKED.includes(f.category)
-        ? <select aria-label={`Sheet for ${f.name}`} value={f.forId ?? ''} onChange={e => { void db.put('file', { ...f, forId: e.target.value || null, sortedByHand: true }); syncSoon() }}><option value="">Belongs to no sheet</option>{sheets.map(s => <option key={s.id} value={s.id}>{pretty(s.name)}</option>)}</select>
+        ? <SheetChoice file={f} sheets={sheets} />
         : f.category === 'exercise' || f.category === 'exam' ? <button onClick={() => go(`/c/${f.courseId}/split/${f.id}`)}>{f.markers.filter(m => !m.skip).length || 'No'} problems, edit</button> : <span />}
     </li>)}</ul>
   </section>
+}
+
+/** Which sheet a file belongs to. With many files and sheets, all these lists together are thousands of lines, so each one is filled when it is about to open. */
+function SheetChoice({ file: f, sheets }: { file: FileRec; sheets: FileRec[] }) {
+  const [open, setOpen] = useState(false), mine = sheets.find(s => s.id === f.forId), list = open ? sheets : mine ? [mine] : [], fill = () => setOpen(true)
+  return <select aria-label={`Sheet for ${f.name}`} value={mine?.id ?? ''} onPointerDown={fill} onTouchStart={fill} onFocus={fill} onChange={e => { void db.put('file', { ...f, forId: e.target.value || null, sortedByHand: true }); syncSoon() }}><option value="">Belongs to no sheet</option>{list.map(s => <option key={s.id} value={s.id}>{pretty(s.name)}</option>)}</select>
 }
 
 function Options({ course, onClose }: { course: CourseRec; onClose: () => void }) {

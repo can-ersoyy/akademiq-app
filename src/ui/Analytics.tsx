@@ -4,8 +4,8 @@ import type { User } from '../lib/backend'
 import { pretty } from '../lib/course'
 import { byOrder } from '../lib/order'
 import { span, statsOf, type Part, type Stats } from '../lib/stats'
-import { link } from './Course'
 import { go, useLive } from './hooks'
+import { inPoints, link } from './steps'
 import { MainTop } from './Main'
 
 const score = (n: number) => n.toLocaleString([], { maximumFractionDigits: 1 })
@@ -36,8 +36,8 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
         {(at || data.courses.length === 1) && s.kinds.length > 1 && <Parts title="Exercises and exams" list={s.kinds} to={p => `#/c/${s.courses[0].id}/${p.id}`} />}
         {at && s.topics.some(t => t.all) && <Parts title="Topics" list={s.topics.filter(t => t.all)} to={p => `#/c/${at}/t/${p.id}`} />}
         {s.exams.length > 0 && <section><h2>Exam mode results</h2><p className="fine">What you wrote in time, newest first.</p><More list={s.exams} first={3} className="part-list">{x => <li key={x.id}><a href={`#/c/${x.courseId}/a/${x.id}`}><b>{x.title}</b><span className="meter" role="img" aria-label={`${x.percent} percent`}><i style={{ width: `${x.percent}%` }} /></span><span className="facts"><span>{x.percent} %</span><span>{score(x.points)} of {score(x.max)} points</span><span>{new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span></a></li>}</More></section>}
-        {again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 3 points or less in their newest check.</p>
-          <More list={again} first={3} className="again">{({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(n)} of 5</span></a></li>}</More></section>}
+        {again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 60 % of the points or less in their newest check.</p>
+          <More list={again} first={3} className="again">{({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(inPoints(n, p.marker.points).got)} of {score(inPoints(n, p.marker.points).of)}</span></a></li>}</More></section>}
         {at && <a className="button" href={`#/c/${at}`}>Open course</a>}
       </>}
     </div>}

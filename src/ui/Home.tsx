@@ -7,7 +7,7 @@ import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../
 import { isPractice, problemsOf } from '../lib/course'
 import { byOrder } from '../lib/order'
 import { install, useInstall } from '../lib/install'
-import { syncNow, syncSoon } from '../lib/sync'
+import { onSync, syncNow, syncSoon, syncState } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
 import { CourseGrid, type CourseCard } from './CourseGrid'
@@ -15,6 +15,17 @@ import { archive } from '../lib/archive'
 import { shownOf } from '../lib/translate'
 import { MainTop } from './Main'
 import { go, useLive, useSync } from './hooks'
+
+// The accounts whose courses have arrived on this device since the app was opened.
+const arrived = new Set<string>()
+let lastSync = syncState().at
+onSync(() => { const { at } = syncState(); if (at !== lastSync) { lastSync = at; arrived.add(db.account()) } })
+/** What the first sync of an account on this device is doing. Without a course, nobody knows yet if there are none or if they are on their way. */
+export function useFirstSync(): '' | 'loading' | 'offline' | 'error' {
+  const s = useSync()
+  return !backend.signedIn() || s.state === 'off' || arrived.has(db.account()) ? '' : s.state === 'offline' || s.state === 'error' ? s.state : 'loading'
+}
+export function Loading() { return <div className="loading" role="status"><h1>Loading your courses</h1><p>This takes a moment the first time on a device.</p><div className="working"><div className="meter"><i /></div></div></div> }
 
 const android = /Android/.test(navigator.userAgent) && !Capacitor.isNativePlatform()
 
@@ -24,7 +35,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const pick = useRef<HTMLInputElement>(null)
   const [local, setLocal] = useState(0)
   const [choose, setChoose] = useState(false)
-  const how = useInstall()
+  const how = useInstall(), first = useFirstSync()
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
   const all = useLive(async () => {
     const list = (await db.list('course')).filter(c => !c.deleted).sort(byOrder)
@@ -44,7 +55,9 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
     <div className="home-in">
       {Capacitor.isNativePlatform() && <div className="note">The Android app is no longer developed. {user ? 'Wait until everything is synced, then open' : 'Your courses are only in this app: sign in first to take them with you. Then open'} akademiq.app in Chrome and install it from there. Keep this app until your courses appear.</div>}
       {local > 0 && <div className="note">There {local === 1 ? 'is a course' : `are ${local} courses`} on this device from before you signed in.<button className="text" onClick={() => void db.adoptLocal().then(() => { setLocal(0); syncSoon(100) })}>Move to my account</button></div>}
-      {all?.length === 0 && <section className="empty">
+      {all?.length === 0 && first === 'loading' && <Loading />}
+      {all?.length === 0 && (first === 'offline' || first === 'error') && <div className="note" role="status"><span>{first === 'offline' ? 'You are offline. If your account has courses, they appear here as soon as you are connected.' : 'Your courses could not be loaded yet. This is tried again by itself.'}</span><button onClick={() => void syncNow()}>Try again</button></div>}
+      {all?.length === 0 && first !== 'loading' && <section className="empty">
         <h1>Turn your course files, a book or any topic into a course you can write in</h1>
         <p>For a course in Moodle, open it there, choose Download Center and download everything. akademiq finds out what is a lecture, a sheet, a solution or an exam.</p>
         <Options onZip={() => pick.current?.click()} />

@@ -25,6 +25,9 @@ import { TopicPage } from './Topics'
 import { Viewer } from './Viewer'
 import { notNow, updateNow, useVersion } from '../lib/version'
 import { go, useRoute } from './hooks'
+import { watchPages } from './nav'
+
+watchPages()
 
 const LAST = 'akademiq-user'
 const remembered = (): User | null => { try { return JSON.parse(localStorage.getItem(LAST) ?? 'null') } catch { return null } }
@@ -37,7 +40,6 @@ export function App() {
   // New visitors first see what this is. Whoever has an account, a course or the installed app goes straight in.
   const [known, setKnown] = useState<boolean | null>(() => (user || started() || Capacitor.isNativePlatform() || matchMedia('(display-mode: standalone)').matches ? true : null))
   useEffect(() => { if (known === null) void db.list('course').then(l => setKnown(l.some(c => !c.deleted)), () => setKnown(true)) }, [known])
-  useEffect(() => { if (known) document.title = 'akademiq' }, [known])
   const enter = () => { setStarted(); setKnown(true); go('/'); scrollTo(0, 0) }
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export function App() {
     location.hash = '/'
   }
 
-  const [, a, id, b, c, d] = route.split('/').map(s => decodeURIComponent(s))
+  const [, a, id, b, c, d, topic] = route.split('/').map(s => decodeURIComponent(s))
   const key = `${user?.id ?? 'local'}`
   const studying = a === 'c' ? id : ''
   // Keeps the number of AI requests true when another device used some, or a new day began.
@@ -88,7 +90,7 @@ export function App() {
   if (a === 'lab') page = <Lab />
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
-    if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} onAccount={() => setDialog('account')} />
+    if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} topicId={topic} onAccount={() => setDialog('account')} />
     else if (b === 'chapters') page = <BookCourse key={key + id} courseId={id} onAccount={() => setDialog('account')} />
     else if (b === 'x' && c) page = <ExamStart key={key + c} courseId={id} fileId={c} />
     else if (b === 'a' && c) page = <ExamPage key={key + c} courseId={id} attemptId={c} markerId={d} onAccount={() => setDialog('account')} />

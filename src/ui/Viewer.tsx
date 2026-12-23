@@ -7,6 +7,8 @@ import { Surface, type PageSpec } from '../pen/surface'
 import { HomeButton } from './Main'
 import { Icon, Rich } from './bits'
 import { useLive } from './hooks'
+import { AkaButton } from './Chat'
+import { back } from './nav'
 import { Board } from './Study'
 import { Toolbar } from './Toolbar'
 
@@ -19,16 +21,28 @@ export function Viewer({ courseId, fileId }: { courseId: string; fileId: string 
   const pdf = file?.mime === 'application/pdf'
   useEffect(() => { if (file && pdf) wholeFile(file).then(setPages, e => setError(e.message)) }, [file?.sha, pdf])
   if (!file) return null
-  return <main className="study">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back" onClick={() => history.back()}><Icon name="back" /></button><div className="where"><b>{pretty(file.name)}</b><span>{file.folder}</span></div></header>
+  return <main className="study viewer">
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back" onClick={() => back(`/c/${courseId}/files`, true)}><Icon name="back" /></button><div className="where"><h1>{pretty(file.name)}</h1><span>{file.folder}</span></div><AkaButton courseId={courseId} /></header>
     {pdf && <Toolbar canUndo={h.undo} canRedo={h.redo} onUndo={() => s?.undo()} onRedo={() => s?.redo()} onFit={() => s?.fit()} />}
     {error && <p className="note error">{error}</p>}
     <div className="panes"><section className="pane" style={{ flex: 1 }}>{pdf ? <Board pages={pages} resetKey={file.id} courseId={courseId} onReady={setS} onHistory={setH} /> : <OtherFile file={file} />}</section></div>
   </main>
 }
 
-/** Shows files that are not PDFs: videos, Moodle pages with links, notebooks, code and pictures. */
-export function OtherFile({ file }: { file: FileRec }) {
+const isVideo = (f: FileRec) => f.mime.startsWith('video/') || /\.(mp4|m4v|webm|mov|mkv|avi)$/i.test(f.name)
+/** The page of the course at the university, if it came from Moodle. */
+const moodleOf = (key?: string | null) => { const [host, id] = key?.split('/') ?? []; return host && id ? `https://${host}/course/view.php?id=${encodeURIComponent(id)}` : '' }
+
+/** Shows files that are not PDFs: Moodle pages with links, notebooks, code and pictures. A video is not even loaded. */
+export function OtherFile({ file }: { file: FileRec }) { return isVideo(file) ? <VideoCard file={file} /> : <OpenFile file={file} /> }
+
+function VideoCard({ file }: { file: FileRec }) {
+  const d = useLive(async () => ({ url: moodleOf((await db.get('course', file.courseId))?.moodleKey) }), ['course'], [file.courseId])
+  return <div className="read"><section className="video-card"><h2>{pretty(file.name)}</h2><p>Videos are watched on the page of the university, not in akademiq.</p>
+    {d && (d.url ? <><p><a className="button main-link" href={d.url} target="_blank" rel="noreferrer">Watch in Moodle</a></p>{file.folder && file.folder !== 'Added files' && <p className="fine">You find it there under “{file.folder.split('/').pop()}”.</p>}</> : <p>akademiq does not know the Moodle page of this course. Open your course in Moodle and look for “{file.name}”.</p>)}</section></div>
+}
+
+function OpenFile({ file }: { file: FileRec }) {
   const [state, setState] = useState<{ url?: string; text?: string; error?: string }>({})
   useEffect(() => {
     let url = '', live = true
@@ -44,7 +58,6 @@ export function OtherFile({ file }: { file: FileRec }) {
   if (state.error) return <div className="read"><p className="bad">{state.error}</p></div>
   if (!state.url) return <div className="read"><p>Opening</p></div>
   const save = <p><a className="button" href={state.url} download={file.name}>Save file</a></p>
-  if (file.mime.startsWith('video/')) return <div className="read"><video controls src={state.url} />{save}</div>
   if (file.mime.startsWith('audio/')) return <div className="read"><audio controls src={state.url} />{save}</div>
   if (file.mime.startsWith('image/')) return <div className="read"><img src={state.url} alt={file.name} />{save}</div>
   if (file.mime === 'text/html' && state.text) return <MoodlePage html={state.text} courseId={file.courseId} />
@@ -68,9 +81,9 @@ function MoodlePage({ html, courseId }: { html: string; courseId: string }) {
     n.childNodes.forEach(walk)
   }
   walk(doc.body)
-  const [host, id] = course?.moodleKey?.split('/') ?? []
+  const page = moodleOf(course?.moodleKey)
   return <div className="read"><h3>{doc.title}</h3>
-    {videos.length > 0 && <><ul>{videos.map((v, i) => <li key={i}>{v}</li>)}</ul>{host ? <p><a className="button main-link" href={`https://${host}/course/view.php?id=${id}`} target="_blank" rel="noreferrer">Watch in Moodle</a></p> : <p>Watch these videos on the page of your university.</p>}<p className="fine">You find them there under “{doc.title}”.</p></>}
+    {videos.length > 0 && <><ul>{videos.map((v, i) => <li key={i}>{v}</li>)}</ul>{page ? <p><a className="button main-link" href={page} target="_blank" rel="noreferrer">Watch in Moodle</a></p> : <p>Watch these videos on the page of your university.</p>}<p className="fine">You find them there under “{doc.title}”.</p></>}
     {links.map((l, i) => <p key={i}><a href={l.url} target="_blank" rel="noreferrer">{l.label}</a></p>)}
     {!videos.length && !links.length && <p style={{ whiteSpace: 'pre-wrap' }}>{doc.body.textContent?.trim()}</p>}</div>
 }

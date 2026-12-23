@@ -17,8 +17,8 @@ function device() {
   return own
 }
 
-/** Counts the time spent in a course while it is on screen and being used. Returns the way to stop. */
-export function countTime(courseId: string): () => void {
+/** Counts how long something is on screen and being used, and hands over the seconds now and then. Returns the way to stop. */
+export function countUse(give: (seconds: number) => void, often = 300): () => void {
   let used = Date.now(), last = Date.now(), waiting = 0
   const account = db.account()
   const touch = () => { used = Date.now() }
@@ -26,15 +26,14 @@ export function countTime(courseId: string): () => void {
     const seconds = Math.round(waiting / 1000)
     if (seconds < 5 || db.account() !== account) return
     waiting = 0
-    const day = dayOf(Date.now()), id = `${day}:${courseId}:${device()}`
-    void db.update('time', id, t => ({ id, courseId, day, seconds: (t?.seconds ?? 0) + seconds })).catch(() => {})
+    give(seconds)
   }
   const tick = () => {
     const now = Date.now()
     // The upper limit keeps sleep out of the count.
     if (document.visibilityState === 'visible' && now - used < IDLE) waiting += Math.min(now - last, STEP * 2)
     last = now
-    if (waiting >= 60_000) save()
+    if (waiting >= often * 1000) save()
   }
   const hide = () => { if (document.visibilityState === 'hidden') { waiting += Math.min(Date.now() - last, STEP); save() } last = Date.now() }
   const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove'] as const
@@ -43,3 +42,9 @@ export function countTime(courseId: string): () => void {
   const every = setInterval(tick, STEP)
   return () => { tick(); save(); clearInterval(every); for (const e of events) removeEventListener(e, touch, { capture: true }); document.removeEventListener('visibilitychange', hide) }
 }
+
+/** Counts the time spent in a course. */
+export const countTime = (courseId: string) => countUse(seconds => {
+  const day = dayOf(Date.now()), id = `${day}:${courseId}:${device()}`
+  void db.update('time', id, t => ({ id, courseId, day, seconds: (t?.seconds ?? 0) + seconds })).catch(() => {})
+}, 60)

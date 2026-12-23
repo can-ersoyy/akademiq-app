@@ -21,9 +21,16 @@ const IDEAS: Record<Spot['kind'], string[]> = {
   exam: ['Where did I lose the most points?', 'What should I practise now?'],
 }
 interface Seat { right: boolean; /** From 0, top, to 1, bottom. */ y: number }
-const seatKey = (spot: Spot) => `akademiq-aka-${['problem', 'file', 'exam'].includes(spot.kind) ? 'desk' : 'page'}`
+const inBar = (spot: Spot) => ['problem', 'file', 'exam'].includes(spot.kind)
+const seatKey = (spot: Spot) => `akademiq-aka-${inBar(spot) ? 'desk' : 'page'}`
 /** On the desk it starts on the left, because most hands write on the right. */
 const seatOf = (spot: Spot): Seat => { try { const s = JSON.parse(localStorage.getItem(seatKey(spot)) ?? '') as Seat; if (typeof s.y === 'number') return s } catch { /* not moved yet */ } return seatKey(spot).endsWith('desk') ? { right: false, y: 0.8 } : { right: true, y: 0.94 } }
+
+/** Opens and closes the chat from the bar of a page with paper. A bubble there would lie on what is written. */
+export function AkaButton({ courseId }: { courseId: string }) {
+  const s = useSyncExternalStore(onChat, chatState), busy = s.busy.includes(courseId), fresh = s.fresh.includes(courseId)
+  return <button className={'aka-button' + (busy ? ' busy' : '') + (fresh ? ' fresh' : '')} aria-expanded={s.open} title="Ask aka" aria-label={`Ask aka, your helper for this course${busy ? '. It is thinking' : fresh ? '. There is an answer' : ''}`} onClick={() => (s.open ? closeChat() : openChat())}><span>aka</span></button>
+}
 
 /** aka, the helper of a course: a bubble that can be moved, and the chat behind it. */
 export function Aka({ route }: { route: string }) {
@@ -33,21 +40,25 @@ export function Aka({ route }: { route: string }) {
   const [seat, setSeat] = useState(() => seatOf(spot)), [drag, setDrag] = useState<{ x: number; y: number } | null>(null), from = useRef<{ x: number; y: number; moved: boolean } | null>(null), moved = useRef(false), key = seatKey(spot)
   useEffect(() => setSeat(seatOf(spot)), [key])
   useEffect(() => { if (s.open && courseId) seen(courseId) }, [s.open, courseId])
+  // On pages with paper it is a button in the bar. Elsewhere it stays in the lower half, and the page gets room at its end, so that everything can be moved out from under it.
+  const bar = inBar(spot), top = `clamp(50dvh, calc(${seat.y * 100}dvh - 29px), calc(100dvh - 72px))`, bubble = !!at && ok === route && !s.open && !bar
+  useEffect(() => { if (!bubble) return; const r = document.documentElement; r.style.setProperty('--aka-room', `calc(100dvh - ${top} + 14px)`); return () => { r.style.removeProperty('--aka-room') } }, [bubble, top])
   // Waits for the answer to this address, so that it never shows up for a moment in an exam.
   if (!at || ok !== route) return null
   const move = (e: React.PointerEvent) => { const f = from.current; if (!f) return; if (!f.moved && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 8) return; f.moved = true; setDrag({ x: e.clientX, y: e.clientY }) }
   const place = (n: Seat) => { setSeat(n); try { localStorage.setItem(key, JSON.stringify(n)) } catch { /* private mode */ } }
-  const end = (e: React.PointerEvent) => { const f = from.current; from.current = null; setDrag(null); moved.current = !!f?.moved; if (f?.moved) place({ right: e.clientX > innerWidth / 2, y: Math.min(0.96, Math.max(0.1, e.clientY / innerHeight)) }) }
+  const end = (e: React.PointerEvent) => { const f = from.current; from.current = null; setDrag(null); moved.current = !!f?.moved; if (f?.moved) place({ right: e.clientX > innerWidth / 2, y: Math.min(0.96, Math.max(0.5, e.clientY / innerHeight)) }) }
   const busy = s.busy.includes(courseId), fresh = s.fresh.includes(courseId)
-  if (s.open) return <Panel key={courseId} courseId={courseId} spot={spot} right={seat.right} />
+  if (s.open) return <Panel key={courseId} courseId={courseId} spot={spot} right={seat.right} onSide={bar ? () => place({ ...seat, right: !seat.right }) : undefined} />
+  if (bar) return null
   return <button className={'aka' + (busy ? ' busy' : '') + (fresh ? ' fresh' : '') + (drag ? ' held' : '')} aria-label={`Ask aka, your helper for this course${busy ? '. It is thinking' : fresh ? '. There is an answer' : ''}`} title="Ask aka. Drag to move."
-    style={drag ? { left: drag.x - 29, top: drag.y - 29 } : { [seat.right ? 'right' : 'left']: 14, top: `clamp(64px, calc(${seat.y * 100}dvh - 29px), calc(100dvh - 72px))` }}
+    style={drag ? { left: drag.x - 29, top: drag.y - 29 } : { [seat.right ? 'right' : 'left']: 14, top }}
     onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); from.current = { x: e.clientX, y: e.clientY, moved: false } }} onPointerMove={move} onPointerUp={end} onPointerCancel={() => { from.current = null; setDrag(null) }}
     onClick={() => { if (moved.current) moved.current = false; else openChat() }}
-    onKeyDown={e => { const d = e.key === 'ArrowUp' ? -0.08 : e.key === 'ArrowDown' ? 0.08 : 0; if (d) { e.preventDefault(); place({ ...seat, y: Math.min(0.96, Math.max(0.1, seat.y + d)) }) } else if (/^Arrow(Left|Right)$/.test(e.key)) place({ ...seat, right: e.key === 'ArrowRight' }) }}><span>aka</span></button>
+    onKeyDown={e => { const d = e.key === 'ArrowUp' ? -0.08 : e.key === 'ArrowDown' ? 0.08 : 0; if (d) { e.preventDefault(); place({ ...seat, y: Math.min(0.96, Math.max(0.5, Math.max(0.5, seat.y) + d)) }) } else if (/^Arrow(Left|Right)$/.test(e.key)) place({ ...seat, right: e.key === 'ArrowRight' }) }}><span>aka</span></button>
 }
 
-function Panel({ courseId, spot, right }: { courseId: string; spot: Spot; right: boolean }) {
+function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot; right: boolean; onSide?: () => void }) {
   const s = useSyncExternalStore(onChat, chatState), here = useSyncExternalStore(onLocal, localState)
   const d = useLive(async () => ({ chats: await chatsOf(courseId), notes: await db.get('notes', courseId) }), ['chat', 'notes'], [courseId])
   const [id, setId] = useState(''), [text, setText] = useState(''), [screen, setScreen] = useState(() => localStorage.getItem('akademiq-aka-screen') !== 'off'), [side, setSide] = useState<'' | 'memory'>('')
@@ -62,6 +73,8 @@ function Panel({ courseId, spot, right }: { courseId: string; spot: Spot; right:
   useLayoutEffect(() => { const l = list.current; if (l) { const m = l.querySelector('.msg:last-of-type'); if (last?.role === 'ai' && m && !busy) l.scrollTop = (m as HTMLElement).offsetTop - 12; else l.scrollTop = l.scrollHeight } }, [id, last?.id, busy, error, side])
   useEffect(() => { if (matchMedia('(pointer:fine)').matches || s.quote) input.current?.focus() }, [s.quote])
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeChat() }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc) }, [])
+  // Closing gives the keyboard back to the button that opened it.
+  useEffect(() => () => { setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('.aka-button,.aka')?.focus({ preventScroll: true }) }) }, [])
   // The keyboard of a phone covers what is at the bottom, so the chat stays above it.
   useEffect(() => { const v = visualViewport; if (!v) return; const fit = () => { box.current?.style.setProperty('--keys', `${Math.max(0, innerHeight - v.height - v.offsetTop)}px`) }; fit(); v.addEventListener('resize', fit); v.addEventListener('scroll', fit); return () => { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit) } }, [])
   const ask = (t: string) => { if (busy || !id || !t.trim()) return; setText(''); void askTutor({ courseId, chatId: id, text: t.trim(), quote: s.quote, spot, screen, by: who }) }
@@ -69,6 +82,7 @@ function Panel({ courseId, spot, right }: { courseId: string; spot: Spot; right:
   return <aside ref={box} className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
     <header {...swipe}><b className="aka-name">aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
       {!side && messages.length > 0 && <button className="icon" aria-label="New chat" title="New chat" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }}><Icon name="plus" /></button>}
+      {onSide && !phone && <button className="icon" aria-label={`Move to the ${right ? 'left' : 'right'}`} title={`Move to the ${right ? 'left' : 'right'}`} onClick={onSide}><Icon name={right ? 'back' : 'next'} /></button>}
       <button className="icon" aria-label="Memory and earlier chats" aria-pressed={!!side} title="Memory and earlier chats" onClick={() => setSide(side ? '' : 'memory')}><Icon name="more" /></button><button className="icon" aria-label="Close" onClick={closeChat}><Icon name="close" /></button></header>
     {side ? <Memory courseId={courseId} notes={d?.notes} chats={d?.chats ?? []} onOpen={c => { setId(c); setSide('') }} onGone={c => { if (c === id) setId('') }} /> : <>
       <div className="aka-list" ref={list} aria-live="polite">
