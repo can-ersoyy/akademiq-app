@@ -30,6 +30,7 @@ import { Looks, ThemeButton } from './Theme'
 import { LanguageButton } from './Languages'
 import { useWriter } from './Topics'
 import { areaOf } from '../lib/match'
+import { setLook, useLook } from '../lib/theme'
 import { preferNow, repairTexts, writeNow } from '../lib/writer'
 import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
@@ -127,6 +128,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const [original, setOriginal] = useState<boolean | null>(null)
   const [size, setSize] = useState(() => Number(localStorage.getItem('akademiq-text')) || 1)
   const writer = useWriter()
+  const look = useLook()
   const { part, box, grip } = useSplitPane()
 
   const extra = extras.find(f => tab === 'x' + f.id)
@@ -256,7 +258,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     <div className="panes" ref={box}>
       <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && <button className="text" aria-pressed={!!look.easier} title="Bigger text, more space between the lines" onClick={() => setLook({ easier: !look.easier })}>Easier</button>}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
         {!phone && !practice && tab === 'problem' && <button className="text" disabled={making} onClick={() => void exportPdf()}>{making ? 'Preparing' : 'Export as PDF'}</button>}
         {reading && !both && <div className="read" dir={isRtl(shown.lang) ? 'rtl' : undefined} style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}

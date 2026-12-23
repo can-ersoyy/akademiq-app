@@ -5,6 +5,7 @@ import { pdfOf } from '../lib/pdf'
 import { change, densify, eraseFrom, load, newId, outline, paintStroke, shapeOf } from './ink'
 import { PressWatch } from './press'
 import { onTools, tools } from './tools'
+import { boxOf, lassoed, moved, straighten } from './shapes'
 
 export interface PageSpec {
   /** Ink record this page writes to. */

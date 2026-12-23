@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 export interface Tools {
-  tool: 'pen' | 'marker' | 'eraser'
+  tool: 'pen' | 'marker' | 'eraser' | 'lasso'
   color: string
   width: number
   markerColor: string

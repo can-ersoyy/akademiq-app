@@ -220,6 +220,15 @@ describe('languages from the right to the left', async () => {
   })
 })
 
+describe('easier reading', async () => {
+  const { setLook } = await import('../src/lib/theme')
+  it('is a switch of its own, on for the whole app', () => {
+    setLook({ easier: true }); expect(document.documentElement.dataset.read).toBe('easier')
+    setLook({ easier: false }); expect(document.documentElement.dataset.read).toBe('normal')
+    expect(JSON.parse(localStorage.getItem('akademiq-theme')!).easier).toBe(false)
+  })
+})
+
 describe('the voice of aka', async () => {
   const { downsample } = await import('../src/lib/mic'), { speakable, speechLang } = await import('../src/lib/voice')
   it('hears with the code of the course, and reads answers without formulas and drawings', () => {
