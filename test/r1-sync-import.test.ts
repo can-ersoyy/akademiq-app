@@ -2,6 +2,8 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as any).window ??= globalThis
+// Newer versions of Node have locks too. An app that is "closed" in these tests would keep them, while a real browser frees them.
+Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true })
 const docs = vi.hoisted(() => new Map<string, any>())
 const pages = vi.hoisted(() => ({ n: 0, open: 0, most: 0, asked: 0 }))
 vi.mock('../src/lib/pdf', () => ({
