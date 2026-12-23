@@ -79,27 +79,27 @@ Ideas, not promises. The order inside each group is roughly by value for studyin
 **Studying**
 - [x] Spaced repetition: questions and explained terms come back shortly before they are forgotten
 - [x] Study plan: enter the exam date and get a plan for each day, adjusted to what is done
-- [ ] Weak spots: find the topics where checks and mock exams lost points, and practise exactly those
-- [ ] aka reads all lecture pages, not only the topics written from them, and names the page
-- [ ] Talk to aka by voice
-- [ ] Mock exams put together from past exams and practice problems, in the style of the course
-- [ ] Formula sheet: collect all formulas of a course on pages that can be printed
-- [ ] Search through a course: topics, problems, terms and files
+- [x] Weak spots: find the topics where checks and mock exams lost points, and practise exactly those
+- [x] aka reads all lecture pages, not only the topics written from them, and names the page
+- [x] Talk to aka by voice
+- [x] Mock exams put together from past exams and practice problems, in the style of the course
+- [x] Formula sheet: collect all formulas of a course on pages that can be printed
+- [x] Search through a course: topics, problems, terms and files
 
 **Writing**
 - [ ] Select handwriting with a lasso to move, resize or copy it
 - [ ] Straight lines, axes and simple shapes that snap into place
-- [ ] Export solutions with handwriting as a PDF, for example to hand them in
+- [x] Export solutions with handwriting as a PDF, for example to hand them in
 
 **Courses**
-- [ ] Languages written from right to left, such as Arabic
-- [ ] Both languages next to each other, paragraph by paragraph
+- [x] Languages written from right to left, such as Arabic
+- [x] Both languages next to each other, paragraph by paragraph
 - [ ] Share a course with a friend by link, without handwriting and results
-- [ ] Export questions to Anki
-- [ ] Download everything as one backup file, and restore it
-- [ ] More visuals: function plots with sliders, small data charts, geometric sketches
+- [x] Export questions to Anki
+- [x] Download everything as one backup file, and restore it
+- [x] More visuals: function plots with sliders, small data charts, geometric sketches
 
 **Technical**
 - [ ] Browser tests with their own sample files in the `Test` action
-- [ ] Remove the last leftovers of the former Android app: `/update/`, `bundle.ts`, `src/lib/update.ts` and the Capacitor packages. Installed old apps still use them to tell people to switch
-- [ ] Larger plans with more courses, storage and AI requests
+- [x] Remove the last leftovers of the former Android app: `/update/`, `bundle.ts`, `src/lib/update.ts` and the Capacitor packages. Installed old apps still use them to tell people to switch
+- [x] Larger plans with more courses, storage and AI requests
