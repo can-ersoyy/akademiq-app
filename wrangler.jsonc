@@ -9,6 +9,7 @@
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/download/*"] },
   "d1_databases": [{ "binding": "DB", "database_name": "akademiq", "database_id": "221b826c-0777-4484-ad8b-ef54f0ad886b", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "akademiq-files" }],
+  "ai": { "binding": "AI" },
   // Secrets, set in the Cloudflare dashboard and never here: GEMINI_API_KEY, OPENROUTER_API_KEY
   "observability": { "enabled": true, "traces": { "enabled": true } }
 }

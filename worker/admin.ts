@@ -1,8 +1,10 @@
 import type { User } from './auth'
-import { run } from './ai'
+import { MODES, run } from './ai'
 import { HttpError, json, readText } from './http'
-import { readSettings, type Settings } from './settings'
+import { LEVELS, readSettings, type Level, type Settings } from './settings'
+import type { Mode } from './prompts'
 
+const MODEL = /^(?:(?:gemini|openrouter):[\w.\-/:]{1,120}|workersai:[@\w.\-/]{1,120})$/
 const whole = (v: unknown, max: number) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > max) throw new HttpError(400, 'request'); return n }
 
 /** The admin panel. It shows amounts, never the content of other people's courses. */
@@ -25,10 +27,10 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
       env.DB.prepare('SELECT model, until, note FROM ai_rest WHERE until > ?').bind(now),
       env.DB.prepare('SELECT coalesce(sum(size), 0) bytes FROM files'),
     ])
-    return json({ settings: await readSettings(env), users: users.results, models: models.results, errors: errors.results, rest: rest.results, bytes: (total.results[0] as { bytes: number }).bytes, keys: { gemini: !!env.GEMINI_API_KEY, openrouter: !!env.OPENROUTER_API_KEY } })
+    return json({ settings: await readSettings(env), users: users.results, models: models.results, errors: errors.results, rest: rest.results, bytes: (total.results[0] as { bytes: number }).bytes, keys: { gemini: !!env.GEMINI_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, workersai: !!env.AI } })
   }
   if (req.method === 'GET' && what === 'models') {
-    // What the two providers offer to these keys right now.
+    // What the providers offer to these keys right now.
     const out: { id: string; name: string }[] = []
     let quota: unknown = null
     if (env.GEMINI_API_KEY) {
@@ -41,14 +43,19 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
       if (r?.ok) for (const m of (await r.json<{ data?: { id: string; name: string; architecture?: { input_modalities?: string[] } }[] }>()).data ?? []) if (m.id.endsWith(':free') && m.architecture?.input_modalities?.includes('image')) out.push({ id: 'openrouter:' + m.id, name: m.name })
       if (k?.ok) quota = (await k.json<{ data?: { free_model_daily_requests?: unknown } }>()).data?.free_model_daily_requests ?? null
     }
+    // Chosen by hand, because most others cannot read pictures.
+    if (env.AI) out.push({ id: 'workersai:gemma-4-26b-a4b-it', name: 'Gemma 4 26B' })
     return json({ models: out, openrouterToday: quota })
   }
   if (req.method !== 'POST') throw new HttpError(405, 'method')
   let b: Record<string, unknown>
   try { b = JSON.parse(await readText(req, 20_000)) as Record<string, unknown> } catch { throw new HttpError(400, 'request') }
   if (what === 'settings') {
-    const list = (v: unknown) => { if (!Array.isArray(v) || !v.length || v.length > 12 || v.some(m => typeof m !== 'string' || !/^(gemini|openrouter):[\w.\-/:]{1,120}$/.test(m))) throw new HttpError(400, 'models'); return [...new Set(v as string[])] }
-    const s: Settings = { check: list(b.check), write: list(b.write), checksPerDay: whole(b.checksPerDay, 5000), writesPerDay: whole(b.writesPerDay, 5000), storageMb: whole(b.storageMb, 9000), courses: whole(b.courses, 1000) }
+    const list = (v: unknown) => { if (!Array.isArray(v) || !v.length || v.length > 12 || v.some(m => typeof m !== 'string' || !MODEL.test(m))) throw new HttpError(400, 'models'); return [...new Set(v as string[])] }
+    // Both are optional. An admin page from before they existed does not send them, and must not delete them.
+    const old = await readSettings(env), per = <T>(v: unknown, read: (x: unknown) => T): Partial<Record<Mode, T>> => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'request'); return Object.fromEntries(Object.entries(v).map(([k, x]) => { if (!MODES.includes(k as Mode)) throw new HttpError(400, 'request'); return [k, read(x)] })) as Partial<Record<Mode, T>> }
+    const routes = b.routes === undefined ? old.routes : per(b.routes, list), thinking = b.thinking === undefined ? old.thinking : per(b.thinking, x => { if (!LEVELS.includes(x as Level)) throw new HttpError(400, 'request'); return x as Level })
+    const s: Settings = { check: list(b.check), write: list(b.write), checksPerDay: whole(b.checksPerDay, 5000), writesPerDay: whole(b.writesPerDay, 5000), storageMb: whole(b.storageMb, 9000), courses: whole(b.courses, 1000), ...(routes && Object.keys(routes).length ? { routes } : {}), ...(thinking && Object.keys(thinking).length ? { thinking } : {}) }
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ai', ?)").bind(JSON.stringify(s)).run()
     return json({ settings: s })
   }
@@ -60,10 +67,10 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
   }
   if (what === 'test') {
     const id = String(b.model), t0 = Date.now()
-    if (!/^(gemini|openrouter):[\w.\-/:]{1,120}$/.test(id)) throw new HttpError(400, 'models')
+    if (!MODEL.test(id)) throw new HttpError(400, 'models')
     try {
       const r = await run(env, id, [{ text: 'Answer with the single word: ready' }], false, 45_000)
-      await env.DB.prepare('DELETE FROM ai_rest WHERE model = ?').bind(id).run()
+      await env.DB.prepare('DELETE FROM ai_rest WHERE model IN (?1, ?1 || \'#write\')').bind(id).run()
       return json({ ok: true, ms: Date.now() - t0, model: r.model })
     } catch (e) { return json({ ok: false, note: e instanceof Error ? e.message : String(e) }) }
   }
