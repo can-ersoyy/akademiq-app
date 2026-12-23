@@ -135,6 +135,7 @@ export class Surface {
     if (this.eraser) { const p = same(this.eraser.page); if (p) this.eraser.page = p; else this.finishErase() }
     this.sharp = []
     this.lasso = null; this.dragSel = null; if (this.sel) { this.sel = null; this.tellSel() }
+    if (!this.stroke && !this.eraser) this.clearLive()
     if (!keepView) { this.undoStack = []; this.redoStack = []; this.report(); this.fitted = false; this.fit() }
     for (const k of new Set(this.pages.map(p => p.key))) void this.reload(k)
     this.changed()
@@ -154,6 +155,8 @@ export class Surface {
   private step(from: Op[], to: Op[], back: boolean): void {
     const op = from.pop()
     if (!op) return
+    // What the lasso holds may be gone or replaced now. Moving it would bring it back a second time.
+    if (this.sel || this.lasso || this.dragSel) { this.lasso = null; this.dragSel = null; this.sel = null; this.tellSel(); this.clearLive() }
     if (back ? op.joined : from.at(-1)?.joined) { this.turn(op, to, back); return this.step(from, to, back) }
     this.turn(op, to, back)
     this.report(); this.redraw()
@@ -274,6 +277,8 @@ export class Surface {
       }
       c.restore()
     }
+    // The highlight of the selection is on the other layer and has to move with the view.
+    if (this.sel && !this.dragSel && !this.lasso && !this.stroke && !this.eraser) { this.clearLive(); this.drawSel() }
   }
   private paper(c: CanvasRenderingContext2D, p: Page) {
     const kind = tools().paper

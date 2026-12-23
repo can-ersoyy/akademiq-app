@@ -197,6 +197,14 @@ export async function dropBlob(sha: string) { await run(d => d.delete('blobs', s
 export async function blobKeys(): Promise<Set<string>> { return new Set((await run(d => d.getAllKeys('blobs'))) as string[]) }
 export async function meta<T>(k: string): Promise<T | undefined> { return run(d => d.get('meta', k)) }
 export async function setMeta(k: string, v: unknown) { await run(d => d.put('meta', v, k)) }
+/** Reads and writes a note of the device in one step, so that two changes cannot overwrite each other. */
+export async function changeMeta<T>(k: string, change: (old: T | undefined) => T) {
+  await run(async d => {
+    const tx = d.transaction('meta', 'readwrite')
+    await tx.store.put(change(await tx.store.get(k)), k)
+    await tx.done
+  })
+}
 
 const signedOut = (): Link => ({ account: 'local', db: null, users: 0 })
 /**
@@ -227,6 +235,16 @@ export async function adoptLocal(): Promise<number> {
   } catch (e) { fault('move', `Your courses could not be moved to your account. Nothing was deleted. ${why(e)}`); throw e } finally { emit('course', '*') }
   return courses
 }
+/**
+ * Takes in records from a backup or a shared course. Nothing that is already here is replaced: what is new is added,
+ * handwriting and progress are joined, and a course that was deleted comes back.
+ */
+export async function bringIn(list: { kind: Kind; data: any }[]) {
+  const rows = list.map(({ kind, data }): Row => ({ key: key(kind, data.id), kind, id: data.id, courseId: data.courseId ?? '', data, rev: 0, dirty: 1 }))
+  const files = await blobKeys()
+  await run(d => arrive(d, rows, files))
+  for (const r of rows) emit(r.kind, r.id)
+}
 async function arrive(d: IDBPDatabase, rows: Row[], files: Set<string>) {
   const tx = d.transaction('records', 'readwrite', { durability: 'strict' })
   tx.done.catch(() => {})
@@ -245,7 +263,7 @@ async function arrive(d: IDBPDatabase, rows: Row[], files: Set<string>) {
     else if (r.kind === 'file') { if (back.has(r.courseId) && !local.deleted && !files.has(mine.sha) && !((await get(key('blob', mine.sha)))?.data as { parts?: number } | undefined)?.parts) data = local }
     else if (mine.gone || local.gone) data = mine.gone ? local : mine
     else data = join(r.kind, mine, local).data
-    if (JSON.stringify(data) !== JSON.stringify(mine)) await tx.store.put({ ...there, courseId: data.courseId ?? '', data, dirty: 1 })
+    if (JSON.stringify(data) !== JSON.stringify(mine)) await tx.store.put({ ...there, courseId: data.courseId ?? '', data, dirty: 1, ...before(r.kind, there) })
   }
   await tx.done
 }

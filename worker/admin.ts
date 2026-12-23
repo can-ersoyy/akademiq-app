@@ -52,12 +52,14 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
   if (req.method !== 'POST') throw new HttpError(405, 'method')
   let b: Record<string, unknown>
   try { b = JSON.parse(await readText(req, 20_000)) as Record<string, unknown> } catch { throw new HttpError(400, 'request') }
+  if (!b || typeof b !== 'object') throw new HttpError(400, 'request')
   if (what === 'settings') {
     const list = (v: unknown) => { if (!Array.isArray(v) || !v.length || v.length > 12 || v.some(m => typeof m !== 'string' || !MODEL.test(m))) throw new HttpError(400, 'models'); return [...new Set(v as string[])] }
     // Both are optional. An admin page from before they existed does not send them, and must not delete them.
     const old = await readSettings(env), per = <T>(v: unknown, read: (x: unknown) => T): Partial<Record<Mode, T>> => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'request'); return Object.fromEntries(Object.entries(v).map(([k, x]) => { if (!MODES.includes(k as Mode)) throw new HttpError(400, 'request'); return [k, read(x)] })) as Partial<Record<Mode, T>> }
     const routes = b.routes === undefined ? old.routes : per(b.routes, list), thinking = b.thinking === undefined ? old.thinking : per(b.thinking, x => { if (!LEVELS.includes(x as Level)) throw new HttpError(400, 'request'); return x as Level })
     // The caps of Gemini, copied from AI Studio by hand. They hold the count of this server, not a promise of Google.
+    if (b.gemini !== undefined && (!b.gemini || typeof b.gemini !== 'object')) throw new HttpError(400, 'request')
     const caps = b.gemini === undefined ? old.gemini : Object.fromEntries(Object.entries(b.gemini as Record<string, unknown>).map(([k, v]) => { if (!MODEL.test(k)) throw new HttpError(400, 'models'); return [k, whole(v, 100000)] }))
     const s: Settings = { check: list(b.check), write: list(b.write), checksPerDay: whole(b.checksPerDay, 5000), writesPerDay: whole(b.writesPerDay, 5000), storageMb: whole(b.storageMb, 9000), courses: whole(b.courses, 1000), ...(routes && Object.keys(routes).length ? { routes } : {}), ...(thinking && Object.keys(thinking).length ? { thinking } : {}), ...(caps && Object.keys(caps).length ? { gemini: caps } : {}) }
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ai', ?)").bind(JSON.stringify(s)).run()

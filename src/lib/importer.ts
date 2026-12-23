@@ -65,7 +65,8 @@ export async function readZipInfo(file: File): Promise<ZipInfo> {
     const h1 = doc.querySelector('h1')?.textContent?.trim()
     if (h1) title = h1
     const link = [...doc.querySelectorAll('a')].map(a => a.getAttribute('href') ?? '').find(h => /course\/view\.php\?id=\d+/.test(h))
-    if (link) { const u = new URL(link); moodleKey = `${u.host}/${u.searchParams.get('id')}` }
+    // A relative link names no university, and must not stop the import.
+    if (link) try { const u = new URL(link); moodleKey = `${u.host}/${u.searchParams.get('id')}` } catch { /* no address */ }
   }
   const sizeOf = (e: FileEntry) => (VIDEO.test(e.filename) ? 0 : e.uncompressedSize)
   return { title: title.slice(0, 200), moodleKey, stamp: /(\d{8})_\d{4}\.zip$/i.exec(file.name)?.[1] ?? '', size: list.reduce((n, e) => n + sizeOf(e), 0), files: list.map(e => ({ path: e.filename.normalize('NFC'), size: sizeOf(e) })) }

@@ -1,4 +1,5 @@
 import * as db from './db'
+import { syncSoon } from './sync'
 import { allRows, blobKeys, getBlob, putBlob } from './db'
 import type { Kind, Kinds } from './types'
 
@@ -31,11 +32,10 @@ export async function makeBackup(): Promise<Backup> {
 /** Puts a backup back into the account that is open. What is already there stays as it is, and everything syncs up again. */
 export async function restoreBackup(b: Backup): Promise<number> {
   if (b.version !== VERSION || !Array.isArray(b.rows)) throw new Error('unknown')
-  let n = 0
-  for (const r of b.rows) {
-    if (r.kind === 'blob' || !r.data || typeof r.data !== 'object') continue
-    await db.put(r.kind as Kind, r.data as Kinds[Kind]); n++
-  }
+  // The files first: a course that comes back needs to know which of them are here.
   for (const f of b.files) await putBlob(f.sha, await unbase64(f.data, f.mime))
-  return n
+  const rows = b.rows.filter(r => r.kind !== 'blob' && typeof (r.data as { id?: unknown } | null)?.id === 'string')
+  await db.bringIn(rows.map(r => ({ kind: r.kind as Kind, data: r.data })))
+  syncSoon()
+  return rows.length
 }

@@ -42,7 +42,7 @@ function mergeFields(mine: any, theirs: any, was: any) {
 export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: any; dirty: boolean } {
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
-  if (kind === 'progress') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
+  if (kind === 'progress' || kind === 'review') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
   if (kind === 'hint') return { data: { ...theirs, list: [...new Map([...(theirs as HintRec).list, ...(mine as HintRec).list].map(h => [h.id, h])).values()].sort((a, b) => a.at - b.at) }, dirty: true }
   if (kind === 'chat') {
     const a = mine as ChatRec, b = theirs as ChatRec, deleted = a.deleted || b.deleted

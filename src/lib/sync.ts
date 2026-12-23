@@ -47,8 +47,11 @@ export async function syncNow() {
     left = await push(me, held)
     await freeFiles(me)
     const notes = [...await tell(left, held), ...files]
+    // Signed out or changed while this ran: what the screen says now belongs to the new state.
+    if (uid !== me) return
     set(notes.length ? { state: 'error', note: [...notes, ...(files.length ? [] : ['Everything else is synced.'])].join(' '), at: Date.now() } : { state: 'idle', note: '', at: Date.now() })
   } catch (e) {
+    if (uid !== me) return
     const text = e instanceof Error ? e.message : String(e)
     if (!(e instanceof ApiError)) { set({ state: 'offline', note: '' }); syncSoon(12_000) }
     else if (text === 'signin') set({ state: 'off', note: '' })
@@ -198,14 +201,13 @@ async function freeFiles(me: string) {
   const list = (await db.meta<string[]>('free')) ?? []
   if (!list.length) return
   const used = new Set((await wanted()).map(f => f.sha))
-  const left = new Set(list)
   for (const sha of list) {
     same(me)
     const b = await db.get('blob', sha)
     // Added again in the meantime, or already gone.
     if (!used.has(sha) && b?.parts) { await backend.removeFile(sha); same(me); await db.put('blob', { ...b, parts: 0 }) }
-    left.delete(sha)
-    await db.setMeta('free', [...left])
+    // Read anew: a course that was deleted meanwhile added its files to the list.
+    await db.changeMeta<string[]>('free', now => (now ?? []).filter(s => s !== sha))
   }
   full = null
   syncSoon(300)
@@ -242,7 +244,7 @@ export async function deleteCourse(courseId: string) {
   const gone = [...new Set(files.map(f => f.sha))].filter(s => !others.has(s))
   const cloud: BlobRec[] = []
   for (const s of gone) { const b = await db.get('blob', s); if (b?.parts) cloud.push(b) }
-  if (cloud.length) await db.setMeta('free', [...new Set([...((await db.meta<string[]>('free')) ?? []), ...cloud.map(b => b.id)])])
+  if (cloud.length) await db.changeMeta<string[]>('free', now => [...new Set([...(now ?? []), ...cloud.map(b => b.id)])])
   await db.update('course', courseId, c => ({ ...c!, deleted: true }))
   for (const s of gone) await db.dropBlob(s)
   syncSoon(100)

@@ -35,6 +35,7 @@ const PAGES = 16
 let first: string | null = null
 let wake: (() => void) | null = null
 let loop: Promise<void> | null = null
+let more = false
 
 export const isOn = async (courseId: string) => (await db.meta<boolean>(`write:${courseId}`)) === true
 /** Starts a course that AI has not touched yet, unless the person said no or another device is on it. */
@@ -94,7 +95,10 @@ export async function preferNow(p: Problem): Promise<boolean> {
 
 /** Continues wherever this device was writing. Call it when the app starts. */
 export function go() {
-  loop ??= (navigator.locks ? navigator.locks.request('akademiq-writer', { ifAvailable: true }, async l => { if (l) await work() }) : work()).finally(() => { loop = null; set({ courseId: null, label: '', until: 0, unit: undefined }) })
+  // Called while the loop is just ending: without a note, what was asked for would wait until the next call.
+  if (loop) { more = true; return }
+  more = false
+  loop = (navigator.locks ? navigator.locks.request('akademiq-writer', { ifAvailable: true }, async l => { if (l) await work() }) : work()).catch(e => console.warn('akademiq writer', e)).finally(() => { loop = null; set({ courseId: null, label: '', until: 0, unit: undefined }); if (more) go() })
 }
 
 async function work() {

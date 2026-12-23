@@ -23,12 +23,13 @@ const plain = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 async function limit(env: Env, keys: string[], max: number) {
   const now = Date.now(), since = now - 15 * 60_000
-  const [, ...counts] = await env.DB.batch<{ n: number }>([
+  // Counted and noted in one statement, so that requests sent at the same moment cannot all pass. One key that is full refuses them all.
+  const [, noted] = await env.DB.batch([
     env.DB.prepare('DELETE FROM attempts WHERE at < ?').bind(since),
-    ...keys.map(k => env.DB.prepare('SELECT count(*) n FROM attempts WHERE key = ? AND at >= ?').bind(k, since)),
+    env.DB.prepare(`INSERT INTO attempts (key, at) SELECT k.value, ?2 FROM json_each(?1) k
+      WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) j WHERE (SELECT count(*) FROM attempts WHERE key = j.value AND at >= ?3) >= ?4)`).bind(JSON.stringify(keys), now, since, max),
   ])
-  if (counts.some(c => c.results[0].n >= max)) throw new HttpError(429, 'slow')
-  await env.DB.batch(keys.map(k => env.DB.prepare('INSERT INTO attempts (key, at) VALUES (?, ?)').bind(k, now)))
+  if (!noted.meta.changes) throw new HttpError(429, 'slow')
 }
 
 async function session(env: Env, id: string, email: string, owner: boolean, extra: object = {}) {
@@ -52,14 +53,22 @@ const text = (v: unknown, re: RegExp, error: string) => { if (typeof v !== 'stri
 const emailOf = (v: unknown) => text(typeof v === 'string' ? v.trim().toLowerCase() : v, /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/, 'email')
 const keyOf = (v: unknown) => text(v, /^[0-9a-f]{64}$/, 'request')
 
+/** A small JSON object from the body. Anything else is a bad request, not a fault of the server. */
+async function bodyOf(req: Request, max: number): Promise<Record<string, unknown>> {
+  const text = await readText(req, max)
+  let b: unknown
+  try { b = JSON.parse(text || '{}') } catch { throw new HttpError(400, 'request') }
+  if (!b || typeof b !== 'object') throw new HttpError(400, 'request')
+  return b as Record<string, unknown>
+}
+
 /** Sign-in routes. Returns null if the path is not one of them. */
 export async function account(req: Request, env: Env, path: string): Promise<Response | null> {
   if (!['signup', 'login', 'recover', 'password', 'logout', 'me', 'invites', 'account'].includes(path)) return null
   if (path === 'me') { const u = await userOf(req, env); return json({ user: { id: u.id, email: u.email, owner: u.owner } }) }
   if (path === 'account' && req.method === 'DELETE') return removeAccount(req, env)
   if (req.method !== 'POST') throw new HttpError(405, 'method')
-  let b: Record<string, unknown>
-  try { b = JSON.parse((await readText(req, 4000)) || '{}') as Record<string, unknown> } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'request') }
+  const b = await bodyOf(req, 4000)
   const ip = `ip ${req.headers.get('CF-Connecting-IP') ?? 'local'}`
 
   if (path === 'login') {
@@ -121,7 +130,7 @@ export async function account(req: Request, env: Env, path: string): Promise<Res
 
 async function removeAccount(req: Request, env: Env): Promise<Response> {
   const user = await userOf(req, env)
-  const b = JSON.parse(await readText(req, 1000)) as { key?: unknown }
+  const b = await bodyOf(req, 1000)
   await limit(env, [`login ${user.email}`], 12)
   const u = await env.DB.prepare('SELECT salt, verifier FROM users WHERE id = ?').bind(user.id).first<{ salt: string; verifier: string }>()
   if (!u || !same(await sha(u.salt + keyOf(b.key)), u.verifier)) throw new HttpError(401, 'wrong')

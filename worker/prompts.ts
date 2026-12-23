@@ -1,4 +1,5 @@
 import { languageName } from '../src/lib/languages'
+import { formatPlotPromptSpec } from '../src/lib/visuals'
 
 export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
@@ -30,6 +31,11 @@ const MATHS = 'Write all maths in LaTeX between $ signs, or $$ on their own line
 const FIGURE = `Figures: where a diagram, plot, circuit, drawing or photo is needed, put this on its own line: ![short description](fig:N:ymin,xmin,ymax,xmax)
 N is the image number. The four numbers are the box of the figure in that image, from 0 to 1000, measured from the top left. Make the box include all labels of the figure. Never use a figure for text, formulas or tables: write those out.`
 
+/** The same for every mode that may draw a plot. The text lives next to the code that reads the plots. */
+const PLOT_SPEC = `A plot draws functions of x, with sliders if it is interactive:
+
+${formatPlotPromptSpec()}`
+
 const EXTRAS = `Tips and visuals stand on their own lines between paragraphs, as blocks in exactly these forms:
 
 \`\`\`tip
@@ -37,10 +43,7 @@ const EXTRAS = `Tips and visuals stand on their own lines between paragraphs, as
 \`\`\`
 A tip helps to remember, to calculate faster, to check a result or to avoid a trap in an exam. Begin it with a short bold label that fits. Write only tips that are specific to this topic, never general advice like "practise a lot".
 
-\`\`\`plot
-{"title": "LeakyReLU lets small negative values through", "x": [-3, 3], "xlabel": "x", "ylabel": "f(x)", "curves": [{"f": "max(0,x)", "name": "ReLU"}, {"f": "max(0.1*x,x)", "name": "LeakyReLU", "dash": true}], "points": [{"x": 0, "y": 0, "name": "kink"}], "lines": []}
-\`\`\`
-A plot draws functions of x. "f" uses only x, numbers, pi, e, + - * / ^, comparisons and these functions: sin cos tan exp ln log2 log10 sqrt abs max min tanh sigmoid relu step if(condition,a,b). Put in numbers for all parameters. At most 4 curves. "y": [from, to], "points" and "lines" (vertical, with "x" and "name") are optional. To show what a parameter does, add up to 2 sliders: "vars": [{"name": "a", "value": 1, "min": 0, "max": 3}] — the formulas may then use the name of a slider as a fixed number, like "a*x^2".
+${PLOT_SPEC}
 
 \`\`\`chart
 {"title": "How long each step took", "unit": " ms", "bars": [{"name": "Forward", "value": 12}, {"name": "Backward", "value": 34}, {"name": "Update", "value": 3}]}

@@ -5,7 +5,7 @@ import type { LessonRec, TermRec } from './types'
  * with one question per line. Anki reads it with File > Import.
  */
 
-const cell = (s: string) => s.replace(/```[\s\S]*?```/g, '').trim().replace(/\s*\n\s*/g, '<br>')
+const cell = (s: string) => s.replace(/```[\s\S]*?```/g, '').trim().replace(/\s*\n\s*/g, '<br>').replace(/\t/g, ' ')
 /** One line per question: front, back and the tag, apart with tabulators. */
 export function cards(lessons: LessonRec[], terms: TermRec[]): string[] {
   const out: string[] = []

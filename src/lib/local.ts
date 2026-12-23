@@ -71,22 +71,30 @@ export const open = (size: Size) => (MODELS[size].kind === 'bit' ? new Worker(ne
 export const loadName = (size: Size, p: 'f16' | 'f32') => (MODELS[size].kind === 'bit' ? MODELS[size].id : `${MODELS[size].id}-q4${p}_1-MLC`)
 
 let active = ''
+/** Counts how often the model was put to sleep, so that a start that was overtaken gives up. */
+let turn = 0, abort: ((e: Error) => void) | null = null
 let worker: Worker | null = null, loading: Promise<void> | null = null, n = 0, idle = 0
 const waiting = new Map<number, { ok: (t: string) => void; no: (e: Error) => void }>()
 /** Frees the memory. The model starts again when it is asked something. */
 export function sleep() {
+  turn++; abort?.(new Error('stopped')); abort = null
   worker?.terminate(); worker = null; loading = null; clearTimeout(idle)
   for (const w of waiting.values()) w.no(new Error('stopped')); waiting.clear()
   set({ state: now.size ? 'asleep' : 'off', progress: 0 })
 }
 function wake(size: Size): Promise<void> {
-  return loading ??= (async () => {
+  if (loading) return loading
+  const mine = turn
+  return loading = (async () => {
     set({ state: 'loading', progress: 0, got: 0, of: 0, note: '' })
     const p = await precision()
+    if (mine !== turn) throw new Error('stopped')
     if (!p) throw new Error('unsupported')
     active = `${MODELS[size].id} ${p}`
     const w = worker = open(size)
     await new Promise<void>((ok, no) => {
+      // A worker that is terminated says nothing more, so sleeping has to end this wait itself.
+      abort = no
       w.onerror = () => no(new Error('worker'))
       w.onmessage = (e: MessageEvent<{ ready?: boolean; got?: number; of?: number; starting?: number; ask?: number; answer?: string; error?: string }>) => {
         const m = e.data
@@ -100,7 +108,7 @@ function wake(size: Size): Promise<void> {
     })
     unmark()
     set({ state: 'ready', progress: 1 })
-  })().catch(e => { unmark(); console.warn('akademiq local', e); sleep(); throw e })
+  })().catch(e => { if (mine === turn) { unmark(); console.warn('akademiq local', e); sleep() } throw e })
 }
 
 /** Downloads the model once and turns it on. */
@@ -158,7 +166,12 @@ export async function askLocal(system: string, user: string, max = 400, schema?:
     const t = text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
     if (t.length <= least) throw new Error('empty answer')
     return { text: t, model: `device:${MODELS[size].id}` }
-  } catch (e) { console.warn('akademiq local', e); sleep(); throw new Error('local') } finally { clearTimeout(late) }
+  } catch (e) {
+    console.warn('akademiq local', e)
+    // Stopped by someone else: another start may be running, and sleeping now would end that one too.
+    if ((e as Error).message !== 'stopped') sleep()
+    throw new Error('local')
+  } finally { clearTimeout(late) }
 }
 
 if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {

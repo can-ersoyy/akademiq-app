@@ -12,10 +12,14 @@ export async function printPages(images: string[]): Promise<void> {
   host.className = 'print-pages'
   host.innerHTML = images.map(s => `<img alt="" src="data:image/jpeg;base64,${s}">`).join('')
   document.body.append(host); document.body.classList.add('print-export')
-  const done = () => { host.remove(); document.body.classList.remove('print-export') }
-  addEventListener('afterprint', done, { once: true })
+  // Printed before they are decoded, pictures can come out as blank pages.
+  await Promise.all([...host.querySelectorAll('img')].map(i => i.decode().catch(() => {})))
+  let late = 0
+  // Also ends the timer, so that it cannot cut into a second export.
+  const done = () => { clearTimeout(late); removeEventListener('afterprint', done); host.remove(); document.body.classList.remove('print-export') }
+  addEventListener('afterprint', done)
   print()
-  setTimeout(done, 60_000)
+  late = window.setTimeout(done, 60_000)
 }
 
 /** The pages of a problem: the statement as it is printed, then every page written on. */

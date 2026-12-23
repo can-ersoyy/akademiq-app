@@ -1,7 +1,7 @@
 import type { User } from './auth'
 import { HttpError, json, readBytes } from './http'
 import { prompt, type Ask, type Mode } from './prompts'
-import { readSettings, learnedCaps, type Level } from './settings'
+import { readSettings, learnCap, type Level } from './settings'
 
 /*
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
@@ -206,13 +206,13 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   const { head, images } = open(await readBytes(req, 20_000_000))
   let a: Ask & { problem?: number; solution?: number; work?: number }
   try { a = JSON.parse(head) as typeof a } catch { throw new HttpError(400, 'request') }
-  if (!a.labels && Number.isInteger(a.problem)) {
+  if (a && !a.labels && Number.isInteger(a.problem)) {
     // Apps installed before version 2 send counts instead of labels.
     const names = (n: number | undefined, name: string) => Array.from({ length: Math.min(30, n ?? 0) }, () => name)
     a.labels = [...names(a.problem, 'PROBLEM STATEMENT'), ...names(a.solution, 'OFFICIAL SOLUTION'), ...names(a.work, "STUDENT'S WORK (check this)")]
     a.hasSolution = !!a.solution
   }
-  if (!MODES.includes(a.mode) || typeof a.title !== 'string' || !Array.isArray(a.labels) || a.labels.length !== images.length || images.length > 64 || images.some(i => i.includes(34) || i.includes(92))) throw new HttpError(400, 'request')
+  if (!a || typeof a !== 'object' || !MODES.includes(a.mode) || typeof a.title !== 'string' || !Array.isArray(a.labels) || a.labels.length !== images.length || images.length > 64 || images.some(i => i.includes(34) || i.includes(92))) throw new HttpError(400, 'request')
   if (a.exam && !(Number(a.points) > 0 && Number(a.points) <= 1000)) throw new HttpError(400, 'request')
   if (a.mode === 'chat' && (typeof a.question !== 'string' || !a.question.trim())) throw new HttpError(400, 'request')
   if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l))) throw new HttpError(400, 'empty')
@@ -275,7 +275,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
         note(m, false, f.message, t0)
         failed.set(m, f)
         // The refusal of a daily limit names the real cap of the model: remember it, so that the bars of the quota are exact from then on.
-        if (f.raw && m.startsWith('gemini:') && /PerDay/i.test(f.raw)) { const v = Number(/quotaValue\\?"?\s*:\s*\\?"?(\d+)/i.exec(f.raw)?.[1]); if (v > 0) log.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('learned', ?)").bind(JSON.stringify({ ...(await learnedCaps(env)), [m]: v }))) }
+        if (f.raw && m.startsWith('gemini:') && /PerDay/i.test(f.raw)) { const v = Number(/quotaValue\\?"?\s*:\s*\\?"?(\d+)/i.exec(f.raw)?.[1]); if (v > 0) await learnCap(env, m, v).catch(() => {}) }
         const times = f.kind === 'overload' ? 1 + Math.max(0, ...rowsOf(m).filter(r => r.until > now - 600_000).map(r => overloaded(r.note))) : 0
         const rest = f.kind === 'setup' ? Date.now() + HOUR : times ? Date.now() + overloadRest(times) : f.rest
         if (!rest) continue

@@ -1,7 +1,7 @@
 import { backend } from './backend'
 import * as db from './db'
-import { putBlob, blobKeys, getBlob } from './db'
-import { syncSoon } from './sync'
+import { getBlob, putBlob } from './db'
+import { openFile, syncSoon } from './sync'
 import type { Kind, Kinds } from './types'
 
 /*
@@ -21,9 +21,10 @@ export async function makeShare(courseId: string): Promise<string> {
   const rows = (await db.allRows()).filter(r => mine(r) && KEEP.has(r.kind))
   if (!rows.some(r => r.kind === 'course')) throw new Error('nocourse')
   const files: Bundle['files'] = []
-  for (const sha of new Set(rows.filter(r => r.kind === 'file').map(r => (r.data as { sha?: string }).sha ?? ''))) {
-    if (!sha || !(await blobKeys()).has(sha)) continue
-    const b = await getBlob(sha)
+  for (const sha of new Set(rows.filter(r => r.kind === 'file' && !(r.data as { deleted?: boolean }).deleted).map(r => (r.data as { sha?: string }).sha ?? ''))) {
+    if (!sha) continue
+    // A file that is only in the cloud is loaded first, else the friend gets a course without it.
+    const b = await getBlob(sha) ?? await openFile(sha).catch(() => null)
     if (b) files.push({ sha, mime: (rows.find(r => r.kind === 'file' && (r.data as { sha?: string }).sha === sha)?.data as { mime?: string })?.mime ?? 'application/octet-stream', data: await base64(b) })
   }
   return backend.shareCourse({ v: 1, rows, files } satisfies Bundle)
@@ -35,8 +36,9 @@ export async function importShare(key: string): Promise<string> {
   if (b?.v !== 1 || !Array.isArray(b.rows) || !Array.isArray(b.files)) throw new Error('unknown')
   const course = b.rows.find((r: Bundle['rows'][number]) => r.kind === 'course')
   if (!course || typeof course.id !== 'string') throw new Error('unknown')
-  for (const r of b.rows) if (KEEP.has(r.kind as Kind) && r.data && typeof r.data === 'object') await db.put(r.kind as Kind, r.data)
   for (const f of b.files) if (typeof f?.sha === 'string' && typeof f.data === 'string') await putBlob(f.sha, await unbase64(f.data, f.mime ?? 'application/octet-stream'))
+  // Courses from the same Moodle page have the same ids, so what is already here must never be replaced by the sender's.
+  await db.bringIn((b.rows as Bundle['rows']).filter(r => KEEP.has(r.kind as Kind) && typeof (r.data as { id?: unknown } | null)?.id === 'string').map(r => ({ kind: r.kind as Kind, data: r.data })))
   syncSoon()
   return course.id
 }

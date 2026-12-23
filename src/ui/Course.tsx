@@ -16,6 +16,7 @@ import { ExamPlan } from './Plan'
 import { buildMock } from '../lib/mock'
 import { aiError } from '../lib/check'
 import { ExamLink } from './Exam'
+import { Review } from './Review'
 import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
@@ -55,6 +56,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs" aria-label="Parts of the course">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
       {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && !course.archived && <WriterPanel course={course} />}
+      {active === 'review' && <Review courseId={courseId} />}
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
       {active === '' && plan && !course.archived && <ExamPlan course={course} plan={plan} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}

@@ -12,16 +12,25 @@ export interface Saying { stop(): Promise<Float32Array>; cancel(): void }
 /** Records from the microphone until stop. Asking for the microphone is done by the caller, so that it can say why. */
 export async function record(): Promise<Saying> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
-  const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)({ sampleRate: 16000 })
-  const at = ctx.createMediaStreamSource(stream), chunks: Float32Array[] = []
+  const Audio = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+  let ctx: AudioContext | undefined, at: MediaStreamAudioSourceNode
+  try {
+    ctx = new Audio({ sampleRate: 16000 }); at = ctx.createMediaStreamSource(stream)
+  } catch {
+    // Firefox cannot join a microphone to another rate than its own. The sound is thinned down afterwards.
+    void ctx?.close().catch(() => {})
+    try { ctx = new Audio(); at = ctx.createMediaStreamSource(stream) } catch (e) { stream.getTracks().forEach(t => t.stop()); throw e }
+  }
+  const chunks: Float32Array[] = []
   // The older way still works everywhere and is enough for one saying.
+  const rate = ctx.sampleRate
   const node = ctx.createScriptProcessor?.(4096, 1, 1) ?? (ctx as unknown as { createProcessor?: () => ScriptProcessorNode }).createProcessor?.()!
   node.onaudioprocess = (e: AudioProcessingEvent) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)))
   at.connect(node); node.connect(ctx.destination)
   const gathered = () => { const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0)); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length } return all }
   const close = () => { node.disconnect(); at.disconnect(); stream.getTracks().forEach(t => t.stop()); void ctx.close().catch(() => {}) }
   return {
-    stop: async () => { close(); const raw = gathered(), rate = ctx.sampleRate; return rate === 16000 ? raw : downsample(raw, rate, 16000) },
+    stop: async () => { close(); const raw = gathered(); return rate === 16000 ? raw : downsample(raw, rate, 16000) },
     cancel: () => close(),
   }
 }

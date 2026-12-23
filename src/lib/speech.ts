@@ -25,19 +25,27 @@ export const speechReady = () => now.state === 'ready'
 
 let worker: Worker | null = null, n = 0, idle = 0
 const waiting = new Map<number, { ok: (t: string) => void; no: (e: Error) => void }>()
-const drop = () => { worker?.terminate(); worker = null; for (const w of waiting.values()) w.no(new Error('stopped')); waiting.clear() }
+let starting: Promise<void> | null = null, abort: ((e: Error) => void) | null = null
+const drop = () => { abort?.(new Error('stopped')); abort = null; starting = null; worker?.terminate(); worker = null; for (const w of waiting.values()) w.no(new Error('stopped')); waiting.clear() }
 
 // Frees the memory when nothing was heard for a while. It starts again when it is asked.
 function rest() { clearTimeout(idle); idle = window.setTimeout(() => { drop(); set({ state: 'asleep', progress: 0 }) }, 180_000) }
 
 /** Downloads the model once and turns it on. */
-export async function turnOnSpeech(): Promise<void> {
-  if (now.state === 'ready') return
+export function turnOnSpeech(): Promise<void> {
+  if (now.state === 'ready') return Promise.resolve()
+  // Asked again while it loads: the same start goes on.
+  if (starting) return starting
+  const p: Promise<void> = start().finally(() => { if (starting === p) starting = null })
+  return (starting = p)
+}
+async function start(): Promise<void> {
   clearTimeout(idle); drop()
   set({ state: 'loading', progress: 0, got: 0, of: 0, note: '' })
   const w = worker = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module', name: 'speech' })
   try {
     await new Promise<void>((ok, no) => {
+      abort = no
       w.onerror = () => no(new Error('worker'))
       w.onmessage = (e: MessageEvent<{ ready?: boolean; got?: number; of?: number; ask?: number; answer?: string; error?: string }>) => {
         const m = e.data
@@ -51,6 +59,8 @@ export async function turnOnSpeech(): Promise<void> {
     try { localStorage.setItem(KEY, SPEECH.tiny.id) } catch { /* private mode */ }
     set({ size: 'tiny', state: 'ready', progress: 1 }); rest()
   } catch (e) {
+    // Turned off or started anew meanwhile.
+    if (worker !== w) return
     drop(); set({ state: 'off', note: `It could not be turned on. Finished parts are kept. Details: ${(e as Error).message.slice(0, 200)}` })
   }
 }
@@ -65,7 +75,10 @@ export function turnOffSpeech(note = '') {
 /** Writes down what was said. The sound is 16 kHz, one channel. */
 export async function transcribe(audio: Float32Array, lang?: string): Promise<string> {
   if (!now.size) throw new Error('speech')
-  if (!worker) { try { await turnOnSpeech() } catch { throw new Error('speech') } }
+  // A worker that still loads ignores what it is asked, so the start is waited for.
+  if (!worker || starting) await turnOnSpeech()
+  if (!worker) throw new Error('speech')
+  clearTimeout(idle)
   const id = ++n
   return await new Promise<string>((ok, no) => {
     const timer = window.setTimeout(() => { waiting.delete(id); no(new Error('speech')) }, 180_000)
