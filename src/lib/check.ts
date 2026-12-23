@@ -3,7 +3,7 @@ import { backend } from './backend'
 import { load, flush, newId } from '../pen/ink'
 import { snapshot, type PageSpec } from '../pen/surface'
 import { answerOf, isPractice, regionOf, type Problem } from './course'
-import type { AiSolutionRec, CheckRec, CourseRec, FileRec, Stroke } from './types'
+import type { AiSolutionRec, CheckMark, CheckRec, CourseRec, FileRec, Stroke } from './types'
 import { syncSoon } from './sync'
 import { askLocal, type By } from './local'
 import { problemText } from './writer'
@@ -70,7 +70,12 @@ export async function askCheck(course: CourseRec, p: Problem, mine: { page: Page
     mode: 'check', lang: answerLang(course), title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
     hasSolution: !!solved.images.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK (check this)")],
   }, [...problem, ...solved.images, ...pages])
-  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length, marks: r.marks } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official' | 'marks'>
+  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length, marks: pinned(r.marks, mine) } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official' | 'marks'>
+}
+
+/** Keeps every mark with the page it was drawn on, so that it stays there however the pages change later. */
+export function pinned(marks: CheckMark[] | undefined, mine: { page: PageSpec }[]): CheckMark[] | undefined {
+  return marks?.map(m => { const at = mine[m.image]?.page; return at ? { ...m, page: at.key, band: [at.y0 ?? 0, at.y1 ?? 1] as [number, number] } : m })
 }
 
 export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<CheckRec> {

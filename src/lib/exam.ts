@@ -5,7 +5,7 @@ import { problemsOf, regionOf, type Problem } from './course'
 import { syncSoon } from './sync'
 import { flush, load, newId, settled } from '../pen/ink'
 import type { PageSpec } from '../pen/surface'
-import type { AttemptRec, CheckRec, CourseRec, ExamMark, FileRec, Stroke } from './types'
+import type { AttemptRec, CheckMark, CheckRec, CourseRec, ExamMark, FileRec, Stroke } from './types'
 
 export const PAPER = { w: 1000, h: 1414 }
 const MIN = 60_000
@@ -144,21 +144,21 @@ export async function grade(id: string): Promise<void> {
 }
 
 async function gradeOne(a: AttemptRec, course: CourseRec, p: Problem, max: number, solution: FileRec | null) {
-  const check = async (w: Written): Promise<ExamMark> => {
-    if (!w.length) return { points: 0, good: [], wrong: [], summary: '', model: '', empty: true }
+  const check = async (w: Written) => {
+    if (!w.length) return { mark: { points: 0, good: [], wrong: [], summary: '', model: '', empty: true } as ExamMark, marks: undefined as CheckMark[] | undefined }
     const r = await askCheck(course, p, w, solution, max)
-    return { points: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: r.official }
+    return { mark: { points: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: r.official } as ExamMark, marks: r.marks }
   }
-  const inTime = await written(a, p, a.frozen), mark = await check(inTime)
+  const inTime = await written(a, p, a.frozen), first = await check(inTime), mark = first.mark
   if (a.frozen) {
     const ids = (w: Written) => w.flatMap(x => x.strokes.map(s => s.id)).sort().join()
     const all = await written(a, p, false)
-    if (ids(all) !== ids(inTime)) mark.late = await check(all)
+    if (ids(all) !== ids(inTime)) mark.late = (await check(all)).mark
   }
   await change(a.id, x => ({ marks: { ...x.marks, [p.marker.id]: mark } }))
   if (mark.empty) return
   // The result also counts as the newest check of the problem, in the course and in the analytics.
-  await db.put('check', { id: newId(), courseId: a.courseId, problemId: p.key, at: Date.now(), score: Math.round((mark.points / max) * 10) / 2, good: mark.good, wrong: mark.wrong, summary: mark.summary, model: mark.model, official: !!mark.official, exam: a.id })
+  await db.put('check', { id: newId(), courseId: a.courseId, problemId: p.key, at: Date.now(), score: Math.round((mark.points / max) * 10) / 2, good: mark.good, wrong: mark.wrong, summary: mark.summary, model: mark.model, official: !!mark.official, marks: first.marks, exam: a.id })
   const was = await db.get('progress', p.key)
   if (!was || was.status === 'open') await db.put('progress', { id: p.key, courseId: a.courseId, status: 'started', pages: was?.pages ?? 0, at: Date.now() })
 }

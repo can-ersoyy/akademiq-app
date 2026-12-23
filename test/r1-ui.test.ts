@@ -235,8 +235,21 @@ describe('who does which AI work', async () => {
   })
 })
 
+describe('marks stay with their page', async () => {
+  const { pinned } = await import('../src/lib/check')
+  it('keeps the page and the part of it that the check saw, and drops marks without a page', () => {
+    const marks = [
+      { image: 1, box: [100, 200, 150, 320] as [number, number, number, number], shape: 'circle' as const, note: 'sign', kind: 'wrong' as const },
+      { image: 5, box: [0, 0, 10, 10] as [number, number, number, number], shape: 'box' as const, note: 'gone', kind: 'wrong' as const },
+    ]
+    const out = pinned(marks as any, [{ page: { key: 'p:a/1:0' } as any }, { page: { key: 'w:q/1:0' } as any }])
+    expect(out?.[0]).toMatchObject({ page: 'w:q/1:0', band: [0, 1] })
+    expect(out?.[1].page).toBeUndefined()
+  })
+})
+
 describe('marks on the writing', async () => {
-  const { markPath } = await import('../src/lib/marks')
+  const { markPath, markLine } = await import('../src/lib/marks')
   type CheckMark = import('../src/lib/types').CheckMark
   const m = (shape: 'circle' | 'underline' | 'box', box: [number, number, number, number], kind: 'good' | 'wrong' = 'wrong'): CheckMark => ({ image: 0, box, shape, note: 'n', kind })
   it('a circle goes around, an underline along the bottom, a box with corners that miss', () => {
@@ -247,6 +260,13 @@ describe('marks on the writing', async () => {
     const under = markPath(m('underline', [100, 100, 200, 400]))
     expect(Number(under.split(' ').filter((_, i) => i % 2)[0])).toBeGreaterThan(150)
     expect(markPath(m('box', [0, 0, 500, 500]))).toMatch(/^M/); expect(markPath(m('box', [0, 0, 500, 500]))).toMatch(/Z$/)
+  })
+  it('the line gives the same shapes as points, ready for the pen on the paper', () => {
+    expect(markLine(m('underline', [100, 100, 200, 400]))).toHaveLength(4)
+    const round = markLine(m('circle', [100, 100, 200, 400]))
+    expect(round).toHaveLength(9); expect(round.every(([x, y]) => x > 70 && x < 430 && y > 70 && y < 250)).toBe(true)
+    const box = markLine(m('box', [0, 0, 500, 500]))
+    expect(box[0][1]).toBeLessThan(30); expect(box[4][0]).toBeGreaterThan(470)
   })
 })
 

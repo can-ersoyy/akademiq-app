@@ -3,7 +3,7 @@ import * as db from '../lib/db'
 import { answerOf, isPractice, pretty, problemsOf, regionOf, wholeFile, workInk, type Problem } from '../lib/course'
 import { aiError, askHint, checkWork, writeSolution, writtenPages } from '../lib/check'
 import { syncSoon } from '../lib/sync'
-import { Surface, snapshot, type PageSpec } from '../pen/surface'
+import { Surface, type PageSpec } from '../pen/surface'
 import { countUse } from '../lib/clock'
 import { note as evidence } from '../lib/log'
 import type { AiSolutionRec, AttemptRec, CheckMark, CheckRec, CourseRec, FileRec, HintRec, Stroke } from '../lib/types'
@@ -22,7 +22,6 @@ import { modelName, Which } from './Which'
 import { route, type By } from '../lib/local'
 import { checkResultWork } from '../lib/practice'
 import { pagesOf, printPages } from '../lib/export'
-import { markPath } from '../lib/marks'
 import { Content } from './Reader'
 import { shownOf, zipTexts, type Shown } from '../lib/translate'
 import { isRtl } from '../lib/languages'
@@ -214,6 +213,20 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const [inked, setInked] = useState(0)
   const [sent, setSent] = useState<{ page: PageSpec; strokes: Stroke[] }[]>([])
   useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) { setInked(w.length); setSent(w) } }, () => {}); run(); const off = db.onChange((k, id) => { if (k === 'ink' && (id.startsWith(`w:${problem.key}:`) || id.startsWith('p:'))) run() }); return () => { live = false; off() } }, [problem, work])
+  // The newest check drew on the pages: its marks are drawn straight onto the problem page and onto the paper.
+  // Every mark that was kept with its page stays there; older checks follow the pages as they were sent.
+  const marked = useMemo(() => {
+    const c = (checks ?? []).find(x => x.marks?.length && !x.exam)
+    if (!c || !c.marks) return null
+    const out: { key: string; band?: [number, number]; mark: CheckMark }[] = []
+    for (const m of c.marks) {
+      if (m.page) { out.push({ key: m.page, band: m.band, mark: m }); continue }
+      const at = sent[m.image]
+      if (at) out.push({ key: at.page.key, band: [at.page.y0 ?? 0, at.page.y1 ?? 1], mark: m })
+    }
+    return out.length ? out : null
+  }, [checks, sent])
+  useEffect(() => { left?.setOverlay(marked); right?.setOverlay(marked) }, [marked, left, right])
 
   const [wait, setWait] = useState(false)
   useEffect(() => { if (!practice && typeset === undefined && backend.signedIn() && course.ai !== false) { const t = setTimeout(() => void preferNow(problem).then(on => { if (on) setWait(true) }), 900); return () => clearTimeout(t) } }, [typeset, problem, course.ai])
@@ -272,7 +285,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
         {!text && !practice && <Board label={tab === 'solution' ? 'Pages of the solution' : 'Pages of the sheet. You can write on them'} pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
-        {tab === 'check' && <Explain place={`${problem.key}/check`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}` }}><Checks list={checks ?? []} points={marker.points} marker={marker.id} exams={exams ?? []} pages={sent} /></Explain>}
+        {tab === 'check' && <Explain place={`${problem.key}/check`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}` }}><Checks list={checks ?? []} points={marker.points} marker={marker.id} exams={exams ?? []} /></Explain>}
         {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} ask={asking === 'solve' && <Which device="Works offline. Often makes mistakes in longer problems." onPick={by => void solve(by)} />} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
         {!phone && tips}
@@ -334,37 +347,22 @@ function Tips({ list, busy, blocked, onAsk, onClose, ask }: { ask: React.ReactNo
   </aside>
 }
 
-function Checks({ list, points, marker, exams, pages }: { list: CheckRec[]; points: number | null; marker: string; exams: AttemptRec[]; pages: { page: PageSpec; strokes: Stroke[] }[] }) {
+function Checks({ list, points, marker, exams }: { list: CheckRec[]; points: number | null; marker: string; exams: AttemptRec[] }) {
   const [i, setI] = useState(0)
   useEffect(() => setI(0), [list.length])
   const c = list[i]
   if (!c) return null
   // An exam knows its exact points, a check only its place on the scale to 5.
   const of = (x: CheckRec) => { const r = inPoints(x.score, points), m = x.exam && r.of === points ? exams.find(a => a.id === x.exam)?.marks[marker] : undefined; return m ? { ...r, got: m.points } : r }, r = of(c)
-  // The pages that the check drew on: only of a check of this problem, not of one that belongs to an exam try.
-  const drawn = c.marks && !c.exam ? [...new Set(c.marks.map(m => m.image))].filter(n => pages[n]).map(n => <MarkedPage key={n} page={pages[n].page} strokes={pages[n].strokes} marks={c.marks!.filter(m => m.image === n)} />) : null
   return <div className="read">
     <div className="verdict">{r.of <= 10 && Number.isInteger(r.of) && <ScoreStrip score={r.got} of={r.of} big />}<div><p className="score">{r.got} of {r.of} points</p><Rich text={c.summary} /></div></div>
-    {drawn && <div className="marked-pages">{drawn}</div>}
+    {c.marks?.length && !c.exam && <p className="fine">The marks of this check are drawn on your pages: red where something is wrong, green where it is right.</p>}
     {c.good.length > 0 && <section><h3>What is good</h3><ul className="goods">{c.good.map((g, n) => <li key={n}><Rich inline text={g} /></li>)}</ul></section>}
     {c.wrong.length > 0 && <section><h3>What to fix</h3><ol className="wrongs">{c.wrong.map((w, n) => <li key={n}><Rich text={w.what} />{w.fix && <div className="fix"><Rich text={w.fix} /></div>}</li>)}</ol></section>}
     <p className="fine">{c.official ? 'Compared with the official solution.' : 'There is no official solution, so the AI judged on its own.'} AI feedback can be wrong. Model: {c.model}</p>
     {c.exam && <p><a href={`#/c/${c.courseId}/a/${c.exam}`}>This was written in exam mode. Open that exam</a></p>}
     {list.length > 1 && <section><h3>Earlier checks</h3><div className="chips">{list.map((x, n) => <button key={x.id} className="chip" aria-pressed={n === i} onClick={() => setI(n)}>{new Date(x.at).toLocaleDateString()} <i>{of(x).got}/{of(x).of}</i></button>)}</div></section>}
   </div>
-}
-
-/** One page of the writing, with the marks of the check on it, like a page that came back from the tutor. */
-function MarkedPage({ page, strokes, marks }: { page: PageSpec; strokes: Stroke[]; marks: CheckMark[] }) {
-  const [src, setSrc] = useState('')
-  useEffect(() => { let live = true; void snapshot(page, strokes).then(s => { if (live) setSrc(s) }, () => {}); return () => { live = false } }, [page, strokes])
-  if (!src) return null
-  return <figure className="marked-page"><img src={`data:image/jpeg;base64,${src}`} alt="Your written page with the marks of the check" />
-    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden>
-      {marks.map((m, i) => <path key={i} d={markPath(m)} fill="none" stroke={m.kind === 'good' ? '#2c8a4b' : '#d43c2a'} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" opacity=".92" />)}
-    </svg>
-    {marks.map((m, i) => <mark key={i} className={m.kind === 'good' ? 'check-note good' : 'check-note'} style={{ top: `${m.box[0] / 10}%`, left: `${m.box[1] / 10}%` }}><span>{m.note}</span></mark>)}
-  </figure>
 }
 
 function NoSolution({ ai, busy, blocked, onAsk, ask }: { ask: React.ReactNode; ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {

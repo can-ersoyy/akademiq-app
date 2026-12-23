@@ -117,7 +117,9 @@ export interface ProgressRec {
 }
 
 /** What the check drew on the pages of the student: a red pen mark, in the picture of one of their pages. */
-export interface CheckMark { /** Which page of the student's work, counting from 0 in the order they were sent. */ image: number; /** In 1000ths of the page picture: from top, from left, to bottom, to right. */ box: [number, number, number, number]; shape: 'circle' | 'underline' | 'box'; note: string; kind: 'good' | 'wrong' }
+export interface CheckMark { /** Which page of the student's work, counting from 0 in the order they were sent. */ image: number; /** In 1000ths of the page picture: from top, from left, to bottom, to right. */ box: [number, number, number, number]; shape: 'circle' | 'underline' | 'box'; note: string; kind: 'good' | 'wrong';
+  /** Set by the app when the check is kept: the page it was drawn on, and the part of it that the picture showed. So a mark stays with its page however the pages change later. */
+  page?: string; band?: [number, number] }
 export interface CheckRec {
   id: string
   courseId: string

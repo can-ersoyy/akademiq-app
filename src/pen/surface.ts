@@ -1,11 +1,12 @@
 import type { RenderTask } from 'pdfjs-dist'
-import type { Stroke } from '../lib/types'
+import type { CheckMark, Stroke } from '../lib/types'
 import { fault, onChange, why } from '../lib/db'
 import { pdfOf } from '../lib/pdf'
 import { change, densify, eraseFrom, load, newId, outline, paintStroke, shapeOf } from './ink'
 import { PressWatch } from './press'
 import { onTools, tools } from './tools'
 import { boxOf, lassoed, moved, straighten } from './shapes'
+import { markLine } from '../lib/marks'
 
 export interface PageSpec {
   /** Ink record this page writes to. */
@@ -75,6 +76,8 @@ export class Surface {
   private lasso: { id: number; type: string; page: Page; ring: [number, number][] } | null = null
   private sel: { page: Page; strokes: Stroke[] } | null = null
   private dragSel: { id: number; type: string; page: Page; origin: Stroke[]; from: { x: number; y: number }; dx: number; dy: number } | null = null
+  /** The marks of the newest check, drawn on the paper itself. Each mark names its page and crop, and is placed when drawn. */
+  private overlay: { key: string; band?: [number, number]; mark: CheckMark }[] = []
 
   constructor(private host: HTMLElement, private courseId: string, private cb: { history?: (undo: boolean, redo: boolean) => void; wrote?: (pageKey: string) => void; focus?: () => void; zoom?: (percent: number) => void; selection?: (n: number) => void } = {}) {
     host.classList.add('surface')
@@ -257,6 +260,18 @@ export class Surface {
       const y0 = -(v.y + (p.top - p.cut * p.s) * v.k) / (v.k * p.s), y1 = y0 + this.size.h / (v.k * p.s)
       const x0 = -v.x / (v.k * p.s), x1 = x0 + this.size.w / (v.k * p.s)
       for (const s of p.strokes) { const b = shapeOf(s); if (b.y1 > y0 && b.y0 < y1 && b.x1 > x0 && b.x0 < x1) paintStroke(c, s, b.path) }
+      // The marks of the check, over the writing: one line each, with its note beside where it begins.
+      const band = [p.y0 ?? 0, p.y1 ?? 1] as [number, number], u = p.w / 1000
+      for (const o of this.overlay) {
+        if (o.key !== p.key || (o.band && (Math.abs(o.band[0] - band[0]) > 1e-6 || Math.abs(o.band[1] - band[1]) > 1e-6))) continue
+        const at = (x: number, y: number): [number, number] => [x / 1000 * p.w, (band[0] + (y / 1000) * (band[1] - band[0])) * p.h]
+        const L = markLine(o.mark).map(([x, y]) => at(x, y))
+        c.strokeStyle = c.fillStyle = o.mark.kind === 'good' ? '#2c8a4b' : '#d43c2a'
+        c.lineWidth = 2.6 * u; c.lineCap = 'round'; c.lineJoin = 'round'
+        c.beginPath(); L.forEach(([x, y], i) => { if (i) c.lineTo(x, y); else c.moveTo(x, y) }); c.stroke()
+        if (o.mark.note) { const [nx, ny] = L[0], t = o.mark.note.length > 28 ? o.mark.note.slice(0, 27) + '…' : o.mark.note, ty = Math.max(ny - 14 * u, band[0] * p.h + 30 * u)
+          c.font = `600 ${24 * u}px system-ui, sans-serif`; c.lineWidth = 5 * u; c.strokeStyle = '#fff'; c.strokeText(t, nx, ty); c.fillText(t, nx, ty) }
+      }
       c.restore()
     }
   }
@@ -641,6 +656,12 @@ export class Surface {
     this.clearLive(); this.redraw(); this.tellSel()
   }
   dropSelection() { this.sel = null; this.clearLive(); this.tellSel() }
+
+  /** The marks of the newest check, drawn on the paper itself. Each mark names the page it belongs to. */
+  setOverlay(items: { key: string; band?: [number, number]; mark: CheckMark }[] | null) {
+    this.overlay = items ?? []
+    this.redraw()
+  }
 
   private touchDown(e: PointerEvent, x: number, y: number, now: number) {
     // Palm rejection: nothing while the pen writes, and no large contacts once a pen is in use.
