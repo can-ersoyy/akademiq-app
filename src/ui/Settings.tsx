@@ -6,6 +6,7 @@ import { SPEECH, speechState, onSpeech, turnOnSpeech, turnOffSpeech, chooseSpeec
 import { backend, type User } from '../lib/backend'
 import { setTools, useTools } from '../pen/tools'
 import { builtAt, checkNow, updateNow, useVersion } from '../lib/version'
+import { makeBackup, restoreBackup, backupName, type Backup as BackupFile } from '../lib/backup'
 import { install, useInstall } from '../lib/install'
 import { Looks } from './Theme'
 import { HomeButton } from './Main'
@@ -43,6 +44,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <section><h2>Account</h2>
         {user ? <><p>Signed in as {user.email}. Only you can open your courses.</p>
           <Room />
+          <Backup />
           {s.state === 'error' && <p className="bad">{s.note}</p>}
           <div className="row"><button onClick={() => void syncNow()}>{s.state === 'busy' ? s.note : 'Sync now'}</button>{s.state === 'off' && <button onClick={onAccount}>Sign in again</button>}<button onClick={onSignOut}>Sign out</button></div>
           <Danger user={user} onGone={onSignOut} />
@@ -93,6 +95,32 @@ function SpeechOn() {
         <div className="row"><button onClick={() => turnOffSpeech('The model is deleted.')}>Turn off and delete the download</button></div></>
       : <div className="row"><button disabled={Capacitor.isNativePlatform()} onClick={() => void turnOnSpeech()}>Download and turn on ({SPEECH.tiny.mb} MB)</button></div>}
     {s.note && <p className="bad" role="alert">{s.note}</p>}
+  </div>
+}
+
+/** Everything on this device for this account, in one file, and its way back in. */
+function Backup() {
+  const [note, setNote] = useState(''), [busy, setBusy] = useState('')
+  const save = async () => {
+    setBusy('save'); setNote('')
+    try {
+      const b = await makeBackup(), a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(b)], { type: 'application/json' }))
+      a.download = backupName(Date.parse(b.made)); a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+      setNote(`${b.rows.length} records and ${b.files.length} files, including your handwriting and chats. Keep the file safe.`)
+    } catch (e) { setNote('The backup could not be made: ' + (e as Error).message) }
+    setBusy('')
+  }
+  const back = async (file: File) => {
+    setBusy('restore'); setNote('')
+    try { const n = await restoreBackup(JSON.parse(await file.text()) as BackupFile); setNote(`${n} records came back. They sync to your account.`) } catch (e) { setNote('This file is not a backup of akademiq, or it is damaged.') }
+    setBusy('')
+  }
+  return <div className="backup">
+    <div className="row"><button disabled={busy !== ''} onClick={() => void save()}>{busy === 'save' ? 'Gathering' : 'Download backup'}</button>
+      <label className={'text' + (busy === 'restore' ? ' busy' : '')}>{busy === 'restore' ? 'Putting back' : 'Put a backup back'}<input type="file" accept="application/json,.json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void back(f) }} /></label></div>
+    {note && <p className="fine" role="status">{note}</p>}
   </div>
 }
 

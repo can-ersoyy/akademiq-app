@@ -167,6 +167,8 @@ export async function remove(kind: 'lesson' | 'typeset' | 'plan' | 'aisolution' 
 
 export async function dirtyRows(limit: number): Promise<Row[]> { return run(d => d.getAllFromIndex('records', 'dirty', 1, limit)) }
 export async function dirtyCount(): Promise<number> { return run(d => d.countFromIndex('records', 'dirty', 1)) }
+/** Everything of this account on this device, for a backup. Also the emptied records. */
+export async function allRows(): Promise<Row[]> { return run(d => d.getAll('records')) }
 
 /** Stores what the server sent. `merge` decides if this device has unsent changes of its own. */
 export async function applyRemote(rows: { kind: Kind; id: string; rev: number; data: any }[], merge: (kind: Kind, mine: any, theirs: any, was?: any) => { data: any; dirty: boolean }) {

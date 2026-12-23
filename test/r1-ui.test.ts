@@ -166,6 +166,26 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('backup of everything', async () => {
+  const db = await import('../src/lib/db'), { makeBackup, restoreBackup, backupName } = await import('../src/lib/backup')
+  it('goes out as one file and comes back whole, even into another account', async () => {
+    db.openAccount('first' + Math.random())
+    await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0, info: 'my own' })
+    await db.put('term', { id: 't', courseId: 'c', place: 'p#0', start: 0, quote: 'q', term: 'gradient', around: '', text: 'slope', model: 'm', at: 1 })
+    await db.putBlob('sha1', new Blob(['PDF']))
+    const b = await makeBackup()
+    expect(b.rows.map(r => r.kind).sort()).toEqual(['course', 'term'])
+    expect(b.files).toEqual([{ sha: 'sha1', mime: 'application/octet-stream', data: 'UERG' }])
+    expect(backupName(Date.parse(b.made))).toMatch(/^akademiq backup, /)
+    db.openAccount('second' + Math.random())
+    const n = await restoreBackup(JSON.parse(JSON.stringify(b)))
+    expect(n).toBe(2)
+    expect((await db.get('course', 'c'))?.info).toBe('my own'); expect(await db.getBlob('sha1')).toBeTruthy()
+    expect(await db.get('term', 't')).toBeTruthy()
+    await expect(restoreBackup({ version: 99, made: '', rows: [], files: [] } as never)).rejects.toThrow('unknown')
+  })
+})
+
 describe('languages from the right to the left', async () => {
   const { isRtl, isLang, LANGUAGES } = await import('../src/lib/languages'), { HEADINGS } = await import('../src/lib/languages') as any
   it('are known, and the texts know their direction', () => {
