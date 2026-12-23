@@ -235,6 +235,19 @@ describe('who does which AI work', async () => {
   })
 })
 
+describe('the quota and what the keys have left', async () => {
+  const q = await import('../src/lib/quota')
+  it('what the keys have left stays when one more request is counted', () => {
+    q.setQuota({ checks: { used: 1, limit: 10 }, writes: { used: 0, limit: 250 }, providers: { openrouter: { used: 7, limit: 50, remaining: 43 }, gemini: [{ model: 'gemini:x', used: 3, cap: 1400, exact: true }] } })
+    q.setQuota(null)
+    q.setQuota({ checks: { used: 1, limit: 10 }, writes: { used: 0, limit: 250 } })
+    expect(q.quota()?.providers).toBeUndefined()
+    q.setProviders({ openrouter: { used: 7, limit: 50, remaining: 43 }, gemini: [] })
+    q.hearQuota('checks;2;10')
+    expect(q.quota()?.checks).toEqual({ used: 2, limit: 10 }); expect(q.quota()?.providers?.openrouter?.remaining).toBe(43)
+  })
+})
+
 describe('marks stay with their page', async () => {
   const { pinned } = await import('../src/lib/check')
   it('keeps the page and the part of it that the check saw, and drops marks without a page', () => {

@@ -6,7 +6,7 @@ import { go } from './hooks'
 
 interface AiSettings { check: string[]; write: string[]; checksPerDay: number; writesPerDay: number; storageMb: number; courses: number; routes?: Record<string, string[]>; thinking?: Record<string, string>; gemini?: Record<string, number> }
 interface UserRow { id: string; email: string; owner: number; created: number; blocked: number; checks_limit: number | null; writes_limit: number | null; storage_mb: number | null; courses_limit: number | null; seen: number | null; bytes: number; courses: number; checks_today: number; writes_today: number; month: number }
-interface Data { settings: AiSettings; users: UserRow[]; models: { model: string; ok: number; failed: number; ok_day: number; failed_day: number; tin: number; tout: number; ms: number | null }[]; errors: { at: number; model: string; mode: string; note: string }[]; rest: { model: string; until: number; note: string }[]; bytes: number; keys: { gemini: boolean; openrouter: boolean; workersai?: boolean }; providers?: { openrouter: { used: number; limit: number; remaining: number } | null; gemini: { model: string; used: number }[] } }
+interface Data { settings: AiSettings; users: UserRow[]; models: { model: string; ok: number; failed: number; ok_day: number; failed_day: number; tin: number; tout: number; ms: number | null }[]; errors: { at: number; model: string; mode: string; note: string }[]; rest: { model: string; until: number; note: string }[]; bytes: number; keys: { gemini: boolean; openrouter: boolean; workersai?: boolean }; providers?: { openrouter: { used: number; limit: number; remaining: number } | null; gemini: { model: string; used: number; cap?: number; exact?: boolean }[] } }
 
 const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`)
 const short = (m: string) => m.slice(m.indexOf(':') + 1)
@@ -56,7 +56,7 @@ export function Admin() {
           {(() => {
             const names = [...new Set([...(d.providers?.gemini ?? []).map(g => g.model), ...Object.keys(draft.gemini ?? {})])].sort()
             const used = (m: string) => d.providers?.gemini.find(g => g.model === m)?.used ?? 0
-            return names.length ? <div className="limits">{names.map(m => <label key={m}>{short(m)}{used(m) ? `, ${used(m)} today` : ''}<input type="number" min="0" placeholder="Cap from AI Studio" value={draft.gemini?.[m] ?? ''} onChange={e => { const v = e.target.value, next = { ...draft.gemini }; if (v === '') delete next[m]; else next[m] = Number(v); set({ gemini: next }) }} /></label>)}</div> : <p className="fine">No Gemini model has been asked today.</p>
+            return names.length ? <div className="limits">{names.map(m => { const g = d.providers?.gemini.find(x => x.model === m), used = g?.used ?? 0; return <label key={m}>{short(m)}{used ? `, ${used} today` : ''}<input type="number" min="0" placeholder={g?.exact && g.cap ? `Learned by itself: ${g.cap}` : 'Cap from AI Studio'} value={draft.gemini?.[m] ?? ''} onChange={e => { const v = e.target.value, next = { ...draft.gemini }; if (v === '') delete next[m]; else next[m] = Number(v); set({ gemini: next }) }} /></label> })}</div> : <p className="fine">No Gemini model has been asked today.</p>
           })()}
           {draft.gemini && Object.keys(draft.gemini).length > 0 && <div className="row"><button className="main" onClick={() => void save()}>Save the caps</button></div>}
         </section>

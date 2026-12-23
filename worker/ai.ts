@@ -1,7 +1,7 @@
 import type { User } from './auth'
 import { HttpError, json, readBytes } from './http'
 import { prompt, type Ask, type Mode } from './prompts'
-import { readSettings, type Level } from './settings'
+import { readSettings, learnedCaps, type Level } from './settings'
 
 /*
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
@@ -13,7 +13,9 @@ type Part = { text: string } | { image: Uint8Array }
 interface Answer { text: string; model: string; cut: boolean; /** Why it stopped, if it did not simply finish. */ why?: string; tin: number; tout: number }
 /** no: this model will not or cannot do it. setup: a wrong key or a model that is gone. The others may work later. */
 type Kind = 'no' | 'setup' | 'limit' | 'overload' | 'slow' | 'other'
-class Failed extends Error { constructor(message: string, public kind: Kind = 'other', public rest = 0) { super(message) } }
+class Failed extends Error { constructor(message: string, public kind: Kind = 'other', public rest = 0) { super(message) }
+  /** The whole answer of the provider, when it refused: what it says about the quota. */
+  raw?: string }
 const HOUR = 3_600_000
 
 /** How long a model should rest after "too many requests". */
@@ -48,7 +50,9 @@ async function send(url: string, headers: Record<string, string>, body: Blob, wa
   const text = await res.text()
   if (!res.ok) {
     const why = /"message":\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1].replace(/\\n/g, ' ') ?? text
-    throw new Failed(`${res.status}: ${why.slice(0, 300)}`, kindOf(res.status, text), res.status === 429 ? restAfter(text) : 0)
+    const f = new Failed(`${res.status}: ${why.slice(0, 300)}`, kindOf(res.status, text), res.status === 429 ? restAfter(text) : 0)
+    if (res.status === 429) f.raw = text
+    throw f
   }
   return text
 }
@@ -270,6 +274,8 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
         const f = e instanceof Failed ? e : new Failed(e instanceof Error ? e.message : String(e))
         note(m, false, f.message, t0)
         failed.set(m, f)
+        // The refusal of a daily limit names the real cap of the model: remember it, so that the bars of the quota are exact from then on.
+        if (f.raw && m.startsWith('gemini:') && /PerDay/i.test(f.raw)) { const v = Number(/quotaValue\\?"?\s*:\s*\\?"?(\d+)/i.exec(f.raw)?.[1]); if (v > 0) log.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('learned', ?)").bind(JSON.stringify({ ...(await learnedCaps(env)), [m]: v }))) }
         const times = f.kind === 'overload' ? 1 + Math.max(0, ...rowsOf(m).filter(r => r.until > now - 600_000).map(r => overloaded(r.note))) : 0
         const rest = f.kind === 'setup' ? Date.now() + HOUR : times ? Date.now() + overloadRest(times) : f.rest
         if (!rest) continue

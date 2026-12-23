@@ -1,8 +1,8 @@
 /** How many cloud AI requests were used today. The server counts, this only remembers what it said last. */
 export interface Count { used: number; /** null: no limit. */ limit: number | null }
 export type Kind = 'checks' | 'writes'
-/** What the keys of the server have left, for everyone together: OpenRouter answers exactly, Gemini is counted by the server. */
-export interface Providers { openrouter: { used: number; limit: number; remaining: number } | null; gemini: { model: string; used: number; cap?: number }[] }
+/** What the keys of the server have left, for everyone together: OpenRouter answers exactly, Gemini is counted by the server against its cap, if one is known. */
+export interface Providers { openrouter: { used: number; limit: number; remaining: number } | null; gemini: { model: string; used: number; cap?: number; /** True: the cap is what the model itself said when it ran out. */ exact?: boolean }[] }
 export interface Quota { checks: Count; writes: Count; day: string; providers?: Providers }
 let now: Quota | null = null
 const subs = new Set<() => void>(), today = () => new Date().toISOString().slice(0, 10)

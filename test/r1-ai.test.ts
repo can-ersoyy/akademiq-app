@@ -343,6 +343,14 @@ describe('what the keys have left', () => {
     const withCap = await (await call('limits', FRIEND)).json() as any
     expect(withCap.providers.gemini.find((g: any) => g.model === LIST[0])).toMatchObject({ cap: 1400 })
   })
+  it('the cap that a daily refusal names is learned by itself, and it is exact', async () => {
+    const day = '{"error":{"code":429,"message":"quota exceeded","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel","quotaValue":1400}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"25s"}]}}'
+    up = (u: any) => (String(u).includes('/api/v1/key') ? key() : bad(429, day))
+    await post('ai', ask(chat, 0), FRIEND)
+    const r = await (await call('limits', FRIEND)).json() as any
+    const g = r.providers.gemini.filter((x: any) => x.model.startsWith('gemini:'))
+    expect(g.length).toBeGreaterThan(0); expect(g.every((x: any) => x.cap === 1400 && x.exact)).toBe(true)
+  })
   it('the caps of gemini are kept with the settings, and wrong ones are refused', async () => {
     up = () => key()
     await post('admin/settings', { check: LIST, write: LIST, checksPerDay: 10, writesPerDay: 250, storageMb: 200, courses: 2, gemini: { [LIST[0]]: 1400, 'nonsense': 3 } }, OWNER)

@@ -1,11 +1,11 @@
-import { readSettings } from './settings'
+import { readSettings, learnedCaps } from './settings'
 
 /** R2 is free up to 10 GB. Stopping before that means it can never cost anything. */
 export const ALL_BYTES = 9 * 1024 ** 3
 export interface Limits { courses: number; bytes: number }
 export interface Providers { openrouter: { used: number; limit: number; remaining: number } | null; gemini: { model: string; used: number; cap?: number }[] }
 
-/** What the keys of the server have left. OpenRouter says so itself; Gemini does not, so what this server asked for today is counted, in the days of the west coast of America, where the daily limits of Gemini turn over. */
+/** What the keys of the server have left. OpenRouter says so itself; Gemini does not, so what this server asked for today is counted, in the days of the west coast of America, where the daily limits of Gemini turn over. A cap that the model itself named when it ran out is exact; one copied from AI Studio is a promise of the owner. */
 export async function providerUsage(env: Env, now: number): Promise<Providers> {
   const free = await freeOfOpenrouter(env, now)
   const pt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }), today = pt.format(now), gemini = new Map<string, number>()
@@ -13,8 +13,9 @@ export async function providerUsage(env: Env, now: number): Promise<Providers> {
     const logs = await env.DB.prepare('SELECT at, model FROM ai_log WHERE ok = 1 AND at > ?').bind(now - 33 * 3600_000).all<{ at: number; model: string }>()
     for (const l of logs.results) if (l.model.startsWith('gemini:') && pt.format(l.at) === today) gemini.set(l.model, (gemini.get(l.model) ?? 0) + 1)
   }
-  const caps = (await readSettings(env)).gemini
-  return { openrouter: free, gemini: [...gemini].map(([model, used]) => ({ model, used, ...(caps?.[model] ? { cap: caps[model] } : {}) })) }
+  const [set, learned] = await Promise.all([readSettings(env), learnedCaps(env)])
+  const names = [...new Set([...gemini.keys(), ...Object.keys(set.gemini ?? {}), ...Object.keys(learned)])]
+  return { openrouter: free, gemini: names.map(model => { const cap = set.gemini?.[model] ?? learned[model]; return { model, used: gemini.get(model) ?? 0, ...(cap ? { cap, exact: !set.gemini?.[model] } : {}) } }) }
 }
 
 /** The budget for free models that OpenRouter gives to this key, kept for a minute, so that it is not asked on every page. */

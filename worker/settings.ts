@@ -8,7 +8,19 @@ export interface Settings { check: string[]; write: string[]; checksPerDay: numb
   /** How long Gemini thinks for a task. Without it the model decides. */
   thinking?: Partial<Record<Mode, Level>>;
   /** Daily request caps per Gemini model, copied from AI Studio. Gemini itself says nothing about what is left, so the count of this server is held against these. */
-  gemini?: Record<string, number> }
+gemini?: Record<string, number> }
+
+/** The caps that were learned by themselves: the first time a Gemini model ran out for the day, its answer said the real cap. Kept apart from what the owner set by hand, which always wins. */
+export async function learnedCaps(env: Env): Promise<Record<string, number>> {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'learned'").first<{ value: string }>()
+  try { return row ? JSON.parse(row.value) as Record<string, number> : {} } catch { return {} }
+}
+export async function learnCap(env: Env, model: string, cap: number): Promise<void> {
+  const all = await learnedCaps(env)
+  if (all[model] === cap) return
+  all[model] = cap
+  await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('learned', ?)").bind(JSON.stringify(all)).run()
+}
 
 /** Model names carry their provider, for example "gemini:gemini-3.8-flash" or "workersai:gemma-4-26b-a4b-it". */
 export const DEFAULTS: Settings = {
