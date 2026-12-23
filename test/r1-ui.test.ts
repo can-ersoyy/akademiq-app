@@ -186,6 +186,14 @@ describe('backup of everything', async () => {
   })
 })
 
+describe('both languages next to each other', async () => {
+  const { zipTexts } = await import('../src/lib/translate')
+  it('go paragraph by paragraph, and the shorter side stays empty', () => {
+    expect(zipTexts('First one.\n\nSecond one.', 'Erster.\n\nZweiter.')).toEqual([['First one.', 'Erster.'], ['Second one.', 'Zweiter.']])
+    expect(zipTexts('A\n\nB', 'nur einer')).toEqual([['A', 'nur einer'], ['B', null]])
+  })
+})
+
 describe('languages from the right to the left', async () => {
   const { isRtl, isLang, LANGUAGES } = await import('../src/lib/languages'), { HEADINGS } = await import('../src/lib/languages') as any
   it('are known, and the texts know their direction', () => {

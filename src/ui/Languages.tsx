@@ -41,5 +41,6 @@ export function LanguageSheet({ course, onClose }: { course: CourseRec; onClose:
       <button className="main" disabled={!add}>Translate</button>
       <p className="fine">{who === 'cloud' ? <>Needs about {s.fresh} AI {s.fresh === 1 ? 'request' : 'requests'}<Left kind="writes" before=", " />. </> : 'Uses none of your AI requests. '}It goes on while akademiq is open. Formulas stay exactly as they are. Original PDF pages and pictures cannot be translated.</p></form>}
     <p className="fine">Hints, checks and explanations are written in the language you read.</p>
+    {show && <label className="tick"><input type="checkbox" checked={!!s.course.side} onChange={e => { void db.put('course', { ...s.course, side: e.target.checked || undefined }) }} /><span>Both languages next to each other, paragraph by paragraph</span></label>}
   </Sheet>
 }

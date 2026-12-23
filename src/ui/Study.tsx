@@ -23,7 +23,7 @@ import { route, type By } from '../lib/local'
 import { checkResultWork } from '../lib/practice'
 import { pagesOf, printPages } from '../lib/export'
 import { Content } from './Reader'
-import { shownOf, type Shown } from '../lib/translate'
+import { shownOf, zipTexts, type Shown } from '../lib/translate'
 import { isRtl } from '../lib/languages'
 import { SavedMark } from './Saved'
 import { Looks, ThemeButton } from './Theme'
@@ -222,6 +222,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const tabs: [string, string][] = [['problem', 'Problem'], ...(practice ? [] : [['sheet', file.category === 'exam' ? 'Whole exam' : file.part ? 'Whole chapter' : 'Whole sheet'] as [string, string]]), ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
   // The original decides what there is to read, the translation only how it reads.
   const read = useMemo(() => typeset && shown.typeset(typeset), [typeset, shown]), tongue = read !== typeset ? '@' + shown.lang : '', title = `${marker.label} ${shown.marker(file, marker)}`.trim()
+  const both = !!course.side && !!shown.lang && !!read && (tab === 'problem' || tab === 'solution')
   const written = (tab === 'problem' && read?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && read?.solution) || ''
   const reading = !!written && (practice || !(original ?? typeset!.doubt))
   const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
@@ -258,7 +259,8 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
         {!phone && !practice && tab === 'problem' && <button className="text" disabled={making} onClick={() => void exportPdf()}>{making ? 'Preparing' : 'Export as PDF'}</button>}
-        {reading && <div className="read" dir={isRtl(shown.lang) ? 'rtl' : undefined} style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
+        {reading && !both && <div className="read" dir={isRtl(shown.lang) ? 'rtl' : undefined} style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
+        {reading && both && <div className="read both" style={{ fontSize: `${size}rem` }}><table><tbody>{zipTexts(tab === 'problem' ? typeset!.text : typeset!.solution, written).map(([p, t], i) => <tr key={i}><td><Rich text={p} /></td><td dir={isRtl(shown.lang) ? 'rtl' : undefined}>{t ? <Rich text={t} /> : null}</td></tr>)}</tbody></table></div>}
         {practice && tab === 'problem' && typeset?.result && <ResultCheck course={course} problem={problem} result={typeset.result} />}
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}

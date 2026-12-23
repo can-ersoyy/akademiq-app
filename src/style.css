@@ -192,4 +192,5 @@ h1:focus { outline:none } .unseen { position:absolute; width:1px; height:1px; ov
 @media print { .no-print { display:none !important } .formula-sheet .bar { display:none !important } .formula-sheet .course-in { max-width:none } .formula-sheet section { break-inside: avoid-page } .formula-sheet h2 { break-after: avoid } }
 body.print-export > *:not(.print-pages) { display:none !important } body.print-export .print-pages { display:block !important; position:static } .print-pages img { display:block; width:100%; break-after: page }
 .result-check { margin-top:.8rem; display:grid; gap:.5rem } .result-check .row { gap:.5rem } .result-check input { max-width:14rem }
+.read.both table { width:100%; border-collapse:collapse } .read.both td { width:50%; vertical-align:top; padding:.2rem .7rem } .read.both td + td { border-inline-start:1px solid var(--rule) }
 .exam-plan ul { display:grid; gap:.4rem } .exam-plan li { display:flex; gap:.8rem; align-items:baseline; flex-wrap:wrap } .exam-plan b { min-width:9.5rem; font-weight:600 } .exam-plan .chips { display:inline-flex; flex-wrap:wrap }

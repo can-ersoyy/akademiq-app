@@ -189,3 +189,9 @@ async function glossary(course: CourseRec, lang: Lang): Promise<string[]> {
   const t = await db.get('translation', idOf(course.id, lang, 'plan')), from = planTexts(course, await db.get('plan', course.id))
   return t && t.sig === mark(from) ? from.flatMap((s, i) => (s.length < 90 && t.texts[i] ? [`${s} = ${t.texts[i]}`] : [])).slice(0, 40) : []
 }
+
+/** Two texts of the same thing, paragraph by paragraph, as far as they belong together. */
+export function zipTexts(a: string, b: string): [string, string | null][] {
+  const A = paragraphs(a), B = paragraphs(b)
+  return A.map((p, i) => [p, B[i] ?? null])
+}

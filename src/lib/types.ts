@@ -38,6 +38,8 @@ export interface CourseRec {
   archived?: number
   /** The language in which the course is read. Empty or missing: the original. */
   show?: string
+  /** True: the original and the translation stand next to each other, paragraph by paragraph. */
+  side?: boolean
   /** Languages into which it was translated, at least in part. */
   langs?: string[]
   /** Written by the AI on a device, not by the cloud. */
