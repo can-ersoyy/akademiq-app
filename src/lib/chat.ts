@@ -23,7 +23,7 @@ export const setMode = (courseId: string, mode: Mode) => change(courseId, () => 
 const SMALL: Record<Mode, string> = { direct: '', guided: ' Do not give the answer or the result away. Explain only the next small step and end with one question about it.', socratic: ' Never explain and never give the answer. Reply only with one or two short questions that lead the student to it.' }
 
 /** The chat with aka, the helper of a course. It goes on while the person looks at another page. */
-export interface ChatState { open: boolean; /** A piece of text that the next question is about. */ quote: string; /** Courses in which an answer is on its way. */ busy: string[]; /** Course and what went wrong there. */ error: { courseId: string; text: string } | null; /** Courses with an answer that nobody has seen. */ fresh: string[] }
+export interface ChatState { open: boolean; /** A piece of text that the next question is about. */ quote: string; /** Courses in which an answer is on its way. */ busy: string[]; /** Course and what went wrong there. */ error: { courseId: string; text: string; /** Until then, asking again is of no use. */ until?: number } | null; /** Courses with an answer that nobody has seen. */ fresh: string[] }
 let now: ChatState = { open: false, quote: '', busy: [], error: null, fresh: [] }
 const subs = new Set<() => void>()
 export const chatState = () => now
@@ -62,7 +62,7 @@ export async function askTutor(o: { courseId: string; chatId: string; text?: str
     void helped(courseId, o.spot).catch(() => {})
     if (o.by === 'cloud' && !notes?.off && (a.add.length || a.drop.length)) { await db.update('notes', courseId, old => (old?.off ? old : noted(old, courseId, a.add.map(text => ({ id: newId(), text })), a.drop, Date.now()))); syncSoon() }
     if (!now.open) set({ fresh: [...new Set([...now.fresh, courseId])] })
-  } catch (e) { console.warn('akademiq chat', e); set({ error: { courseId, text: (e as Error).message === 'signin' ? 'Sign in to talk to aka.' : aiError(e) } }) } finally { set({ busy: now.busy.filter(c => c !== courseId) }) }
+  } catch (e) { console.warn('akademiq chat', e); set({ error: { courseId, text: (e as Error).message === 'signin' ? 'Sign in to talk to aka.' : aiError(e), ...((e as Error).message === 'daily' ? { until: new Date().setUTCHours(24, 0, 0, 0) } : {}) } }) } finally { set({ busy: now.busy.filter(c => c !== courseId) }) }
 }
 /** Help with a problem that is not done yet is evidence for later, like a hint. */
 async function helped(courseId: string, spot: Spot) {

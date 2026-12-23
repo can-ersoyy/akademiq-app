@@ -24,7 +24,7 @@ const noted: unknown[][] = []
 vi.mock('../src/lib/log', () => ({ note: (...a: unknown[]) => { noted.push(a) } }))
 vi.mock('../src/lib/pdf', () => ({ pdfOf: vi.fn(), loadPdf: vi.fn() }))
 vi.mock('../src/lib/sync', () => ({ syncSoon() {}, openFile: async () => { throw new Error('a file was opened') }, syncState: () => ({ state: 'idle', note: '', at: 0 }), onSync: () => () => {} }))
-vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, ai: async () => ({ text: 'Look at part b.', model: 'm' }) } } })
+vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, ai: async () => { if (G.usedUp) throw new Error('daily'); return { text: 'Look at part b.', model: 'm' } } } } })
 vi.mock('../src/lib/tutor', async o => ({ ...(await o<object>()), gather: async () => ({ context: '', images: [], labels: [], saw: [], links: new Map(), brief: '' }) }))
 
 const mark = (id: string, points: number | null = null): Marker => ({ id, label: id, title: 'T' + id, points, page: 1, y: 0 })
@@ -85,6 +85,15 @@ describe('evidence for the study coach', async () => {
     const { countUse } = await import('../src/lib/clock'); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     const got: number[] = [], stop = countUse(s => got.push(s)); vi.advanceTimersByTime(90_000); stop(); expect(got).toEqual([90])
     const idle = countUse(s => got.push(s)); vi.advanceTimersByTime(3_600_000); idle(); expect(got[1]).toBeLessThanOrEqual(240); vi.useRealTimers()
+  })
+})
+
+describe('the daily limit in the chat', async () => {
+  const db = await import('../src/lib/db'), { askTutor, chatState } = await import('../src/lib/chat')
+  it('says until when asking again is of no use', async () => {
+    db.openAccount('u' + Math.random()); await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 }); G.usedUp = true; noted.length = 0
+    await askTutor({ courseId: 'c', chatId: 'x', text: 'Why?', spot: { kind: 'course' }, screen: false, by: 'cloud' }); G.usedUp = false
+    const { error } = chatState(); expect(error?.text).toContain('resets tomorrow'); expect(error!.until! % 86_400_000).toBe(0); expect(error!.until! - Date.now()).toBeGreaterThan(0); expect(error!.until! - Date.now()).toBeLessThanOrEqual(86_400_000)
   })
 })
 

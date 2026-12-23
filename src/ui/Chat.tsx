@@ -9,7 +9,8 @@ import { newId } from '../pen/ink'
 import { Icon } from './bits'
 import { useLive } from './hooks'
 import { useSwipeDown } from './Phone'
-import { Left } from './Quota'
+import { leftOf } from '../lib/quota'
+import { Left, useQuota } from './Quota'
 import { Content } from './Reader'
 import { modelName } from './Which'
 
@@ -78,6 +79,8 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   // The keyboard of a phone covers what is at the bottom, so the chat stays above it.
   useEffect(() => { const v = visualViewport; if (!v) return; const fit = () => { box.current?.style.setProperty('--keys', `${Math.max(0, innerHeight - v.height - v.offsetTop)}px`) }; fit(); v.addEventListener('resize', fit); v.addEventListener('scroll', fit); return () => { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit) } }, [])
   const ask = (t: string) => { if (busy || !id || !t.trim()) return; setText(''); void askTutor({ courseId, chatId: id, text: t.trim(), quote: s.quote, spot, screen, by: who }) }
+  // The requests of the day are used up. They come back at midnight, UTC. The AI on this device is not counted.
+  const q = useQuota(), today = new Date().toISOString().slice(0, 10), out = who === 'cloud' && ((s.error?.courseId === courseId && (s.error.until ?? 0) > Date.now()) || (!!q && q.day === today && leftOf(q.checks) === 0))
   const can = backend.signedIn() || who === 'device', phone = innerWidth <= 600
   return <aside ref={box} className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
     <header {...swipe}><b className="aka-name">aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
@@ -90,11 +93,12 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
         {messages.map(m => <Message key={m.id} m={m} />)}
         {busy && <p className="aka-wait" role="status">{here.state === 'loading' && who === 'device' ? 'Starting the AI on this device' : 'aka is thinking'}<i /><i /><i /></p>}
         {error && <p className="bad" role="alert">{error}</p>}
-        {open && (error || stuck === open) && <button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: who })}>Try again</button>}
+        {open && !out && (error || stuck === open) && <button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: who })}>Try again</button>}
       </div>
       <footer>
         <div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(MODES) as Mode[]).map(m => <button key={m} role="radio" aria-checked={mode === m} title={MODES[m].about} onClick={() => void setMode(courseId, m)}>{MODES[m].name}</button>)}</div>
         {mode !== 'direct' && <p className="fine">{MODES[mode].about}</p>}
+        {can && messages.length > 0 && !busy && !out && !s.quote && !text && <div className="aka-more" role="group" aria-label="Questions you could ask">{IDEAS[spot.kind].slice(0, 3).map(t => <button key={t} onClick={() => ask(t)}>{t}</button>)}</div>}
         {s.quote && <div className="aka-quote"><span>{s.quote}</span><button className="icon" aria-label="Remove the quoted text" onClick={dropQuote}><Icon name="close" size={16} /></button></div>}
         {can ? <form onSubmit={e => { e.preventDefault(); ask(text) }}><textarea ref={input} rows={1} maxLength={4000} aria-label="Your question" placeholder={s.quote ? 'What about it?' : 'Ask aka'} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !phone) { e.preventDefault(); ask(text) } }} /><button className="main icon" aria-label="Send" disabled={busy || !text.trim()}><Icon name="up" /></button></form> : <p>Sign in to talk to aka.</p>}
         <div className="aka-set"><button className="aka-eye" aria-pressed={screen} title={screen ? 'aka sees the text, page and handwriting on your screen when you ask' : 'aka does not see your screen'} onClick={() => { setScreen(!screen); try { localStorage.setItem('akademiq-aka-screen', screen ? 'off' : 'on') } catch { /* private mode */ } }}><Icon name={screen ? 'eye' : 'eyeoff'} size={18} />{screen ? 'Sees your screen' : 'Screen is off'}</button>
