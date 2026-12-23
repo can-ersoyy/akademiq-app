@@ -143,6 +143,17 @@ export interface LogEntry { t: number; k: string; e: string; v?: number; /** Wha
 /** What happened in a course on one day, noted by one device. Other values of `e` than today's are kept as they are. */
 export interface LogRec { id: string; courseId: string; day: string; list: LogEntry[] }
 
+/** When a card or an explained term should come back again. The id says which one it is. */
+export interface ReviewRec { id: string; courseId: string;
+  /** The day it is due, as YYYY-MM-DD. */
+  due: string;
+  /** The interval in days that was last used. */
+  days: number;
+  /** How often in a row it came back and was remembered. */
+  n: number;
+  /** How the interval grows, from 1.3 to 3. */
+  factor: number; at: number }
+
 export interface ExamMark { points: number; good: string[]; wrong: { what: string; fix: string }[]; summary: string; model: string; official?: boolean; empty?: boolean;
   /** The result with what was written after the time was up. */
   late?: ExamMark }
@@ -253,5 +264,6 @@ export interface Kinds {
   chat: ChatRec
   notes: NotesRec
   log: LogRec
+  review: ReviewRec
 }
 export type Kind = keyof Kinds

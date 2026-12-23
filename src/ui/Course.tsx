@@ -16,17 +16,17 @@ import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
 import { autoStart, repairTexts, separateMissing } from '../lib/writer'
 
-const TABS = [['', 'Topics'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
+const TABS = [['', 'Topics'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
 export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const data = useLive(async () => {
-    const [course, files, progress, checks, plan, lessons, attempts] = await Promise.all([db.get('course', courseId), db.list('file', courseId), db.list('progress', courseId), db.list('check', courseId), db.get('plan', courseId), db.list('lesson', courseId), db.list('attempt', courseId)])
+    const [course, files, progress, checks, plan, lessons, attempts, terms] = await Promise.all([db.get('course', courseId), db.list('file', courseId), db.list('progress', courseId), db.list('check', courseId), db.get('plan', courseId), db.list('lesson', courseId), db.list('attempt', courseId), db.list('term', courseId)])
     const best = new Map<string, CheckRec>()
     for (const c of checks) if ((best.get(c.problemId)?.at ?? 0) < c.at) best.set(c.problemId, c)
     // The points of an exam are known exactly. The check only holds them on the scale to 5.
     const exact = new Map([...best.values()].flatMap(c => { const a = c.exam ? attempts.find(a => a.id === c.exam && !a.deleted) : undefined, k = c.problemId.slice(c.problemId.lastIndexOf('/') + 1), n = a?.own?.[k] ?? a?.marks[k]?.points; return n != null ? [[c.problemId, n] as const] : [] }))
-    return { shown: await shownOf(course), course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best, exact, plan, lessons: new Set(lessons.map(l => l.id)) }
-  }, ['course', 'file', 'progress', 'check', 'plan', 'lesson', 'translation', 'attempt'], [courseId])
+    return { shown: await shownOf(course), course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best, exact, plan, lessons: new Set(lessons.map(l => l.id)), reviewable: lessons.some(l => l.cards.length) || terms.length > 0 }
+  }, ['course', 'file', 'progress', 'check', 'plan', 'lesson', 'translation', 'attempt', 'term', 'review'], [courseId])
   const [menu, setMenu] = useState(false)
   const [zip, setZip] = useState<File[] | null>(null)
   const [drop, setDrop] = useState(false)
@@ -40,7 +40,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const { course, files, progress, checks, exact, plan, lessons, shown } = data
   const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
   const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
-  const has = (t: string) => t === '' ? !!plan : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
+  const has = (t: string) => t === '' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
   const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
     <header className="bar"><HomeButton /><span className="grow" /><button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>

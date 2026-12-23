@@ -166,6 +166,39 @@ describe('practice problems on the device', async () => {
   })
 })
 
+describe('spaced repetition', async () => {
+  const db = await import('../src/lib/db'), { answer, idOf, next, queue } = await import('../src/lib/review')
+  const now = new Date('2026-12-23T12:00')
+  it('comes back the next day after the first time, and takes longer every time', () => {
+    const first = next(undefined, 'c', 'x', 'got', now)
+    expect(first).toMatchObject({ due: '2026-12-24', days: 1, n: 1 })
+    const second = next(first, 'c', 'x', 'got', now)
+    expect(second.due).toBe('2026-12-26'); expect(second.days).toBe(3)
+    expect(next(second, 'c', 'x', 'got', now).days).toBe(7)
+    expect(next({ ...first, days: 90 }, 'c', 'x', 'got', now).days).toBe(180)
+  })
+  it('easy comes back later, forgotten the same day, and grows more slowly from then on', () => {
+    const first = next(undefined, 'c', 'x', 'easy', now)
+    expect(first.due).toBe('2026-12-26'); expect(first.factor).toBeCloseTo(2.31)
+    const forgotten = next(first, 'c', 'x', 'again', now)
+    expect(forgotten.due).toBe('2026-12-23'); expect(forgotten.factor).toBeCloseTo(first.factor * 0.6)
+    expect(next(forgotten, 'c', 'x', 'got', now).days).toBe(1)
+    expect(next(next(forgotten, 'c', 'x', 'again', now), 'c', 'x', 'got', now).factor).toBe(1.3)
+  })
+  it('lists what is due first, then what is new, and answering keeps it away', async () => {
+    db.openAccount('u' + Math.random())
+    await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 })
+    await db.put('lesson', { id: 'c/t1', courseId: 'c', sections: [{ kind: 'explanation', text: 'x' }], cards: [{ q: 'What?', a: 'That.' }], images: [], model: 'm', at: 1 })
+    await db.put('term', { id: 't', courseId: 'c', place: 'p#0', start: 0, quote: 'q', term: 'gradient', around: '', text: 'slope', model: 'm', at: 1 })
+    await db.put('review', { id: idOf.term('t'), courseId: 'c', due: '2026-12-22', days: 1, n: 1, factor: 2.2, at: 1 })
+    const list = await queue('c', now)
+    expect(list.map(x => x.id)).toEqual([idOf.term('t'), idOf.card('c/t1', 0)]); expect(list[0].href).toBeUndefined(); expect(list[1].href).toContain('/t/t1')
+    await answer('c', list[0], 'got', now)
+    expect((await queue('c', now)).map(x => x.id)).toEqual([idOf.card('c/t1', 0)])
+    expect((await db.list('review', 'c')).map(r => r.due)).toEqual(['2026-12-26'])
+  })
+})
+
 describe('simpler wording', async () => {
   const db = await import('../src/lib/db'), { knownSimpler, simplify } = await import('../src/lib/simpler'), { backend } = await import('../src/lib/backend'), { knownTerm } = await import('../src/lib/terms')
   beforeEach(async () => { db.openAccount('u' + Math.random()); await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 }) })
