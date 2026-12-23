@@ -616,7 +616,8 @@ export class Surface {
     const d = this.dragSel
     this.dragSel = null
     if (!d || (!d.dx && !d.dy)) { this.clearLive(); this.drawSel(); return }
-    const next = d.origin.map(s => moved(s, d.dx, d.dy))
+    // A moved stroke gets a new id: the old one counts as erased, and the record keeps one stroke per id.
+    const next = d.origin.map(s => ({ ...moved(s, d.dx, d.dy), id: newId(), at: Date.now() }))
     const ids = new Set(d.origin.map(s => s.id))
     for (const p of this.pages) if (p.key === d.page.key) p.strokes = [...p.strokes.filter(s => !ids.has(s.id)), ...next]
     this.commit({ page: d.page.key, add: next, del: [...d.origin] }, true)
