@@ -348,6 +348,11 @@ describe('marks on the writing', () => {
     up = () => gem('{"score": 4, "summary": "ok"}')
     expect((await post('ai', ask(), FRIEND)).body.marks).toEqual([])
   })
+  it('the global image number of the label is understood', async () => {
+    const body = [JSON.stringify({ v: 3, mode: 'check', lang: 'en', title: 't', labels: ['PROBLEM STATEMENT', 'PROBLEM STATEMENT', "STUDENT'S WORK (check this)"] }), 'AAAA', 'AAAA', 'AAAA'].join('\n')
+    up = () => gem('{"score": 3, "summary": "ok", "marks": [{"image": 3, "box": "100,200,150,320", "note": "here"}]}')
+    expect((await post('ai', body, FRIEND)).body.marks).toEqual([{ image: 0, box: [100, 200, 150, 320], shape: 'box', note: 'here', kind: 'wrong' }])
+  })
 })
 
 describe('simpler wording', () => {

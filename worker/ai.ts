@@ -161,20 +161,24 @@ export function readJson(text: string): Record<string, unknown> {
   try { return JSON.parse(fixed) as Record<string, unknown> } catch { return JSON.parse(fixed.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, s) => s ?? '')) as Record<string, unknown> }
 }
 
-export function clean(text: string, max = 5, work = 0) {
+export function clean(text: string, max = 5, labels: string[] = []) {
   const raw = readJson(text)
   const str = (v: unknown) => (typeof v === 'string' ? v : '').slice(0, 3000)
   const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
   const score = typeof raw.score === 'number' || typeof raw.score === 'string' ? Number(raw.score) : NaN
   if (!Number.isFinite(score)) throw new Failed('no score in the answer')
   // The places of the feedback, drawn by hand. Only marks on pages that were sent survive, and only whole ones.
+  // The model may count the image among the work pages alone, or give the number that stands in its label over all images. Both are accepted.
   const marks = arr(raw.marks).flatMap(m => {
     const o = (m ?? {}) as { image?: unknown; box?: unknown; shape?: unknown; note?: unknown; kind?: unknown }
     const image = Math.round(Number(o.image)), b = String(o.box ?? '').split(',').map(n => Number(n)), note = str(o.note).slice(0, 60)
     const shape = o.shape === 'circle' || o.shape === 'underline' ? o.shape : 'box'
-    if (!(image >= 1 && image <= work) || b.length !== 4 || b.some(n => !Number.isFinite(n)) || !note) return []
+    const work = labels.filter(l => /WORK/.test(l)).length
+    const global = /WORK/.test(labels[image - 1] ?? '') ? labels.slice(0, image - 1).filter(l => /WORK/.test(l)).length : -1
+    const index = image >= 1 && image <= work ? image - 1 : global
+    if (!(index >= 0) || b.length !== 4 || b.some(n => !Number.isFinite(n)) || !note) return []
     const box = b.map(n => Math.round(Math.min(1000, Math.max(0, n)))) as [number, number, number, number]
-    return [{ image: image - 1, box, shape, note, kind: o.kind === 'good' ? 'good' : 'wrong' }]
+    return [{ image: index, box, shape, note, kind: o.kind === 'good' ? 'good' : 'wrong' }]
   }).slice(0, 8)
   return {
     score: Math.round(Math.min(max, Math.max(0, score)) * 2) / 2, summary: str(raw.summary),
@@ -258,7 +262,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
           if (!half || r.text.length > half.text.length) half = r
           continue
         }
-        answer = a.mode === 'check' ? { ...clean(r.text, a.exam ? Number(a.points) : 5, a.labels.filter(l => /WORK/.test(l)).length), model: r.model } : reply(r)
+        answer = a.mode === 'check' ? { ...clean(r.text, a.exam ? Number(a.points) : 5, a.labels), model: r.model } : reply(r)
         note(m, true, r.cut ? 'answer was cut off' : '', t0, r)
         for (const x of rowsOf(m)) if (overloaded(x.note)) log.push(env.DB.prepare('DELETE FROM ai_rest WHERE model = ?').bind(x.model))
         break
