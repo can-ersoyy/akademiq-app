@@ -29,6 +29,9 @@ export const AI_ERRORS: Record<string, string> = {
   owncredit: 'Your account with the AI provider has no credit left, or no payment set up.',
   ollama: 'Ollama does not answer. Start it on this computer, and check that it allows akademiq.app (see the settings).',
   novision: 'This Ollama model cannot see pictures, and this task needs them. Choose one that can, such as a vision model, or use another AI for it.',
+  moved: 'This passage could not be found in the saved text. It may have changed in the meantime, so select it again.',
+  oneparagraph: 'In a translation, only one paragraph can be changed at a time. Select less text.',
+  unusable: 'The AI gave no usable answer for this passage, so nothing was changed. Try again, or select less text.',
   size: 'These pages are too large to send together.',
 }
 export const aiError = (e: unknown) => {
