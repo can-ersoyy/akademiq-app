@@ -1,0 +1,18 @@
+/* The map of the topics of a course. */
+.map-key { display:flex; flex-wrap:wrap; gap:.3rem 1.1rem; font-size:.9rem }
+.map-status,.map-lines { display:inline-flex; align-items:center; gap:.35rem; color:var(--soft); font-weight:600 } .map-lines { font-weight:400 }
+.map-status.is-going { color:var(--blue) } .map-status.is-review { color:var(--late) } .map-status.is-mastered { color:var(--green) } .map-status i { font-style:normal; font-weight:400; font-variant-numeric:tabular-nums }
+.map-frame { position:relative; min-width:0 }
+/* clip instead of hidden: the browser must not scroll to a focused topic by itself. */
+.map-box { height:min(68svh,640px); min-height:340px; overflow:clip; border:1.5px solid var(--rule); border-radius:4px; background:var(--desk); touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab } .map-box:active { cursor:grabbing }
+.map-stage { position:relative; transform-origin:0 0; direction:ltr } .map-stage>svg { position:absolute; inset:0; overflow:visible; color:var(--faint) } .map-stage g.on { color:var(--blue) } .map-stage ol { list-style:none } .map-stage li { position:absolute }
+.map-node { width:100%; height:100%; display:flex; flex-direction:column; align-items:stretch; justify-content:space-between; gap:.2rem; padding:.5rem .7rem; border-left:6px solid var(--faint); text-align:start; white-space:normal; touch-action:none; line-height:1.25 }
+.map-node b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; hyphens:auto; font-weight:600 } .map-node .map-status { font-size:.84rem } .map-node .map-status i { margin-left:auto; color:var(--soft) }
+.map-node.is-new { border-style:dashed; border-left-style:solid } .map-node.is-going { border-left-color:var(--blue) } .map-node.is-review { border-left-color:var(--late) } .map-node.is-mastered { border-left-color:var(--green) }
+.map-node.near { border-top-color:var(--blue); border-right-color:var(--blue); border-bottom-color:var(--blue) } .map-node[aria-pressed=true] { background:var(--blue-soft); outline:3px solid var(--blue) }
+.map-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:end; gap:.5rem 1rem; margin-bottom:.5rem } .map-key { flex:1 1 280px } .map-tools { display:flex; margin-left:auto; border:1.5px solid var(--rule); border-radius:4px; background:var(--paper) }
+.map-go { background:var(--fill); border-color:var(--fill); color:var(--on-fill); font-weight:600 } .map-go:hover { background:var(--fill-over); border-color:var(--fill-over) }
+.map-card { position:absolute; left:.5rem; bottom:.5rem; width:min(430px,calc(100% - 1rem)); max-height:62%; overflow:auto; display:grid; gap:.5rem; padding:.9rem 1rem 1rem; border:1.5px solid var(--rule); border-radius:4px; background:var(--paper); box-shadow:0 4px 18px rgb(var(--shade)/.2) }
+.map-card>.icon { position:absolute; top:.2rem; right:.2rem } .map-card h2 { padding-right:2.4rem; overflow-wrap:anywhere }
+.map-links { display:flex; flex-wrap:wrap; align-items:center; gap:0 .3rem } .map-links span { color:var(--soft) } .map-links .text { white-space:normal; text-align:start; min-height:36px }
+.map-needs { display:grid; max-height:46dvh; overflow:auto }
