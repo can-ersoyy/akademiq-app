@@ -45,6 +45,7 @@ export function inside(px: number, py: number, ring: [number, number][]): boolea
 /** A stroke belongs to the lasso when most of its points lie inside the loop. */
 export function lassoed(s: Stroke, ring: [number, number][]): boolean {
   if (ring.length < 3) return false
+  if (s.t === 'image') return inside((s.p[0] + s.p[3]) / 2, (s.p[1] + s.p[4]) / 2, ring)
   let hold = 0, all = 0
   for (let i = 0; i < s.p.length; i += 3) { all++; if (inside(s.p[i], s.p[i + 1], ring)) hold++ }
   return all > 0 && hold * 3 >= all * 2

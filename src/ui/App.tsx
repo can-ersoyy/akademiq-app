@@ -9,6 +9,7 @@ import { Account } from './Account'
 import { Analytics } from './Analytics'
 import { ExamPage, ExamStart } from './Exam'
 import { Course } from './Course'
+import { Daily } from './Daily'
 import { Aka } from './Chat'
 import { Admin } from './Admin'
 import { Home } from './Home'
@@ -85,6 +86,7 @@ export function App() {
   if (route === '/' && known === null) page = <></>
   if (a === 'welcome' || (route === '/' && known === false)) page = <Landing onStart={enter} onSignIn={user ? undefined : () => setDialog('account')} />
   if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
+  if (a === 'daily') page = <Daily key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
   if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'papers' ? PaperCourse : NewCourse; page = <New key={key + id} onAccount={() => setDialog('account')} /> }
   if (a === 'lab') page = <Lab />

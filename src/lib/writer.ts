@@ -79,7 +79,7 @@ export const isOn = async (courseId: string) => (await db.meta<boolean>(`write:$
 export async function autoStart(courseId: string) {
   if (!backend.signedIn() || (await db.meta(`write:${courseId}`)) !== undefined) return
   const c = await db.get('course', courseId)
-  if (!c || c.deleted || c.archived || c.ai === false || !(await db.list('file', courseId)).length || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
+  if (!c || c.deleted || c.archived || c.ai === false || !(await db.list('file', courseId)).some(f => f.category !== 'note') || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
   await startWriting(courseId)
 }
 /** Writes everything that is missing. */

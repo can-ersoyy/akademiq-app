@@ -1,3 +1,4 @@
+import { mergeDaily } from './mergeDaily'
 import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
@@ -40,6 +41,7 @@ function mergeFields(mine: any, theirs: any, was: any) {
 
 /** Joins two versions of a record. `was`, if known, is the version that this device had from the server before it changed it. */
 export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: any; dirty: boolean } {
+  if (kind === 'daily') return { data: mergeDaily(mine, theirs), dirty: true }
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
   if (kind === 'progress' || kind === 'review') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }

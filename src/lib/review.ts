@@ -20,7 +20,8 @@ const later = (day: string, days: number) => { const d = new Date(`${day}T12:00`
 /** The schedule after one more answer. Forgotten items come back the same day and grow more slowly from then on. */
 export function next(prev: ReviewRec | undefined, courseId: string, id: string, g: Grade, now = new Date()): ReviewRec {
   const today = dayOf(now)
-  // The first time it is shown counts as remembered: tomorrow, or in 3 days if it was easy.
+  if (!prev && g === 'again') return { id, courseId, due: today, days: 0, n: 0, factor: 1.8, at: Date.now() }
+  // Otherwise the first time counts as remembered: tomorrow, or in 3 days if it was easy.
   if (!prev) return { id, courseId, due: later(today, g === 'easy' ? 3 : 1), days: g === 'easy' ? 3 : 1, n: 1, factor: Math.min(3, g === 'easy' ? 2.2 * 1.05 : 2.2), at: Date.now() }
   if (g === 'again') return { id, courseId, due: today, days: 0, n: 0, factor: Math.max(1.3, prev.factor * 0.6), at: Date.now() }
   const factor = Math.min(3, g === 'easy' ? prev.factor * 1.05 : g === 'hard' ? prev.factor * 0.95 : prev.factor)

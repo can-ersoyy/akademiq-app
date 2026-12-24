@@ -1,4 +1,4 @@
-export type Category = 'lecture' | 'exercise' | 'exam' | 'solution' | 'hint' | 'supplement' | 'other'
+export type Category = 'lecture' | 'exercise' | 'exam' | 'solution' | 'hint' | 'supplement' | 'other' | 'note'
 
 /** Where a problem starts in a PDF. y is a fraction of the page height, from the top. */
 export interface Marker {
@@ -83,6 +83,8 @@ export interface FileRec {
   part?: { from: number; to: number }
   /** Practice problems written by AI: the topic they belong to. Their text is in the typeset records. */
   topicId?: string
+  /** A voice note, and the key of the problem it belongs to. */
+  voice?: { problem: string; seconds: number; at: number; title?: string; text?: string }
   /** Set on a version that a newer zip replaced. */
   replacedBy?: string
   deleted?: boolean
@@ -94,7 +96,9 @@ export type Nib = 'ball' | 'fountain' | 'brush' | 'pencil' | 'dash' | 'line'
 /** Flat [x, y, pressure] triples: x and y in tenths of a page unit, pressure 0-100. */
 export interface Stroke {
   id: string
-  t: 'pen' | 'marker'
+  t: 'pen' | 'marker' | 'image'
+  /** A picture: its file. `p` then holds its upper left and lower right corner. */
+  img?: string
   c: string
   w: number
   p: number[]
@@ -260,6 +264,15 @@ export interface TypesetRec {
   at: number
 }
 
+/** The tasks of one day for a course. There is one record per course, and a new day replaces the old one. */
+export interface DailyRec { id: string; courseId: string; day: string; problems: { k: string; why: string }[]; cards: { k: string; why: string }[]; topics: { k: string; why: string }[];
+  /** Ticked off by hand: the key of a problem, or `topic ` and the id of a topic. */
+  ticked: Record<string, number>;
+  /** Put aside for something else. */
+  skipped: string[];
+  /** When a topic was last looked at again. This stays from day to day. */
+  revised: Record<string, number>; at: number }
+
 export interface Kinds {
   plan: PlanRec
   lesson: LessonRec
@@ -280,5 +293,6 @@ export interface Kinds {
   notes: NotesRec
   log: LogRec
   review: ReviewRec
+  daily: DailyRec
 }
 export type Kind = keyof Kinds

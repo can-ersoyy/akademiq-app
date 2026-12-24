@@ -5,7 +5,7 @@ import * as db from '../lib/db'
 import { localState, MODELS, onLocal, route as routeOf, type By } from '../lib/local'
 import { canListen, listen, shutUp, speak, speechLang, type Mic as Listener } from '../lib/voice'
 import { chooseSpeech, speechChoice, speechReady, speechState, onSpeech, transcribe, turnOnSpeech, SPEECH } from '../lib/speech'
-import { record } from '../lib/mic'
+import { record, type Saying } from '../lib/mic'
 import { allowed, spotOf, type Spot } from '../lib/tutor'
 import type { ChatMessage } from '../lib/types'
 import { newId } from '../pen/ink'
@@ -70,8 +70,8 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   const [by, setBy] = useState<By>(() => (routeOf() === 'device' ? 'device' : 'cloud')), who: By = here.size ? by : 'cloud'
   const [voice, setVoice] = useState(() => localStorage.getItem('akademiq-aka-voice') === 'on')
   const [listener, setListener] = useState<Listener | null>(null), [hearing, setHearing] = useState(false), [micNote, setMicNote] = useState('')
-  const spoken = useRef(new Set<string>()), talking = useRef<Listener | null>(null)
-  const list = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null), box = useRef<HTMLElement>(null), swipe = useSwipeDown(closeChat)
+  const spoken = useRef(new Set<string>()), talking = useRef<Saying | null>(null), [writing, setWriting] = useState(false)
+  const mic = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null), box = useRef<HTMLElement>(null), swipe = useSwipeDown(closeChat)
   // The newest conversation goes on until a new one is started.
   useEffect(() => { if (d && !id) setId(d.chats[0]?.id ?? newId()) }, [d, id])
   const chat = d?.chats.find(c => c.id === id), messages = chat?.messages ?? [], busy = s.busy.includes(courseId), error = s.error?.courseId === courseId ? s.error.text : '', mode: Mode = d?.notes?.mode ?? 'direct'
@@ -88,17 +88,24 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   const ask = (t: string) => { if (busy || !id || !t.trim()) return; setText(''); setMicNote(''); void askTutor({ courseId, chatId: id, text: t.trim(), quote: s.quote, spot, screen, by: who }) }
   // Speaking and hearing. What the browser hears stays there; what Whisper hears never leaves the device at all.
   const lang = speechLang(answerLang(d?.course)), onDevice = speechChoice() === 'device'
-  const stopHearing = () => { listener?.stop(); talking.current?.stop(); setListener(null); setHearing(false) }
+  const stopHearing = () => { listener?.stop(); talking.current?.cancel(); talking.current = null; setListener(null); setHearing(false) }
   useEffect(() => () => { stopHearing(); shutUp() }, [])
   const talk = async () => {
     setMicNote('')
-    if (hearing) { stopHearing(); return }
-    if (onDevice && sp.state === 'ready') {
-      setHearing(true)
+    if (talking.current) {
+      // The second tap: what was said until now is written down and asked.
+      const r = talking.current; talking.current = null
+      setHearing(false); setWriting(true)
       try {
-        const r = await record(), pcm = await r.stop(), said = await transcribe(pcm, answerLang(d?.course))
-        setHearing(false); if (said.trim()) ask(said.trim()); else setMicNote('Nothing understood.')
-      } catch (e) { setHearing(false); setMicNote((e as Error).message === 'NotAllowedError' ? 'The browser does not let aka hear. Allow the microphone for this site.' : 'Hearing on the device did not work. Try again, or use the browser to listen.') }
+        const said = await transcribe(await r.stop(), answerLang(d?.course))
+        if (said.trim()) ask(said.trim()); else setMicNote('Nothing understood.')
+      } catch { setMicNote('Hearing on the device did not work. Try again, or use the browser to listen.') }
+      setWriting(false)
+      return
+    }
+    if (hearing) { stopHearing(); return }
+    if (onDevice && sp.size) {
+      try { talking.current = await record(); setHearing(true); setTimeout(() => { if (talking.current) mic.current?.click() }, 60_000) } catch (e) { setMicNote((e as Error).name === 'NotAllowedError' ? 'The browser does not let aka hear. Allow the microphone for this site.' : 'No microphone was found.') }
       return
     }
     if (!canListen()) { setMicNote('This browser cannot hear by itself. Whisper tiny can be turned on in the settings.'); return }
@@ -135,14 +142,15 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
         {can && messages.length > 0 && !busy && !out && !s.quote && !text && <div className="aka-more" role="group" aria-label="Questions you could ask">{IDEAS[spot.kind].slice(0, 3).map(t => <button key={t} onClick={() => ask(t)}>{t}</button>)}</div>}
         {s.quote && <div className="aka-quote"><span>{s.quote}</span><button className="icon" aria-label="Remove the quoted text" onClick={dropQuote}><Icon name="close" size={16} /></button></div>}
         {can ? <form onSubmit={e => { e.preventDefault(); ask(text) }}><textarea ref={input} rows={1} maxLength={4000} aria-label="Your question" placeholder={s.quote ? 'What about it?' : 'Ask aka'} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !phone) { e.preventDefault(); ask(text) } }} />
-          {canListen() || speechReady() ? <button type="button" className={'icon' + (hearing ? ' on' : '')} aria-label={hearing ? 'Stop listening' : 'Say the question'} aria-pressed={hearing} title={onDevice && sp.state === 'ready' ? 'Heard by Whisper on this device' : 'Heard by the browser'} disabled={busy} onClick={() => void talk()}><Icon name="mic" size={18} /></button> : null}
+          {canListen() || sp.size ? <button ref={mic} type="button" className={'icon' + (hearing ? ' on' : '')} aria-label={hearing ? 'Stop listening' : 'Say the question'} aria-pressed={hearing} title={onDevice && sp.size ? 'Heard by Whisper on this device' : 'Heard by the browser'} disabled={busy || writing} onClick={() => void talk()}><Icon name="mic" size={18} /></button> : null}
           <button className="main icon" aria-label="Send" disabled={busy || !text.trim()}><Icon name="up" /></button></form> : <p>Sign in to talk to aka.</p>}
-        {hearing && <p className="fine" role="status">Listening …{onDevice && sp.state === 'ready' ? ' (on this device)' : ''}</p>}
+        {hearing && <p className="fine" role="status">{onDevice && sp.size ? 'Listening on this device. Tap the microphone again when you are done.' : 'Listening …'}</p>}
+        {writing && <p className="fine" role="status">Writing down what you said</p>}
         {micNote && <p className="bad" role="alert">{micNote}</p>}
         {onDevice && sp.state === 'loading' && <p className="fine" role="status">Getting Whisper tiny: {sp.of ? `${sp.got} of ${sp.of} MB` : Math.round(sp.progress * 100) + ' %'}. Keep this page open.</p>}
         <div className="aka-set"><button className="aka-eye" aria-pressed={screen} title={screen ? 'aka sees the text, page and handwriting on your screen when you ask' : 'aka does not see your screen'} onClick={() => { setScreen(!screen); try { localStorage.setItem('akademiq-aka-screen', screen ? 'off' : 'on') } catch { /* private mode */ } }}><Icon name={screen ? 'eye' : 'eyeoff'} size={18} />{screen ? 'Sees your screen' : 'Screen is off'}</button>
           {here.size && <select aria-label="Which AI answers" value={by} onChange={e => setBy(e.target.value as By)}><option value="cloud">Cloud</option><option value="device">This device ({MODELS[here.size].name})</option></select>}
-          {(canListen() || speechReady()) && <select aria-label="Where the voice comes from" value={speechChoice()} onChange={e => { const c = e.target.value as 'browser' | 'device'; chooseSpeech(c); if (c === 'device' && !speechReady()) void turnOnSpeech() }}><option value="browser">Voice: browser</option><option value="device">{speechReady() ? 'Voice: on this device (Whisper)' : `Voice: this device (${SPEECH.tiny.mb} MB)`}</option></select>}
+          {(canListen() || sp.size) && <select aria-label="Where the voice comes from" value={speechChoice()} onChange={e => { const c = e.target.value as 'browser' | 'device'; chooseSpeech(c); if (c === 'device' && !speechReady()) void turnOnSpeech() }}><option value="browser">Voice: browser</option><option value="device">{sp.size ? 'Voice: on this device (Whisper)' : `Voice: this device (${SPEECH.tiny.mb} MB)`}</option></select>}
           <button className="aka-eye" aria-pressed={voice} title={voice ? 'aka reads the answers out loud' : 'aka stays silent'} onClick={() => setVoice(!voice)}><Icon name={voice ? 'sound' : 'soundoff'} size={18} />{voice ? 'Reads out loud' : 'Silent'}</button>
           <span className="fine">{who === 'cloud' ? <Left /> : 'Knows less, cannot see images'}</span></div>
       </footer></>}

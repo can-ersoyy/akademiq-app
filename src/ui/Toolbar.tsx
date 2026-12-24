@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { setTools, useTools } from '../pen/tools'
 import { Icon } from './bits'
 import { PenSettings } from './Settings'
@@ -12,7 +12,7 @@ export const MARKS = ['#ffd500', '#7be07b', '#ff9ec4', '#8fd3ff']
 const NAMES: Record<string, string> = { '#1b2a6b': 'Blue', '#14171f': 'Black', '#c4162a': 'Red', '#0a7a4b': 'Green', '#7a3db8': 'Purple', '#0f7c8a': 'Teal', '#d6336c': 'Magenta', '#8a5a2b': 'Brown', '#6b7280': 'Grey', '#ffd500': 'Yellow', '#7be07b': 'Light green', '#ff9ec4': 'Pink', '#8fd3ff': 'Light blue' }
 export const colourName = (c: string) => NAMES[c] ?? 'Own colour'
 
-export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onFit: () => void }) {
+export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit, extra }: { /** More buttons, for pages that can keep more than writing. */ extra?: ReactNode; canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onFit: () => void }) {
   const t = useTools()
   const [settings, setSettings] = useState(false)
   const [box, setBox] = useState(false)
@@ -28,6 +28,7 @@ export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit }: { canUndo: 
     {t.tool !== 'lasso' && <label className="size" title="Size"><input type="range" aria-label="Size" min={pen ? 1 : mark ? 8 : 6} max={pen ? 12 : mark ? 40 : 44} step={pen ? 0.2 : 1} value={pen ? t.width : mark ? t.markerWidth : t.eraserSize} onChange={e => { const v = Number(e.target.value); setTools(pen ? { width: v } : mark ? { markerWidth: v } : { eraserSize: v }) }} /></label>}
     {mark && <button className="text" aria-pressed={t.markerStraight} onClick={() => setTools({ markerStraight: !t.markerStraight })}>Straight</button>}
     <span className="grow" />
+    {extra && <div className="group" role="group" aria-label="Add something">{extra}</div>}
     <div className="group">
       <button className="icon" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><Icon name="undo" /></button>
       <button className="icon" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><Icon name="redo" /></button>

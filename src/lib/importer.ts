@@ -359,7 +359,7 @@ async function finish(courseId: string, step: Step, same: () => void, result: Im
   }
 
   step('Matching solutions', 0.96)
-  const all = (await db.list('file', courseId)).filter(f => !f.deleted && !f.replacedBy), was = new Map(all.map(f => [f.id, `${f.category} ${f.forId}`]))
+  const all = (await db.list('file', courseId)).filter(f => !f.deleted && !f.replacedBy && f.category !== 'note'), was = new Map(all.map(f => [f.id, `${f.category} ${f.forId}`]))
   matchAll(all)
   for (const f of all) if (`${f.category} ${f.forId}` !== was.get(f.id)) { same(); await db.update('file', f.id, x => (`${x!.category} ${x!.forId}` === was.get(f.id) && !x!.sortedByHand ? { ...x!, category: f.category, forId: f.forId } : x!)) }
   const { title, lang } = job.guess

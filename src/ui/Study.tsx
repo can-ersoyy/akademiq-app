@@ -27,6 +27,9 @@ import { Lecture } from './Lecture'
 import { shownOf, zipTexts, type Shown } from '../lib/translate'
 import { isRtl } from '../lib/languages'
 import { SavedMark } from './Saved'
+import { AddButtons, NotesPane, RecordingNow, Snipper } from './Notes'
+import { addPicture, startRecording, voicesOf } from '../lib/notes'
+import { setTools } from '../pen/tools'
 import { Looks, ThemeButton } from './Theme'
 import { LanguageButton } from './Languages'
 import { useWriter } from './Generate'
@@ -190,6 +193,23 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     setBusy('')
   }
   const [making, setMaking] = useState(false)
+  // Pictures, screenshots and recordings.
+  const voices = voicesOf(files, problem.key).length, [snipping, setSnipping] = useState(false)
+  const put = useCallback(async (b: Blob) => {
+    setError(''); setSnipping(false)
+    try {
+      const pic = await addPicture(course.id, b)
+      // The lasso holds the new picture, so that it can be moved right away.
+      setTools({ tool: 'lasso' }); setView('work')
+      if (!right?.addPicture(pic.sha, pic.w, pic.h)) setError('Your paper is not ready yet. Try again in a moment.')
+    } catch (e) { setError((e as Error).message === 'picture' ? 'This picture could not be opened. Try a JPEG or PNG.' : `The picture could not be saved. ${db.why(e)}`) }
+  }, [course.id, right])
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => { if (/input|textarea/i.test((e.target as HTMLElement)?.tagName ?? '')) return; const f = [...(e.clipboardData?.files ?? [])].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); void put(f) } }
+    addEventListener('paste', paste); return () => removeEventListener('paste', paste)
+  }, [put])
+  const record = () => { setTab('notes'); setView('problem'); void startRecording(course.id, problem.key) }
+  const adding = (names?: boolean) => <AddButtons names={names} onPicture={b => { setMenu(false); void put(b) }} onSnip={() => { setMenu(false); setSnipping(true) }} onRecord={() => { setMenu(false); record() }} />
   const exportPdf = async () => {
     setMaking(true); setError('')
     try {
@@ -245,13 +265,13 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const home = pageOf(cameFrom() || list), leave = () => back(list, true), backTo = home.includes('/t/') ? 'Back to the topic' : home === `/c/${course.id}` ? 'Back to the course' : 'Back'
   const step = (p: Problem) => go(link(p, topicId && problems.includes(p) ? topicId : undefined), true), nameOf = (p: Problem) => `${p.file.id === file.id ? '' : shown.name(p.file) + ', '}${p.marker.label} ${shown.marker(p.file, p.marker)}`.trim()
   const next = at < problems.length - 1 ? null : open ? <button className="end" title={`Next open problem: ${nameOf(open)}`} aria-label={`Next open problem: ${nameOf(open)}`} onClick={() => step(open)}>{phone ? 'Next open problem' : 'Next open'}<Icon name="next" size={18} /></button> : finished && <button className="end" onClick={leave}>{backTo}</button>
-  const tabs: [string, string][] = [['problem', 'Problem'], ...(practice ? [] : [['sheet', file.category === 'exam' ? 'Whole exam' : file.part ? 'Whole chapter' : 'Whole sheet'] as [string, string]]), ['solution', 'Solution'], ...(plan?.topics.length ? [['lecture', 'Lecture'] as [string, string]] : []), ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
+  const tabs: [string, string][] = [['problem', 'Problem'], ...(practice ? [] : [['sheet', file.category === 'exam' ? 'Whole exam' : file.part ? 'Whole chapter' : 'Whole sheet'] as [string, string]]), ['solution', 'Solution'], ...(plan?.topics.length ? [['lecture', 'Lecture'] as [string, string]] : []), ['notes', voices ? `Voice notes (${voices})` : 'Voice notes'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
   // The original decides what there is to read, the translation only how it reads.
   const read = useMemo(() => typeset && shown.typeset(typeset), [typeset, shown]), tongue = read !== typeset ? '@' + shown.lang : '', title = `${marker.label} ${shown.marker(file, marker)}`.trim()
   const both = !!course.side && !!shown.lang && !!read && (tab === 'problem' || tab === 'solution')
   const written = (tab === 'problem' && read?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && read?.solution) || ''
   const reading = !!written && (practice || !(original ?? typeset!.doubt))
-  const text = reading || tab === 'check' || tab === 'lecture' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
+  const text = reading || tab === 'check' || tab === 'lecture' || tab === 'notes' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
   const toggleHint = () => { if (tip) { setTip(false); setAsking('') } else if (given?.list.length) setTip(true); else void hint() }
   const markDone = () => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }
   const undoing = { canUndo: h.undo, canRedo: h.redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
@@ -274,11 +294,12 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       {!narrow && <><button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
       <ThemeButton /><QuotaPill /></>}
       <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button></>}
+      <RecordingNow />
       <AkaButton courseId={course.id} />
       {!phone &&       <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button>}
       {narrow && <button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button>}
     </header>
-    {!phone && <Toolbar {...undoing} onFit={() => { left?.fit(); right?.fit() }} />}
+    {!phone && <Toolbar {...undoing} onFit={() => { left?.fit(); right?.fit() }} extra={adding()} />}
     <div role="status">{error ? <div className="note error">{error}<button className="text" onClick={() => setError('')}>Close</button></div> : busy ? <span className="unseen">{busy === 'check' ? 'Checking your work' : busy === 'hint' ? 'Thinking of a hint' : 'Writing the solution'}</span> : said && <span className="unseen">{said}</span>}</div>
     <div className="panes" ref={box}>
       <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
@@ -292,6 +313,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
         {!text && !practice && <Board label={tab === 'solution' ? 'Pages of the solution' : 'Pages of the sheet. You can write on them'} pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
+        {tab === 'notes' && <NotesPane course={course} problem={problem.key} title={title} />}
         {tab === 'lecture' && plan && <Lecture course={course} plan={plan} shown={shown} topic={lecture} size={size} onTopic={setChosen} tools={!phone && <>{easier}{sizes}<LanguageButton course={course} /></>} />}
         {tab === 'check' && <Explain place={`${problem.key}/check`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}` }}><Checks list={checks ?? []} points={marker.points} marker={marker.id} exams={exams ?? []} /></Explain>}
         {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAgain={how => void solve(how.by, how.model)} onAsk={() => void solve()} ask={asking === 'solve' && <Which device="Works offline. Often makes mistakes in longer problems." onPick={by => void solve(by)} />} />}
@@ -299,17 +321,19 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {!phone && tips}
       </section>
       {!phone && grip}
-      <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')}><Board label="Your paper" pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} /></section>
+      <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={e => { const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); void put(f) } }}><Board label="Your paper" pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} /></section>
       {phone && tips}
     </div>
     {phone && <PhoneBottom view={view} onView={setView} tools={(view === 'work' || !text) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>
       <button className="icon hint-icon" aria-label="Hint" aria-pressed={tip} disabled={!!busy} onClick={toggleHint}><Icon name="bulb" /></button>
       <button className="main" disabled={!!busy || !inked} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</button></PhoneBottom>}
+    {snipping && <Snipper onClose={() => setSnipping(false)} onPaper={b => void put(b)} />}
     {menu && <Sheet title={title} onClose={() => setMenu(false)}>
       {phone && <div className="menu-step"><button aria-label="Previous problem" disabled={at < 1} onClick={() => step(problems[at - 1])}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span>{next ?? <button aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])}>Next<Icon name="next" size={18} /></button>}</div>}
       <button onClick={() => { markDone(); setMenu(false) }}><Icon name="check" size={18} />{done ? 'Not done yet' : 'Mark done'}</button>
       {written && !practice && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
       {!practice && <button onClick={() => { setMenu(false); void exportPdf() }}><Icon name="file" size={18} />Export with your work as PDF</button>}
+      {phone && adding(true)}
       {quota && <div className="menu-step"><span>Cloud AI today</span><QuotaPill /></div>}
       <div className="menu-step"><span>Language</span><LanguageButton course={course} /></div>
       {(reading || tab === 'lecture') && <div className="menu-step"><span>Text size</span>{sizes}</div>}

@@ -25,7 +25,7 @@ export function find(q: string, what: { courseId: string; plan?: PlanRec; lesson
     if (i >= 0 || s >= 0) out.push({ rank: i >= 0 ? 0 : 1, kind: 'topic', title: t.title, sub: i >= 0 ? t.summary.slice(0, 90) : around(t.summary, s), href: `#/c/${what.courseId}/t/${t.id}` })
   }
   for (const t of what.terms) { const i = plain(t.term).indexOf(needle), s = plain(t.text).indexOf(needle); if (i >= 0 || s >= 0) out.push({ rank: 2, kind: 'term', title: t.term, sub: i >= 0 ? head(t.text) : around(t.text, s), href: `#/c/${what.courseId}` }) }
-  for (const f of what.files) if (!f.deleted && !f.replacedBy) { const i = plain(f.name).indexOf(needle); if (i >= 0) out.push({ rank: 1, kind: 'file', title: pretty(f.name), sub: f.folder.replace(/\//g, ' / '), href: `#/c/${what.courseId}/f/${f.id}` }) }
+  for (const f of what.files) if (!f.deleted && !f.replacedBy && f.category !== 'note') { const i = plain(f.name).indexOf(needle); if (i >= 0) out.push({ rank: 1, kind: 'file', title: pretty(f.name), sub: f.folder.replace(/\//g, ' / '), href: `#/c/${what.courseId}/f/${f.id}` }) }
   for (const t of what.typesets) {
     const p = plain(t.text).indexOf(needle), s = plain(t.solution).indexOf(needle), at = p >= 0 ? p : s
     if (at < 0) continue

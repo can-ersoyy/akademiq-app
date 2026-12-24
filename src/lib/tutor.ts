@@ -94,7 +94,7 @@ export async function gather(course: CourseRec, spot: Spot, question: string, be
   await flush()
   const id = course.id
   const [plan, lessons, typeset, all, progress, checks, times, attempts, terms, notes] = await Promise.all([db.get('plan', id), db.list('lesson', id), db.list('typeset', id), db.list('file', id), db.list('progress', id), db.list('check', id), db.list('time', id), db.list('attempt', id), db.list('term', id), db.get('notes', id)])
-  const files = all.filter(f => !f.deleted).sort((a, b) => a.order - b.order), problems = files.filter(f => !f.replacedBy && (f.category === 'exercise' || f.category === 'exam')).flatMap(problemsOf)
+  const files = all.filter(f => !f.deleted && f.category !== 'note').sort((a, b) => a.order - b.order), problems = files.filter(f => !f.replacedBy && (f.category === 'exercise' || f.category === 'exam')).flatMap(problemsOf)
   const texts = new Map(typeset.map(t => [t.id, t])), status = new Map(progress.map(p => [p.id, p.status])), newest = new Map<string, (typeof checks)[number]>()
   for (const c of counted(checks, attempts)) if ((newest.get(c.problemId)?.at ?? 0) < c.at) newest.set(c.problemId, c)
   const links = new Map<string, string>(), out: string[] = [], images: string[] = [], labels: string[] = [], saw: string[] = []
@@ -121,6 +121,7 @@ export async function gather(course: CourseRec, spot: Spot, question: string, be
       add('WHERE THE STUDENT IS', `Working on ${tag(p)}: ${nameOf(p)}${p.marker.points ? `, ${p.marker.points} points` : ''}. Status: ${done[status.get(p.key) ?? 'open'] || 'not started'}.`, topic && `It belongs to topic T${plan!.topics.indexOf(topic) + 1}: ${topic.title}`)
       add('THE PROBLEM', good && cut(plain(good.text), 6000)); add(isPractice(p.file) ? 'MODEL SOLUTION, written by AI, can be wrong. Do not give it away unasked' : 'OFFICIAL SOLUTION. Do not give it away unasked', good?.solution && cut(plain(good.solution), 6000)); add('SOLUTION WRITTEN BY AI, can be wrong', own && cut(own.text, 4000))
       add('HINTS THE STUDENT ALREADY HAS', ...hints.slice(-4).map(h => `- ${h.text.slice(0, 500)}`))
+      add('VOICE NOTES OF THE STUDENT on this problem, written down by a small model that mishears', ...all.filter(f => !f.deleted && f.voice?.problem === p.key && f.voice.text).slice(-4).map(f => `- ${cut(f.voice!.text!, 1200)}`))
       add('LAST CHECK OF THE HANDWRITING', last && `${last.score} of 5. ${last.summary}`, ...(last?.wrong ?? []).slice(0, 6).map(w => `- ${w.what} Fix: ${w.fix}`))
       saw.push(p.index < 0 ? pretty(p.file.name) : `Problem ${p.marker.label}`.trim()); brief = `The student works on this problem:\n${good ? cut(plain(good.text), 1500) : nameOf(p)}`
       if (screen && !a) {

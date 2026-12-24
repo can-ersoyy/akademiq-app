@@ -350,6 +350,12 @@ describe('the paper', () => {
     const { s, host } = make(); line(host, 100, 100); s.sel = { page: s.pages[0], strokes: [...strokes(s)] }; s.recolourSelection('#c4162a'); s.resizeSelection(2)
     const [a] = strokes(s); expect([a.c, a.p.at(-3)! - a.p[0]]).toEqual(['#c4162a', 1000]); s.undo(); s.undo(); expect(strokes(s)).toHaveLength(1); expect(strokes(s)[0].c).toBe('#1b2a6b')
   })
+  it('a picture lies on the paper, keeps its shape, and the eraser spares it', async () => {
+    const { s, host } = make(); expect(s.addPicture('sha', 900, 600)).toBe(true); const [p] = strokes(s); expect([p.t, p.img, s.sel.strokes.length]).toEqual(['image', 'sha', 1])
+    expect((p.p[3] - p.p[0]) / (p.p[4] - p.p[1])).toBeCloseTo(1.5, 2); s.setPages([{ ...P, key: K }, { ...P, key: K + 'b' }], true); expect(s.sel.strokes).toHaveLength(1)
+    app.setTools({ tool: 'eraser', eraseWhole: true }); at(host, 'down', 500, 380); at(host, 'move', 560, 420); at(host, 'up', 560, 420); expect(strokes(s)).toHaveLength(1)
+    s.undo(); expect(strokes(s)).toHaveLength(0); s.redo(); await app.ink.flush(); expect((await saved()).strokes[0].img).toBe('sha'); s.destroy()
+  })
   it('the eraser can leave everything but the highlighter alone', () => {
     const { s, host } = make(); line(host, 100, 100); app.setTools({ tool: 'marker' }); line(host, 100, 100); app.setTools({ tool: 'eraser', eraseWhole: true, eraseMarker: true })
     at(host, 'down', 120, 60); at(host, 'move', 120, 140); at(host, 'up', 120, 140); expect(strokes(s).map(x => x.t)).toEqual(['pen'])

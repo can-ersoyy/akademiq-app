@@ -18,7 +18,7 @@ export interface Bundle { v: number; rows: { kind: string; id: string; courseId:
 /** Gathers the course and puts it up. Returns the key for the link. */
 export async function makeShare(courseId: string): Promise<string> {
   const mine = (r: { kind: string; courseId: string; id: string }) => r.courseId === courseId || (r.kind === 'course' && r.id === courseId)
-  const rows = (await db.allRows()).filter(r => mine(r) && KEEP.has(r.kind))
+  const rows = (await db.allRows()).filter(r => mine(r) && KEEP.has(r.kind) && !(r.kind === 'file' && (r.data as { category?: string }).category === 'note'))
   if (!rows.some(r => r.kind === 'course')) throw new Error('nocourse')
   const files: Bundle['files'] = []
   for (const sha of new Set(rows.filter(r => r.kind === 'file' && !(r.data as { deleted?: boolean }).deleted).map(r => (r.data as { sha?: string }).sha ?? ''))) {

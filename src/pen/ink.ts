@@ -2,6 +2,7 @@ import getStroke, { type StrokeOptions } from 'perfect-freehand'
 import type { InkRec, Nib, Stroke } from '../lib/types'
 import * as db from '../lib/db'
 import { syncSoon } from '../lib/sync'
+import { paintPicture } from './pictures'
 
 export const newId = () => { const b = crypto.getRandomValues(new Uint8Array(9)); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_') }
 
@@ -47,6 +48,7 @@ export function outline(s: Stroke, simulate = false): Path2D {
   const pts: [number, number, number][] = []
   for (let i = 0; i < s.p.length; i += 3) pts.push([s.p[i] / 10, s.p[i + 1] / 10, s.p[i + 2] / 100])
   const path = new Path2D()
+  if (s.t === 'image') { const [[x0, y0], [x1, y1]] = pts; path.moveTo(x0, y0); path.lineTo(x1, y0); path.lineTo(x1, y1); path.lineTo(x0, y1); path.closePath(); return path }
   if (isLine(s)) {
     if (pts.length === 1) path.arc(pts[0][0], pts[0][1], s.w / 4, 0, 7)
     else pts.forEach(([x, y], i) => { if (i) path.lineTo(x, y); else path.moveTo(x, y) })
@@ -79,6 +81,7 @@ export function shapeOf(s: Stroke): Shape {
 /** Colour of everything written after the time of an exam was up. */
 export const LATE = '#c2570c'
 export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, path = shapeOf(s).path) {
+  if (s.t === 'image') return paintPicture(ctx, s)
   const colour = s.late && s.t === 'pen' ? LATE : s.c
   ctx.fillStyle = s.t === 'pen' && s.n === 'pencil' ? grain(ctx, colour) : colour
   if (isLine(s)) { ctx.strokeStyle = colour; layInk(ctx, s, path); return }
@@ -110,6 +113,8 @@ function segsCross(ax: number, ay: number, bx: number, by: number, cx: number, c
  * null: it missed. Otherwise the remaining pieces, none if everything went.
  */
 export function eraseFrom(s: Stroke, ax: number, ay: number, bx: number, by: number, r: number, whole: boolean): Stroke[] | null {
+  // Pictures are removed with the lasso, so that nobody rubs one away while correcting the writing on it.
+  if (s.t === 'image') return null
   const c = shapeOf(s)
   if (Math.max(ax, bx) + r < c.x0 || Math.min(ax, bx) - r > c.x1 || Math.max(ay, by) + r < c.y0 || Math.min(ay, by) - r > c.y1) return null
   const reach = r + s.w * 0.3

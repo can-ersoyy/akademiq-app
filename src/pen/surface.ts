@@ -8,6 +8,7 @@ import { PressWatch } from './press'
 import { onTools, tools } from './tools'
 import { boxOf, lassoed, moved, recognise, scaled, shapePoints, straighten } from './shapes'
 import { markLine } from '../lib/marks'
+import { onPicture, picturesReady } from './pictures'
 
 export interface PageSpec {
   /** Ink record this page writes to. */
@@ -85,7 +86,7 @@ export class Surface {
   /** The lasso: the loop being drawn, the strokes it caught, and the moving of them. */
   private lasso: { id: number; type: string; page: Page; ring: [number, number][] } | null = null
   private sel: { page: Page; strokes: Stroke[] } | null = null
-  private dragSel: { id: number; type: string; page: Page; origin: Stroke[]; from: { x: number; y: number }; dx: number; dy: number } | null = null
+  private dragSel: { id: number; type: string; page: Page; origin: Stroke[]; from: { x: number; y: number }; dx: number; dy: number; /** Pulled at its corner: how much larger it gets, and the box it had. */ grow?: { f: number; box: [number, number, number, number] } } | null = null
   /** The marks of the newest check, drawn on the paper itself. Each mark names its page and crop, and is placed when drawn. */
   private overlay: { key: string; band?: [number, number]; mark: CheckMark }[] = []
 
@@ -114,7 +115,7 @@ export class Surface {
     on('touchstart', e => e.preventDefault(), { passive: false })
     const ro = new ResizeObserver(() => this.resize())
     ro.observe(host)
-    this.off.push(() => ro.disconnect(), onTools(() => { if (tools().tool !== 'lasso' && (this.sel || this.lasso || this.dragSel)) { this.lasso = null; this.dragSel = null; this.sel = null; this.tellSel(); this.clearLive() } this.redraw() }), onChange((kind, id) => { if (kind === 'ink') void this.reload(id) }))
+    this.off.push(() => ro.disconnect(), onPicture(() => this.redraw()), onTools(() => { if (tools().tool !== 'lasso' && (this.sel || this.lasso || this.dragSel)) { this.lasso = null; this.dragSel = null; this.sel = null; this.tellSel(); this.clearLive() } this.redraw() }), onChange((kind, id) => { if (kind === 'ink') void this.reload(id) }))
     this.resize()
   }
 
@@ -145,7 +146,8 @@ export class Surface {
     if (this.stroke) { const p = same(this.stroke.page); if (p) this.stroke.page = p; else this.finishStroke() }
     if (this.eraser) { const p = same(this.eraser.page); if (p) this.eraser.page = p; else this.finishErase() }
     this.sharp = []
-    this.lasso = null; this.dragSel = null; if (this.sel) { this.sel = null; this.tellSel() }
+    // A selection also stays with its page: writing on the last page adds a new one behind it.
+    this.lasso = null; this.dragSel = null; if (this.sel) { const p = keepView && same(this.sel.page); if (p) this.sel.page = p; else { this.sel = null; this.tellSel() } }
     if (!this.stroke && !this.eraser) this.clearLive()
     if (!keepView) { this.undoStack = []; this.redoStack = []; this.report(); this.fitted = false; this.fit() }
     for (const k of new Set(this.pages.map(p => p.key))) void this.reload(k)
@@ -273,7 +275,8 @@ export class Surface {
       c.setTransform(k, 0, 0, k, v.x * d, (v.y + (p.top - p.cut * p.s) * v.k) * d)
       const y0 = -(v.y + (p.top - p.cut * p.s) * v.k) / (v.k * p.s), y1 = y0 + this.size.h / (v.k * p.s)
       const x0 = -v.x / (v.k * p.s), x1 = x0 + this.size.w / (v.k * p.s)
-      for (const s of p.strokes) { const b = shapeOf(s); if (b.y1 > y0 && b.y0 < y1 && b.x1 > x0 && b.x0 < x1) paintStroke(c, s, b.path) }
+      // Pictures lie under the writing, whenever they were added.
+      for (const under of [true, false]) for (const s of p.strokes) { if ((s.t === 'image') !== under) continue; const b = shapeOf(s); if (b.y1 > y0 && b.y0 < y1 && b.x1 > x0 && b.x0 < x1) paintStroke(c, s, b.path) }
       // The marks of the check, over the writing: one line each, with its note beside where it begins.
       const band = [p.y0 ?? 0, p.y1 ?? 1] as [number, number], u = p.w / 1000
       for (const o of this.overlay) {
@@ -394,6 +397,7 @@ export class Surface {
     if (tools().tool === 'eraser' || button) return this.startErase(e, page, x, y)
     if (tools().tool === 'lasso' && !button) {
       this.capture(e)
+      if (this.sel && this.sel.page.key === page.key && this.onCorner(x, y)) return void (this.dragSel = { id: e.pointerId, type: e.pointerType, page: this.sel.page, origin: [...this.sel.strokes], from: { x: 0, y: 0 }, dx: 0, dy: 0, grow: { f: 1, box: boxOf(this.sel.strokes)! } })
       if (this.sel && this.sel.page.key === page.key && this.onSel(page, x, y)) return void (this.dragSel = { id: e.pointerId, type: e.pointerType, page: this.sel.page, origin: [...this.sel.strokes], from: this.toPage(this.sel.page, x, y, true), dx: 0, dy: 0 })
       if (this.sel) { this.sel = null; this.tellSel(); this.clearLive() }
       const q = this.toPage(page, x, y, true)
@@ -446,7 +450,7 @@ export class Surface {
     const events = e.getCoalescedEvents?.() ?? []
     if (!events.length) events.push(e)
     if (this.lasso?.id === e.pointerId) { for (const c of events) this.lassoTo(c); return this.drawLasso() }
-    if (this.dragSel?.id === e.pointerId) { for (const c of events) { const q = this.at(c), r = this.toPage(this.dragSel.page, q.x, q.y, true); this.dragSel.dx = Math.round((r.x - this.dragSel.from.x) * 10); this.dragSel.dy = Math.round((r.y - this.dragSel.from.y) * 10) } return this.drawMoved() }
+    if (this.dragSel?.id === e.pointerId) { for (const c of events) { const q = this.at(c), r = this.toPage(this.dragSel.page, q.x, q.y, true), g = this.dragSel.grow; if (g) { const [x0, y0, x1, y1] = g.box, w = x1 - x0, h = y1 - y0; g.f = Math.max(0.1, Math.min(this.room(this.dragSel.page, g.box), ((r.x * 10 - 50 - x0) * w + (r.y * 10 - 50 - y0) * h) / Math.max(1, w * w + h * h))); continue } this.dragSel.dx = Math.round((r.x - this.dragSel.from.x) * 10); this.dragSel.dy = Math.round((r.y - this.dragSel.from.y) * 10) } return this.drawMoved() }
     if (this.stroke?.id === e.pointerId) {
       for (const c of events) {
         if (this.eraser) { const q = this.at(c); this.eraseTo(q.x, q.y) } else if (this.stroke) this.sample(c)
@@ -628,6 +632,13 @@ export class Surface {
     const sel = this.sel!, q = this.toPage(page, x, y, true), [x0, y0, x1, y1] = boxOf(sel.strokes)!
     return q.x * 10 >= x0 - 30 && q.x * 10 <= x1 + 30 && q.y * 10 >= y0 - 30 && q.y * 10 <= y1 + 30
   }
+  /** The square at the lower right corner of the selection. */
+  private onCorner(x: number, y: number): boolean {
+    const { page, strokes } = this.sel!, [, , x1, y1] = boxOf(strokes)!, k = this.view.k * page.s
+    return Math.hypot(this.view.x + (x1 / 10 + 5) * k - x, this.view.y + page.top * this.view.k + (y1 / 10 + 5 - page.cut) * k - y) < 24
+  }
+  /** How much larger something can get from its upper left corner without leaving the page. */
+  private room(p: Page, b: [number, number, number, number]) { return Math.min((p.w * 10 - b[0]) / Math.max(1, b[2] - b[0]), ((p.cut + p.vh / p.s) * 10 - b[1]) / Math.max(1, b[3] - b[1])) }
   private lassoTo(e: PointerEvent) {
     const l = this.lasso!, { x, y } = this.at(e)
     if (this.pageAt(x, y) !== l.page) return
@@ -637,7 +648,9 @@ export class Surface {
   private endLasso() {
     const l = this.lasso
     this.lasso = null; this.sel = null
-    if (l && l.ring.length >= 3) {
+    const tap = l && l.ring.length < 3 ? l.page.strokes.filter(s => { const b = boxOf([s])!, [x, y] = l.ring[0]; return s.t === 'image' && x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] }).at(-1) : undefined
+    if (tap) this.sel = { page: l!.page, strokes: [tap] }
+    else if (l && l.ring.length >= 3) {
       const got = l.page.strokes.filter(s => lassoed(s, l.ring))
       if (got.length) this.sel = { page: l.page, strokes: got }
     }
@@ -669,21 +682,25 @@ export class Surface {
     const [x0, y0, x1, y1] = boxOf(sel.strokes)!.map(n => n / 10)
     c.strokeStyle = '#3b7cff'; c.lineWidth = 1.4 / k; c.setLineDash([8 / k, 6 / k])
     c.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10)
+    const a = 7 * this.dpr / k
+    c.setLineDash([]); c.fillStyle = '#fff'; c.fillRect(x1 + 5 - a, y1 + 5 - a, 2 * a, 2 * a); c.strokeRect(x1 + 5 - a, y1 + 5 - a, 2 * a, 2 * a)
     c.restore()
   }
+  private placed(d: NonNullable<Surface['dragSel']>, s: Stroke) { return d.grow ? scaled(s, d.grow.f, d.grow.box[0], d.grow.box[1]) : moved(s, d.dx, d.dy) }
   private drawMoved() {
     const d = this.dragSel
     if (!d) return
+    this.clearLive()
     const c = this.layer(d.page)
-    for (const s of d.origin) paintStroke(c, moved(s, d.dx, d.dy))
+    for (const s of d.origin) paintStroke(c, this.placed(d, s))
     c.restore()
   }
   private endMove() {
     const d = this.dragSel
     this.dragSel = null
-    if (!d || (!d.dx && !d.dy)) { this.clearLive(); this.drawSel(); return }
+    if (!d || (d.grow ? Math.abs(d.grow.f - 1) < 0.01 : !d.dx && !d.dy)) { this.clearLive(); this.drawSel(); return }
     // A moved stroke gets a new id: the old one counts as erased, and the record keeps one stroke per id.
-    const next = d.origin.map(s => ({ ...moved(s, d.dx, d.dy), id: newId(), at: Date.now() }))
+    const next = d.origin.map(s => ({ ...this.placed(d, s), id: newId(), at: Date.now() }))
     const ids = new Set(d.origin.map(s => s.id))
     for (const p of this.pages) if (p.key === d.page.key) p.strokes = [...p.strokes.filter(s => !ids.has(s.id)), ...next]
     this.commit({ page: d.page.key, add: next, del: [...d.origin] }, true)
@@ -709,14 +726,27 @@ export class Surface {
     this.clearLive(); this.redraw(); this.tellSel(); this.drawSel()
   }
   /** Highlighter keeps its own colours. */
-  recolourSelection(c: string) { this.replaceSelection(s => (s.t === 'marker' ? s : { ...s, c })) }
+  recolourSelection(c: string) { this.replaceSelection(s => (s.t === 'pen' ? { ...s, c } : s)) }
   resizeSelection(f: number) {
     const b = this.sel && boxOf(this.sel.strokes)
     if (!b) return
     // From the upper left corner, and never beyond the page.
-    const p = this.sel!.page, most = Math.min((p.w * 10 - b[0]) / Math.max(1, b[2] - b[0]), ((p.cut + p.vh / p.s) * 10 - b[1]) / Math.max(1, b[3] - b[1])), k = Math.min(f, most)
+    const k = Math.min(f, this.room(this.sel!.page, b))
     if (f > 1 && k < 1.01) return
     this.replaceSelection(s => scaled(s, k, b[0], b[1]))
+  }
+  /** Puts a picture in the middle of what can be seen, and selects it, so that it can be moved and resized at once. */
+  addPicture(img: string, w: number, h: number): boolean {
+    const cx = this.size.w / 2, cy = this.size.h / 2, page = this.pageAt(cx, cy) ?? this.pageNear(cy)
+    if (!page || this.locked) return false
+    this.finishStroke(); this.finishErase()
+    const high = page.vh / page.s, k = Math.min((page.w * 0.6) / w, (high * 0.6) / h, 1.2), pw = w * k, ph = h * k, q = this.toPage(page, cx, cy)
+    const x = Math.min(page.w - pw - 10, Math.max(10, q.x - pw / 2)), y = Math.min(page.cut + high - ph - 10, Math.max(page.cut + 10, q.y - ph / 2)), n = (v: number) => Math.round(v * 10)
+    const s: Stroke = { id: newId(), t: 'image', img, c: '', w: 0, p: [n(x), n(y), 50, n(x + pw), n(y + ph), 50], ...(this.late ? { late: true } : {}), at: Date.now() }
+    this.commit({ page: page.key, add: [s], del: [] })
+    this.sel = { page, strokes: [s] }
+    this.clearLive(); this.redraw(); this.tellSel()
+    return true
   }
   deleteSelection() {
     const sel = this.sel
@@ -798,6 +828,7 @@ export class Surface {
 
 /** Draws one page region with its ink into a JPEG, for the AI check. */
 export async function snapshot(p: PageSpec, strokes: Stroke[], width = 1200): Promise<string> {
+  await picturesReady(strokes)
   const y0 = p.y0 ?? 0, y1 = p.y1 ?? 1, scale = width / p.w
   const cv = document.createElement('canvas')
   cv.width = width; cv.height = Math.max(1, Math.round((y1 - y0) * p.h * scale))
@@ -808,6 +839,6 @@ export async function snapshot(p: PageSpec, strokes: Stroke[], width = 1200): Pr
     await page.render({ canvas: cv, viewport: page.getViewport({ scale, offsetY: -y0 * p.h * scale }) }).promise
   }
   c.setTransform(scale, 0, 0, scale, 0, -y0 * p.h * scale)
-  for (const s of strokes) paintStroke(c, s)
+  for (const under of [true, false]) for (const s of strokes) if ((s.t === 'image') === under) paintStroke(c, s)
   return cv.toDataURL('image/jpeg', 0.82).split(',')[1]
 }

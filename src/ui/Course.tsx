@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
+import { isNote } from '../lib/notes'
 import { isPractice, pretty, problemsOf } from '../lib/course'
 import { deleteCourse, keepOffline, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
@@ -32,7 +33,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
     for (const c of checks) if ((best.get(c.problemId)?.at ?? 0) < c.at) best.set(c.problemId, c)
     // The points of an exam are known exactly. The check only holds them on the scale to 5.
     const exact = new Map([...best.values()].flatMap(c => { const a = c.exam ? attempts.find(a => a.id === c.exam && !a.deleted) : undefined, k = c.problemId.slice(c.problemId.lastIndexOf('/') + 1), n = a?.own?.[k] ?? a?.marks[k]?.points; return n != null ? [[c.problemId, n] as const] : [] }))
-    return { shown: await shownOf(course), course, files: files.filter(f => !f.deleted).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best, exact, plan, lessons: new Set(lessons.map(l => l.id)), reviewable: lessons.some(l => l.cards.length) || terms.length > 0 }
+    return { shown: await shownOf(course), course, files: files.filter(f => !f.deleted && !isNote(f)).sort((a, b) => a.order - b.order), progress: new Map(progress.map(p => [p.id, p])), checks: best, exact, plan, lessons: new Set(lessons.map(l => l.id)), reviewable: lessons.some(l => l.cards.length) || terms.length > 0 }
   }, ['course', 'file', 'progress', 'check', 'plan', 'lesson', 'translation', 'attempt', 'term', 'review'], [courseId])
   const [menu, setMenu] = useState(false)
   const [zip, setZip] = useState<File[] | null>(null)
@@ -112,7 +113,7 @@ function FileList({ files }: { files: FileRec[] }) {
     <ul className="files">{list.map(f => <li key={f.id}><a href={`#/c/${f.courseId}/f/${f.id}`}><Icon name="file" />{pretty(f.name)}<span>{/\.([a-z0-9]+)$/i.exec(f.name)?.[1].toLowerCase()}</span></a></li>)}</ul></section>)}</>
 }
 
-const NAMES: Record<Category, string> = { lecture: 'Lecture', exercise: 'Exercise sheet', exam: 'Past exam', solution: 'Solution', hint: 'Solution hints', supplement: 'Handout', other: 'Other' }
+const NAMES: Record<Category, string> = { lecture: 'Lecture', exercise: 'Exercise sheet', exam: 'Past exam', solution: 'Solution', hint: 'Solution hints', supplement: 'Handout', other: 'Other', note: 'Own note' }
 const LINKED: Category[] = ['solution', 'hint', 'supplement']
 
 function Sorting({ files }: { files: FileRec[] }) {
@@ -135,7 +136,7 @@ function Sorting({ files }: { files: FileRec[] }) {
     <div className="row"><input type="search" placeholder="Find a file" aria-label="Find a file" value={find} onChange={e => setFind(e.target.value)} />{missing > 0 && <label className="tick"><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} />Only without a sheet</label>}</div>
     <ul>{shown.map(f => <li key={f.id} className={loose(f) ? 'loose' : ''}>
       <div className="sort-name"><a href={`#/c/${f.courseId}/f/${f.id}`}>{f.name}</a><span>{f.folder}</span></div>
-      <select aria-label={`Type of ${f.name}`} value={f.category} onChange={e => void setCategory(f, e.target.value as Category)}>{Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      <select aria-label={`Type of ${f.name}`} value={f.category} onChange={e => void setCategory(f, e.target.value as Category)}>{Object.entries(NAMES).filter(([k]) => k !== 'note').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       {LINKED.includes(f.category)
         ? <SheetChoice file={f} sheets={sheets} />
         : f.category === 'exercise' || f.category === 'exam' ? <button onClick={() => go(`/c/${f.courseId}/split/${f.id}`)}>{f.markers.filter(m => !m.skip).length || 'No'} problems, edit</button> : <span />}

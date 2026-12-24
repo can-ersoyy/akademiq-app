@@ -97,7 +97,7 @@ function SpeechOn() {
   const s = useSyncExternalStore(onSpeech, speechState)
   const on = s.state !== 'off'
   return <div className="stack">
-    <p>A tiny Whisper that writes down what you say to aka, here on this device. It works offline and what you say never goes to any provider. It understands one saying at a time, and small mistakes it makes can be corrected in the text field. Without it, the browser listens, which is better but needs the internet.</p>
+    <p>A tiny Whisper that writes down what you say to aka and in your voice notes, here on this device. It works offline and what you say never goes to any provider. It is small, so it mishears now and then. Without it, the browser listens, which is better but needs the internet.</p>
     {s.state === 'loading' && !s.size ? <><progress max={1} value={s.progress} aria-label="Progress" /><p role="status">{s.of ? `${s.got} of ${s.of} MB` : 'Getting the model'}. Keep this page open.</p></>
       : s.size ? <><p className="good">On: {SPEECH.tiny.name}. {speechChoice() === 'device' ? 'aka hears through it.' : 'The browser listens at the moment.'}</p>
         <fieldset className="choice"><legend>Where aka hears the voice</legend>{([['browser', 'The browser, without a download'], ['device', 'This device, offline']] as ['browser' | 'device', string][]).map(([k, name]) => <label key={k} className="tick"><input type="radio" name="speech" checked={speechChoice() === k} onChange={() => { chooseSpeech(k); if (k === 'device' && !speechReady()) void turnOnSpeech() }} />{name}</label>)}</fieldset>

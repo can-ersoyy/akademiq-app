@@ -2,7 +2,7 @@
  * Experiment: speech recognition on this device, a tiny Whisper. It hears what is said without sending it to
  * any provider, and works offline. Like the AI of the settings, the choice belongs to this device only.
  */
-export const SPEECH = { tiny: { name: 'Whisper tiny', id: 'onnx-community/whisper-tiny', mb: 45, about: 'Writes down one saying at a time. Works offline, nothing leaves the device.' } } as const
+export const SPEECH = { tiny: { name: 'Whisper tiny', id: 'onnx-community/whisper-tiny', mb: 65, about: 'Writes down what is said. Works offline, nothing leaves the device.' } } as const
 export type SpeechSize = keyof typeof SPEECH
 
 export interface Speech { size: SpeechSize | null; state: 'off' | 'loading' | 'ready' | 'asleep'; /** From 0 to 1, of the download. */ progress: number; got: number; of: number; note: string }
@@ -77,11 +77,11 @@ export async function transcribe(audio: Float32Array, lang?: string): Promise<st
   if (!now.size) throw new Error('speech')
   // A worker that still loads ignores what it is asked, so the start is waited for.
   if (!worker || starting) await turnOnSpeech()
-  if (!worker) throw new Error('speech')
+  if (!worker || now.state !== 'ready') throw new Error('speech')
   clearTimeout(idle)
   const id = ++n
   return await new Promise<string>((ok, no) => {
-    const timer = window.setTimeout(() => { waiting.delete(id); no(new Error('speech')) }, 180_000)
+    const timer = window.setTimeout(() => { waiting.delete(id); no(new Error('speech')) }, 180_000 + audio.length / 16 * 3)
     waiting.set(id, { ok: t => { clearTimeout(timer); rest(); ok(t) }, no: e => { clearTimeout(timer); no(e) } })
     worker!.postMessage({ ask: id, audio, lang })
   }).catch(e => { drop(); set({ state: 'asleep', progress: 0 }); throw e })
