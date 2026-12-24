@@ -284,6 +284,9 @@ export interface DailyRec { id: string; courseId: string; day: string; problems:
   /** When a topic was last looked at again. This stays from day to day. */
   revised: Record<string, number>; at: number }
 
+/** What the person changed in the cells of a notebook. The id is that of the file, and `sha` the version it belongs to. */
+export interface NotebookRec { id: string; courseId: string; sha: string; cells: Record<string, { text: string | null; at: number }>; at: number }
+
 export interface Kinds {
   plan: PlanRec
   lesson: LessonRec
@@ -305,5 +308,6 @@ export interface Kinds {
   log: LogRec
   review: ReviewRec
   daily: DailyRec
+  notebook: NotebookRec
 }
 export type Kind = keyof Kinds

@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -10,7 +11,7 @@ const build = {
 }
 
 export default defineConfig({
-  define: { __BUILD__: JSON.stringify(build) },
+  define: { __BUILD__: JSON.stringify(build), __PYODIDE__: JSON.stringify(JSON.parse(readFileSync('node_modules/pyodide/package.json', 'utf8')).version) },
   server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
   build: { assetsDir: 'static', target: 'es2022', chunkSizeWarningLimit: 1500 },
   worker: { format: 'es' },
@@ -22,10 +23,11 @@ export default defineConfig({
     },
     workbox: {
       importScripts: ['/heal.js'],
-      globIgnores: ['heal.js', 'static/local.worker-*.js', 'static/bit.worker-*.js', 'static/ort-wasm-*.wasm'],
+      globIgnores: ['heal.js', 'py/**', 'static/notebook.worker-*.js', 'static/local.worker-*.js', 'static/bit.worker-*.js', 'static/ort-wasm-*.wasm'],
       // Large and only for those who turn on the AI on their device, or let it hear.
       runtimeCaching: [
         { urlPattern: /\/static\/local\.worker-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-local', expiration: { maxEntries: 1 } } },
+        { urlPattern: /\/py\/[^/]+\/[^/]+$|\/static\/notebook\.worker-[^/]+\.js$|^https:\/\/cdn\.jsdelivr\.net\/pyodide\/|^https:\/\/files\.pythonhosted\.org\//, handler: 'CacheFirst', options: { cacheName: 'akademiq-python', expiration: { maxEntries: 90 } } },
         { urlPattern: /\/static\/ort-wasm-[^/]+\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-speech', expiration: { maxEntries: 2 } } },
       ],
       cleanupOutdatedCaches: true,

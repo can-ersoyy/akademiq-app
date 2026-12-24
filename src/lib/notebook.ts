@@ -1,0 +1,119 @@
+import type { FileRec } from './types'
+
+/** A notebook (.ipynb) and what its cells need from the course. Running it is the work of notebook.worker.ts. */
+export type Bundle = Record<string, string>
+export type Control = { name: string; label: string; kind: 'int' | 'float' | 'log' | 'choice' | 'bool' | 'text'; value: number | string | boolean; min?: number; max?: number; step?: number; base?: number; options?: string[] }
+export type Out =
+  | { kind: 'stream'; name: string; text: string }
+  | { kind: 'data'; data: Bundle; width?: number }
+  | { kind: 'error'; name: string; text: string; trace: string }
+  | { kind: 'interact'; key: string; controls: Control[]; out: Out[] }
+export interface Cell { code: boolean; text: string; outputs: Out[]; pictures: Bundle }
+export interface Notebook { cells: Cell[]; python: boolean }
+
+const join = (s: unknown) => (Array.isArray(s) ? s.join('') : String(s ?? ''))
+/** Colours of a terminal. */
+export const noColours = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '')
+
+function output(o: any): Out | null {
+  if (o.output_type === 'stream') return { kind: 'stream', name: o.name ?? 'stdout', text: join(o.text) }
+  if (o.output_type === 'error') return { kind: 'error', name: String(o.ename ?? 'Error'), text: String(o.evalue ?? ''), trace: noColours((o.traceback ?? []).join('\n')) }
+  if (!o.data) return null
+  const data: Bundle = {}
+  for (const [k, v] of Object.entries(o.data)) if (/^(text\/|image\/)/.test(k)) data[k] = k.startsWith('image/') && k !== 'image/svg+xml' ? join(v).replace(/\s/g, '') : join(v)
+  // A control that Jupyter drew. Its text says nothing.
+  if (Object.keys(o.data).some(k => k.includes('widget-view'))) return null
+  return Object.keys(data).length ? { kind: 'data', data } : null
+}
+export function readNotebook(text: string): Notebook | null {
+  let nb: any
+  try { nb = JSON.parse(text) } catch { return null }
+  const cells = nb?.cells ?? nb?.worksheets?.[0]?.cells
+  if (!Array.isArray(cells)) return null
+  const lang = String(nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? nb.metadata?.kernelspec?.name ?? 'python')
+  return { python: /python|pyolite|conda|^\.?venv|ipykernel/i.test(lang), cells: cells.map((c: any) => {
+    const pictures: Bundle = {}
+    for (const [name, d] of Object.entries((c.attachments ?? {}) as Record<string, Bundle>)) { const [mime, b] = Object.entries(d)[0] ?? []; if (mime && /^image\/(png|jpe?g|gif|webp)$/.test(mime)) pictures[name] = `data:${mime};base64,${join(b).replace(/\s/g, '')}` }
+    const code = c.cell_type === 'code'
+    return { code, text: join(c.source ?? c.input), outputs: code ? (c.outputs ?? []).map(output).filter(Boolean) : [], pictures }
+  }) }
+}
+/** The notebook with the person's own text, to save it as a file. */
+export function withTexts(text: string, mine: Map<number, string>): string {
+  const nb = JSON.parse(text)
+  for (const [i, t] of mine) if (nb.cells[i]) { nb.cells[i].source = t.split(/(?<=\n)/); if (nb.cells[i].cell_type === 'code') { nb.cells[i].outputs = []; nb.cells[i].execution_count = null } }
+  return JSON.stringify(nb, null, 1)
+}
+
+/** Text and pictures of a Markdown cell, in their order. */
+export function markdown(text: string): ({ text: string } | { alt: string; src: string })[] {
+  const out: ({ text: string } | { alt: string; src: string })[] = []
+  let at = 0
+  for (const m of text.matchAll(/!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
+    out.push({ text: text.slice(at, m.index) }); at = m.index + m[0].length
+    let src = m[2] ?? m[3]
+    try { src = decodeURIComponent(src) } catch { /* a lone % */ }
+    out.push({ alt: m[1] || (/\balt\s*=\s*["']([^"']*)/i.exec(m[0])?.[1] ?? ''), src })
+  }
+  out.push({ text: text.slice(at) })
+  return out.filter(p => 'src' in p || p.text.trim())
+}
+
+const dirOf = (path: string) => path.split('/').slice(0, -1).join('/')
+const parts = (path: string) => path.replace(/\\/g, '/').split('/').filter(p => p && p !== '.' && p !== '..')
+const alike = (a: string[], b: string[]) => { let n = 0; while (n < a.length && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n++; return n }
+const near = (a: string, b: string) => { const x = a.split('/'), y = b.split('/'); let n = 0; while (n < x.length && x[n] === y[n]) n++; return n }
+
+/** The file of the course that a notebook means by a path. The folders of a Moodle course are seldom those of the lecturer, so names count most. */
+export function fileAt(asked: string, from: string, files: FileRec[]): FileRec | undefined {
+  const want = parts(asked), name = want.at(-1)
+  if (!name) return undefined
+  return files.filter(f => f.path.split('/').at(-1) === name)
+    .map(f => ({ f, a: alike(want, f.path.split('/')), n: near(dirOf(f.path), dirOf(from)) })).sort((x, y) => y.a - x.a || y.n - x.n)[0]?.f
+}
+
+const TEXT = /(?<![\w])[rbfuRBFU]{0,2}(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g
+/** The files that a cell reads or imports, as far as its text shows. Only those are loaded. */
+export function filesFor(code: string, from: string, files: FileRec[]): FileRec[] {
+  const out = new Set<FileRec>(), here = dirOf(from), strings = [...code.matchAll(TEXT)].map(m => m[2])
+  // A folder and a name are often put together in the code: "./eqtl/" + "genotype.txt".
+  const folders = strings.filter(s => /\/$/.test(s))
+  for (const s of strings) {
+    if (/^\w+:\/\//.test(s) || s.length > 300) continue
+    if (/[*?]/.test(s)) {
+      const p = parts(s), re = new RegExp(`(^|/)${p.map(x => x.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '[^/]*').replace(/\?/g, '[^/]')).join('/')}$`)
+      if (/\w/.test(p.at(-1) ?? '')) { const hits = files.filter(f => re.test(f.path)), best = Math.max(...hits.map(f => near(dirOf(f.path), here))); for (const f of hits) if (near(dirOf(f.path), here) === best) out.add(f) }
+    } else if (/\.\w{1,8}$/.test(s)) {
+      const f = [...folders.map(d => d + s), s].map(p => fileAt(p, from, files)).filter(f => !!f).sort((a, b) => Math.max(...[...folders, ''].map(d => alike(parts(d + s), b.path.split('/')))) - Math.max(...[...folders, ''].map(d => alike(parts(d + s), a.path.split('/')))))[0]
+      if (f) out.add(f)
+    }
+  }
+  for (const m of code.matchAll(/^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import|import[ \t]+([^\n#]+))/gm))
+    for (const name of m[1] ? [m[1]] : m[2].split(',').map(x => x.trim().split(/\s/)[0])) {
+      const top = name.split('.').find(Boolean)
+      if (!top) continue
+      for (const f of files) if (f.path === (here ? here + '/' : '') + top + '.py' || (f.path.startsWith((here ? here + '/' : '') + top + '/') && f.path.endsWith('.py'))) out.add(f)
+    }
+  return [...out]
+}
+
+/** What was printed in many small steps becomes one text. */
+export function addOut(list: Out[], o: Out): Out[] {
+  const last = list.at(-1)
+  return o.kind === 'stream' && last?.kind === 'stream' && last.name === o.name ? [...list.slice(0, -1), { ...last, text: last.text + o.text }] : [...list, o]
+}
+
+const WORDS = 'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case'
+const TOKEN = new RegExp(`(#[^\\n]*)|([rbfuRBFU]{0,2}(?:"""[\\s\\S]*?(?:"""|$)|'''[\\s\\S]*?(?:'''|$)|"(?:\\\\.|[^"\\\\\\n])*"?|'(?:\\\\.|[^'\\\\\\n])*'?))|\\b(${WORDS.split(' ').join('|')})\\b|\\b(\\d[\\w.]*)|([A-Za-z_]\\w*)|(@\\w+)`, 'g')
+/** Python code in coloured pieces. */
+export function colours(code: string): { kind: '' | 'note' | 'str' | 'word' | 'num' | 'name'; text: string }[] {
+  const out: ReturnType<typeof colours> = []
+  let at = 0
+  for (const m of code.matchAll(TOKEN)) {
+    if (m[5] && code[m.index + m[0].length] !== '(') continue
+    if (m.index > at) out.push({ kind: '', text: code.slice(at, m.index) })
+    out.push({ kind: m[1] ? 'note' : m[2] ? 'str' : m[3] ? 'word' : m[4] ? 'num' : 'name', text: m[0] }); at = m.index + m[0].length
+  }
+  if (at < code.length) out.push({ kind: '', text: code.slice(at) })
+  return out
+}

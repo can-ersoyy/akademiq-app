@@ -8,7 +8,7 @@
     "test:browser": "node scripts.mjs && vite build && playwright test",
     "dev": "node scripts.mjs && vite",
     "build": "node scripts.mjs && tsc -p . && tsc -p worker && npm run test:logic && vite build",
-    "test:logic": "vitest run test/logic.test.ts test/r1-pen.test.ts test/r1-sync.test.ts test/r1-sync-import.test.ts test/r1-sync-push.test.ts test/r1-ai.test.ts test/r1-ui.test.ts test/awake.test.ts test/daily.test.ts test/links.test.ts test/own.test.ts",
+    "test:logic": "vitest run test/logic.test.ts test/r1-pen.test.ts test/r1-sync.test.ts test/r1-sync-import.test.ts test/r1-sync-push.test.ts test/r1-ai.test.ts test/r1-ui.test.ts test/awake.test.ts test/daily.test.ts test/links.test.ts test/own.test.ts test/notebook.test.ts",
     "server": "wrangler dev --local",
     "deploy": "wrangler deploy"
   },
@@ -30,6 +30,7 @@
     "modern-screenshot": "^4.7.0",
     "pdfjs-dist": "^6.5.438",
     "perfect-freehand": "^1.2.3",
+    "pyodide": "314.0.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

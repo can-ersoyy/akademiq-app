@@ -1,0 +1,22 @@
+/* Notebooks: text like a page, code and what it shows in between. */
+.notebook-page { justify-items:stretch; grid-template-columns:minmax(0,1fr); padding-top:0 } .notebook-page>* { width:100%; max-width:860px; justify-self:center }
+.nb-bar { position:sticky; top:0; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.5rem 0; background:var(--paper); border-bottom:1.5px solid var(--rule) } .nb-state { flex:1 1 auto; color:var(--soft); font-size:.92rem }
+.notebook { grid-template-columns:minmax(0,1fr); gap:1.1rem } .nb-text>img,.nb-plot { max-width:100%; height:auto; justify-self:start } .nb-text>img,.nb-plot,.nb-html svg { background:#fff; border-radius:3px }
+.nb-cell { display:grid; grid-template-columns:minmax(0,1fr); gap:.55rem; min-width:0 }
+.nb-code { display:grid; grid-template-columns:44px minmax(0,1fr); background:var(--code); border-radius:4px; border-inline-start:3px solid var(--rule) } .nb-code:not(:has(.nb-run)) { grid-template-columns:minmax(0,1fr); padding-inline-start:.8rem } .nb-code:focus-within { border-color:var(--blue) }
+.nb-cell.is-now .nb-code { border-color:var(--gold) } .nb-cell.is-good .nb-code { border-color:var(--green) } .nb-cell.is-bad .nb-code { border-color:var(--red) }
+.nb-run { align-self:start; color:var(--blue); min-height:44px } .nb-run:disabled { opacity:1 }
+.nb-edit { overflow-x:auto; min-width:0 } .nb-size { position:relative; width:max-content; min-width:100% }
+.nb-size pre,.nb-size textarea { font:500 .88rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; tab-size:4; letter-spacing:0; padding:.62rem .9rem .62rem 0; margin:0; border:0; white-space:pre; overflow:hidden }
+.read .nb-size pre { background:none; max-width:none; border-radius:0; font-size:.88rem; padding:.62rem .9rem .62rem 0 }
+.nb-size textarea { position:absolute; inset:0; width:100%; height:100%; min-height:0; resize:none; background:none; color:transparent; caret-color:var(--ink); border-radius:0; outline:none }
+/* An iPhone zooms into fields with smaller letters. */
+@media (pointer:coarse) { .read .nb-size pre,.nb-size textarea { font-size:16px } }
+.c-note { color:var(--soft); font-style:italic } .c-str { color:var(--green) } .c-word { color:var(--blue) } .c-num { color:var(--late) } .c-name { color:color-mix(in srgb,var(--h3) 75%,var(--ink)) }
+.nb-back { justify-self:start; font-size:.88rem }
+.notebook pre.out { background:none; border-left:3px solid var(--rule); max-height:28rem; padding:.3rem .9rem; line-height:1.5 } .notebook pre.nb-note { white-space:pre-wrap; font-family:inherit; font-size:.95rem; background:var(--mark); border:0; border-radius:4px; padding:.6rem .9rem }
+.nb-html { overflow-x:auto; min-width:0 } .nb-html table { width:auto; font-size:.88rem; font-variant-numeric:tabular-nums } .nb-html :is(th,td) { padding:.3rem .7rem; text-align:end; border-bottom:1px solid var(--rule); white-space:nowrap } .nb-html thead th { border-bottom-width:2px } .nb-html p { color:var(--soft); font-size:.88rem; margin:.4rem 0 0 }
+.nb-error { background:var(--red-soft); border-radius:4px; padding:.6rem .9rem; min-width:0 } .nb-error p { margin:0; overflow-wrap:anywhere } .read .nb-error pre { background:none; padding:0 0 .3rem }
+.nb-live { display:grid; grid-template-columns:minmax(0,1fr); gap:.7rem } .nb-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr)); gap:.4rem 1.4rem; padding:.6rem .9rem; border:1.5px solid var(--rule); border-radius:4px } .nb-controls label { display:grid; gap:.1rem } .nb-controls span { display:flex; justify-content:space-between; gap:.6rem } .nb-controls b { font-variant-numeric:tabular-nums } .nb-controls input[type=range] { width:100%; min-height:40px; margin:0; accent-color:var(--blue) } .nb-controls input[type=checkbox] { width:1.4rem; min-height:40px }
+.nb-dots { display:inline-block; width:.8rem; height:.8rem; margin-inline-start:.5rem; border:2.5px solid var(--rule); border-top-color:var(--blue); border-radius:50%; vertical-align:-.1rem; animation:nb-turn .8s linear infinite } .nb-run .nb-dots { margin:0 } @keyframes nb-turn { to { rotate:1turn } }
+@media (max-width:760px) { .nb-bar { gap:.3rem } .nb-bar button { padding-inline:.5rem; gap:.25rem } }

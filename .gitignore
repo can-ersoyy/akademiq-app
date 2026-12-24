@@ -1,6 +1,7 @@
 node_modules
 dist
 public/pdfjs
+public/py
 .wrangler
 .dev.vars
 
