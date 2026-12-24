@@ -87,7 +87,7 @@ export interface FileRec {
   intro?: string
   /** Only these pages of the PDF belong to it, for example one chapter of a book. */
   part?: { from: number; to: number }
-  /** Practice problems written by AI: the topic they belong to. Their text is in the typeset records. */
+  /** Written by AI for this topic: practice problems, with their text in the typeset records, or a notebook. */
   topicId?: string
   /** A voice note, and the key of the problem it belongs to. */
   voice?: { problem: string; seconds: number; at: number; title?: string; text?: string }

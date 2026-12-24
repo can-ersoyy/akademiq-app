@@ -199,6 +199,8 @@ export function readVisual(kind: string, body: string): Visual | null {
 /** Leaves out visuals that cannot be drawn. */
 export const cleanVisuals = (text: string) => text.replace(BLOCK, (all, kind: string, body: string) => (isBox(kind) ? (readBox(body).text ? all : '') : readVisual(kind, body) ? all : '')).replace(/\n{3,}/g, '\n\n')
 
+/** The headings of the parts of a long text. */
+export const headings = (text: string) => [...text.replace(/^[ \t]*```[\s\S]*?^[ \t]*```/gm, '').matchAll(/^###\s+(.+)$/gm)].map(m => m[1].trim())
 /** Without drawings. Blocks of text become part of the text around them. */
 export const onlyWords = (text: string) => text.replace(BLOCK, (_, kind: string, body: string) => { if (!isBox(kind)) return ''; const b = readBox(body); return (b.title ? `**${b.title}**\n\n` : '') + b.text })
 

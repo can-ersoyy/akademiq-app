@@ -10,6 +10,7 @@ import type { FileRec } from '../lib/types'
 import { Icon, Rich } from './bits'
 import { CodeField } from './CodeField'
 import { useLive } from './hooks'
+import { modelName } from './Which'
 import './notebook.css'
 
 type Run = 'wait' | 'now' | 'good' | 'bad'
@@ -162,6 +163,7 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
       {gone && <button onClick={() => { change(restoreBlock(cells, gone)); focus.current = find(gone.key, '.nb-more'); setGone(null) }}>Undo delete</button>}</div>
     {nb.python && heavy && <p className="note"><span>This notebook uses packages that do not run in the browser, such as PyTorch or cvxopt. You can read it here. To run all of it, save the file and upload it in Colab.</span><a className="button" href="https://colab.research.google.com/" target="_blank" rel="noreferrer">Open Colab</a></p>}
     {nb.python ? !python.on && !python.state && <p className="fine">The code runs in this page. The first time, Python and its packages are loaded: about 10 to 50 MB, which then stay on this device. Once it runs, suggestions while you write know your variables.</p> : <p className="fine">Only notebooks in Python can be run here.</p>}
+    {nb.model && <p className="fine">Written by AI ({modelName(nb.model)}). It can contain mistakes.</p>}
     <div className="notebook">{blocks.map((b, i) => {
       const r = python.runs[b.key], list = python.outs[b.key] ?? (b.changed ? [] : b.outputs), what = b.code ? 'code' : 'text'
       const more = <button className="icon nb-more" aria-label={`More for this ${what}`} aria-expanded={open === b.key} onClick={() => setOpen(open === b.key ? '' : b.key)}><Icon name="more" size={18} /></button>

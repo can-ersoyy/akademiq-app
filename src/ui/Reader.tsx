@@ -3,7 +3,7 @@ import { pdfOf } from '../lib/pdf'
 import type { Source } from '../lib/types'
 import { boxName, isBox, readBox, type BoxKind } from '../lib/boxes'
 import type { Lang } from '../lib/languages'
-import { BLOCK, readVisual, type Visual as Drawn } from '../lib/visuals'
+import { BLOCK, headings, readVisual, type Visual as Drawn } from '../lib/visuals'
 import { Icon, Rich } from './bits'
 import Visual from './Visual'
 
@@ -22,7 +22,7 @@ function pieces(text: string): Piece[] {
 }
 /** The parts of a long text, to jump to. */
 export function Jump({ text }: { text: string }) {
-  const parts = useMemo(() => [...text.replace(/^[ \t]*```[\s\S]*?^[ \t]*```/gm, '').matchAll(/^###\s+(.+)$/gm)].map(m => m[1].trim()), [text])
+  const parts = useMemo(() => headings(text), [text])
   if (parts.length < 3) return null
   return <nav className="jump" aria-label="Parts of this topic"><ol>{parts.map((p, i) => <li key={i}><button className="text" onClick={e => e.currentTarget.closest('section')?.querySelectorAll('.content h3')[i]?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}><Rich text={p} inline /></button></li>)}</ol></nav>
 }

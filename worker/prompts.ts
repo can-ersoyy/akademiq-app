@@ -2,9 +2,10 @@ import { languageName } from '../src/lib/languages'
 import { OWN_LANGUAGE, RULE, type Shape } from './shapes'
 import { formatPlotPromptSpec } from '../src/lib/visuals'
 import { DEPTHS } from '../src/lib/depth'
+import { librariesPrompt } from '../src/lib/libraries'
 import type { Depth } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'notebook' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper' | 'video';
@@ -42,7 +43,7 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   own?: string }
 
 /** Tasks that write a course. Everything else is something that a person waits for. */
-export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'split', 'extras', 'translate', 'watch'])
+export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'notebook', 'split', 'extras', 'translate', 'watch'])
 /** Everything that is sent for a task, in order. `room` is how much of the material fits, if the model takes less than usual. */
 export function piecesOf<T>(a: Ask, images: T[], room = WRITING.has(a.mode) ? 160_000 : a.mode === 'chat' ? 90_000 : 20_000, words = prompt(a)): ({ text: string } | { image: T })[] {
   const p: ({ text: string } | { image: T })[] = [{ text: words }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
@@ -415,6 +416,34 @@ TYPE: WORD
 the question
 ANSWER: term | other way to write it
 WHY: the reason
+=== END ===`
+
+  if (a.mode === 'notebook') return `You write a Python notebook for one topic of a self-study course for a university student: "${a.title}". ${SAFE}
+The material says what the topic is about. It can also contain the chapter that the student has read, one PART OF THE TOPIC that the notebook is only about, a WISH OF THE STUDENT, which you follow as far as it concerns the content, and the titles of notebooks that already exist, which you do not repeat.
+
+${librariesPrompt()}
+
+How to write it:
+- 10 to 20 cells. Text cells and code cells take turns: a text says what comes next and why, the code shows it, and the next text says what to see in the result.
+- Begin with a text cell: a heading, what the notebook shows, and what the student can do afterwards. The first code cell has all imports.
+- Build the topic up in small steps: the idea with a tiny example, then the method written out by hand, then a comparison with the library or the exact result, then what changes with the parameters. Use the notation of the chapter.
+- At least one plot with title and labelled axes, if the topic has something to show. Where a parameter matters, one interact with a function that draws the plot anew.
+- End with 2 or 3 short exercises: a text cell with the task, then a code cell that has only comments and a place to begin, and that runs without an error as it is.
+- Each code cell has one purpose and at most about 25 lines, with short comments for the reasons. It shows something: a print, a table or a plot, except for imports and definitions.
+- The cells run one after the other from the top in one Python. A name is defined before it is used. Go through the whole notebook in your mind and check each line: names, shapes of arrays, arguments of functions. A cell with an error is worse than none.
+- Never state in the text a number that only the code can know. Say what to look for instead.
+- Do not refer to figures or files.
+- Texts, comments, titles and labels are in ${language}, names in the code are in English. Texts are in Markdown. ${MATHS}
+
+Answer in exactly this form, with the capital words in English. Code stands without backticks:
+TITLE: 2 to 7 words
+=== TEXT ===
+Markdown
+=== CODE ===
+Python
+=== TEXT ===
+Markdown
+...
 === END ===`
 
   if (a.mode === 'practice') return `You write practice problems for one topic of a self-study course for a university student: "${a.title}". ${SAFE}

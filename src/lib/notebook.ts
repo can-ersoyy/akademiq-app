@@ -9,7 +9,7 @@ export type Out =
   | { kind: 'error'; name: string; text: string; trace: string }
   | { kind: 'interact'; key: string; controls: Control[]; out: Out[] }
 export interface Cell { code: boolean; text: string; outputs: Out[]; pictures: Bundle }
-export interface Notebook { cells: Cell[]; python: boolean }
+export interface Notebook { cells: Cell[]; python: boolean; /** The AI that wrote it. */ model?: string }
 
 const join = (s: unknown) => (Array.isArray(s) ? s.join('') : String(s ?? ''))
 /** Colours of a terminal. */
@@ -31,7 +31,8 @@ export function readNotebook(text: string): Notebook | null {
   const cells = nb?.cells ?? nb?.worksheets?.[0]?.cells
   if (!Array.isArray(cells)) return null
   const lang = String(nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? nb.metadata?.kernelspec?.name ?? 'python')
-  return { python: /python|pyolite|conda|^\.?venv|ipykernel/i.test(lang), cells: cells.map((c: any) => {
+  const model = nb.metadata?.akademiq?.model
+  return { ...(typeof model === 'string' ? { model } : {}), python: /python|pyolite|conda|^\.?venv|ipykernel/i.test(lang), cells: cells.map((c: any) => {
     const pictures: Bundle = {}
     for (const [name, d] of Object.entries((c.attachments ?? {}) as Record<string, Bundle>)) { const [mime, b] = Object.entries(d)[0] ?? []; if (mime && /^image\/(png|jpe?g|gif|webp)$/.test(mime)) pictures[name] = `data:${mime};base64,${join(b).replace(/\s/g, '')}` }
     const code = c.cell_type === 'code'
@@ -106,8 +107,10 @@ export function withBlocks(text: string, blocks: Block[]): string {
 }
 /** The notebook with other texts in some of its cells. */
 export const withTexts = (text: string, mine: Map<number, string>): string => withBlocks(text, blocksOf(readNotebook(text)!, Object.fromEntries([...mine].map(([i, t]) => [i, { text: t, at: 0 }]))))
-/** A notebook with one empty cell. `id` makes the file one of its own: files with the same content are stored only once. */
-export const emptyNotebook = (id: string) => JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: 'python3', display_name: 'Python 3', language: 'python' }, language_info: { name: 'python' }, akademiq: { id } }, cells: [{ cell_type: 'code', id: 'start', metadata: {}, execution_count: null, outputs: [], source: [] }] })
+/** Cells of a new notebook, and the AI that wrote them. */
+export interface Made { cells: { code: boolean; text: string }[]; model: string }
+/** A notebook with one empty cell, or with what an AI wrote. `id` makes the file one of its own: files with the same content are stored only once. */
+export const emptyNotebook = (id: string, made?: Made) => JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: 'python3', display_name: 'Python 3', language: 'python' }, language_info: { name: 'python' }, akademiq: { id, ...(made ? { model: made.model } : {}) } }, cells: (made?.cells ?? [{ code: true, text: '' }]).map((c, i) => ({ cell_type: c.code ? 'code' : 'markdown', id: i ? `cell-${i}` : 'start', metadata: {}, ...(c.code ? { execution_count: null, outputs: [] } : {}), source: c.text ? c.text.split(/(?<=\n)/) : [] })) })
 
 /** Text and pictures of a Markdown cell, in their order. */
 export function markdown(text: string): ({ text: string } | { alt: string; src: string })[] {

@@ -1,6 +1,6 @@
 import * as db from './db'
 import { sha256 } from './importer'
-import { emptyNotebook } from './notebook'
+import { emptyNotebook, type Made } from './notebook'
 import { isNote } from './notes'
 import { newId } from '../pen/ink'
 import { syncSoon } from './sync'
@@ -18,13 +18,14 @@ export const notebooksOf = (files: FileRec[]) => files.filter(f => isNotebook(f)
 const nameOf = (title: string) => title.replace(/[/\\]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120)
 
 const FIRST = 'New notebook', MIME = 'application/x-ipynb+json'
-/** Makes a notebook with one empty cell. Without a title it gets one that is still free. */
-export async function newNotebook(courseId: string, title = ''): Promise<FileRec> {
-  const id = `nb-${newId()}`, blob = new Blob([emptyNotebook(id)], { type: MIME }), sha = await sha256(await blob.arrayBuffer())
+/** Makes a notebook with one empty cell, or with those that an AI wrote for a topic. Without a title it gets one that is still free, and so does one of the AI. */
+export async function newNotebook(courseId: string, title = '', made?: Made & { topicId: string }): Promise<FileRec> {
+  const id = `nb-${newId()}`, blob = new Blob([emptyNotebook(id, made)], { type: MIME }), sha = await sha256(await blob.arrayBuffer())
   const used = new Set(notebooksOf(await db.list('file', courseId)).map(titleOf))
-  let name = nameOf(title) || FIRST
-  if (!nameOf(title)) for (let n = 2; used.has(name); n++) name = `${FIRST} ${n}`
-  const rec: FileRec = { id, courseId, path: `notes/${id}.ipynb`, name: `${name}.ipynb`, folder: 'Your notebooks', order: 2e6, sha, size: blob.size, mime: MIME, category: 'note', forId: null, sortedByHand: true, markers: [], bands: [] }
+  const first = nameOf(title) || FIRST
+  let name = first
+  if (made || !nameOf(title)) for (let n = 2; used.has(name); n++) name = `${first} ${n}`
+  const rec: FileRec = { id, courseId, path: `notes/${id}.ipynb`, name: `${name}.ipynb`, folder: 'Your notebooks', order: 2e6, sha, size: blob.size, mime: MIME, category: 'note', forId: null, sortedByHand: true, ...(made ? { topicId: made.topicId } : {}), markers: [], bands: [] }
   // The file first: a record without its file could not be opened.
   await db.putBlob(sha, blob); await db.put('notebook', { id, courseId, sha, cells: {}, at: Date.now() }); await db.put('file', rec); syncSoon()
   return rec

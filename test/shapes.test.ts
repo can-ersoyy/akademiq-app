@@ -27,7 +27,7 @@ describe('JSON of a language model', () => {
   it('refuses other text', () => { expect(readLoose('=== IDEA ===\ntext')).toBeUndefined(); expect(readLoose('{a: 1}')).toBeUndefined() })
 })
 
-const MODES: Partial<Ask>[] = [{ mode: 'check' }, { mode: 'plan' }, { mode: 'outline', base: 'web' }, { mode: 'outline', base: 'paper' }, { mode: 'outline', base: 'video' }, { mode: 'sort' }, { mode: 'split' }, { mode: 'practice' }, { mode: 'quiz' }, { mode: 'extras' }, { mode: 'draw', kind: 'plot' }, { mode: 'draw', kind: 'diagram' }, { mode: 'translate' }, { mode: 'watch', video: { id: 'x', from: 0, to: 60 } as never },
+const MODES: Partial<Ask>[] = [{ mode: 'check' }, { mode: 'plan' }, { mode: 'outline', base: 'web' }, { mode: 'outline', base: 'paper' }, { mode: 'outline', base: 'video' }, { mode: 'sort' }, { mode: 'split' }, { mode: 'practice' }, { mode: 'quiz' }, { mode: 'notebook' }, { mode: 'extras' }, { mode: 'draw', kind: 'plot' }, { mode: 'draw', kind: 'diagram' }, { mode: 'translate' }, { mode: 'watch', video: { id: 'x', from: 0, to: 60 } as never },
   { mode: 'typeset', labels: ['a'], hasSolution: true }, { mode: 'lesson' }, { mode: 'lesson', labels: ['p'] }, { mode: 'lesson', only: ['CARDS', 'EXAMPLE'] }, { mode: 'lesson', depth: 'deep', stage: 'plan', pages: 4 }, { mode: 'lesson', depth: 'deep', stage: 'part', labels: ['p'] }, { mode: 'lesson', depth: 'full', only: ['IDEA', 'FORMULAS', 'EXAMPLE', 'MISTAKES', 'CARDS'] }]
 describe('every task', () => {
   test.each(MODES)('%o has a strict schema, and no old marks in its words', a => {

@@ -115,6 +115,10 @@ export function shapeOf(a: Ask): Shape | null {
         const answer = choice ? options.flatMap((x, n) => (x.right === true ? [A(n)] : [])).join(', ') : (Array.isArray(q.answer) ? q.answer : [q.answer]).map(F).filter(Boolean).join(' | ')
         return `=== QUESTION ${i + 1} ===\nTYPE: ${T(q.type)}\n${T(q.question).trim()}${choice ? options.map((x, n) => `\n${A(n)}) ${G(x.text)}`).join('') : ''}\nANSWER: ${answer}\nWHY: ${T(q.why).trim()}`
       }).join('\n') + done(whole) }
+    // Every line of code is a text of its own. A line break inside of a text could be read as the start of a LaTeX command, such as \nu.
+    case 'notebook': return { name: 'notebook', ask: 'title: 2 to 7 words. cells: in their order. kind text: "text" has the Markdown, and "code" is an empty list. kind code: "code" has the Python program that the student runs, as a list with one entry for every line, with its spaces at the start and an empty entry for an empty line, and "text" is empty. The code belongs to the content.',
+      schema: obj({ title: str(), cells: list(obj({ kind: pick(['text', 'code']), text: str('Markdown with LaTeX between $ signs'), code: list(str('one line of Python')) })) }),
+      write: (o, whole) => { const cells = L(o.cells).map(c => (c.kind === 'code' ? `=== CODE ===\n${Array.isArray(c.code) ? c.code.map(T).join('\n') : T(c.code)}` : `=== TEXT ===\n${T(c.text).trim()}`)); return cells.length ? `TITLE: ${G(o.title)}\n${cells.join('\n')}${done(whole)}` : '' } }
     case 'extras': return { name: 'extras', ask: `${KINDS}\n\nadd: one entry per place. after: the number of the paragraph after which it comes. block: a tip, plot, diagram or chart.`,
       schema: obj({ add: list(obj({ after: int(), block: { anyOf: [BOX, PLOT, DIAGRAM, CHART] } })) }),
       write: (o, whole) => L(o.add).map(x => `=== AFTER ${N(x.after)} ===\n${writeBlock((x.block ?? {}) as O)}`).join('\n') + done(whole) }
