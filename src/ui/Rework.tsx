@@ -5,8 +5,9 @@ import { localState, onLocal, route, type By } from '../lib/local'
 import type { Passage } from '../lib/passage'
 import { applyDraft, locatePassage, reworkPassage, type Draft, type Target } from '../lib/rework'
 import type { Fix } from '../../worker/prompts'
-import { Icon, Rich } from './bits'
+import { Rich } from './bits'
 import { modelName, Which } from './Which'
+import { Button, IconButton, Row } from './kit'
 
 type Job = { fix: Fix; wish: string; last?: string }
 type Step = { at: 'choose' } | { at: 'which'; job: Job } | { at: 'busy' } | { at: 'draft'; draft: Draft; job: Job } | { at: 'done'; undo: () => Promise<void> } | { at: 'undone' }
@@ -31,11 +32,11 @@ export function Rework({ target, selected, before, style, onClose }: { target: T
   const save = async (go: () => Promise<Step>) => { setSaving(true); setError(''); try { const next = await go(); if (live.current) setStep(next) } catch (e) { if (live.current) setError(aiError(e)) } if (live.current) setSaving(false) }
   const can = !!passage && (backend.signedIn() || !!local.size)
   return <div ref={card} tabIndex={-1} className="explain-card drawn rework" role="dialog" aria-label="Fix this passage" style={style} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
-    <header><b>Fix this passage</b><button className="icon" aria-label="Close" disabled={saving} onClick={close}><Icon name="close" size={18} /></button></header>
+    <header><b>Fix this passage</b><IconButton label="Close" icon="close" size={18} disabled={saving} onClick={close} /></header>
     <div className="explain-text" aria-live="polite">
       {passage && step.at !== 'done' && step.at !== 'undone' && <div className="rework-old"><Rich text={passage.text} /></div>}
-      {step.at === 'choose' && passage && <><div className="row">{FIXES.map(([fix, name, about]) => <button key={fix} title={about} disabled={!can} onClick={() => void run({ fix, wish: wish.trim() })}>{name}</button>)}</div>
-        <form onSubmit={e => { e.preventDefault(); if (wish.trim()) void run({ fix: 'own', wish: wish.trim() }) }}><label>Or say what to change<input value={wish} maxLength={1000} placeholder="Like: add the missing step" onChange={e => setWish(e.target.value)} /></label><button disabled={!can || !wish.trim()}>Change it</button></form>
+      {step.at === 'choose' && passage && <><Row>{FIXES.map(([fix, name, about]) => <Button key={fix} title={about} disabled={!can} onClick={() => void run({ fix, wish: wish.trim() })}>{name}</Button>)}</Row>
+        <form onSubmit={e => { e.preventDefault(); if (wish.trim()) void run({ fix: 'own', wish: wish.trim() }) }}><label>Or say what to change<input value={wish} maxLength={1000} placeholder="Like: add the missing step" onChange={e => setWish(e.target.value)} /></label><Button disabled={!can || !wish.trim()}>Change it</Button></form>
         <p className="fine">{can ? 'Only this passage changes, and you see the new version first. Uses one AI request.' : 'Sign in to have passages rewritten.'}</p></>}
       {step.at === 'which' && <Which device="Works offline. Often makes mistakes in formulas." onPick={by => void run(step.job, by)} />}
       {step.at === 'busy' && <p>{local.state === 'loading' ? 'Starting the AI on this device' : 'Writing this passage anew'}</p>}
@@ -44,7 +45,7 @@ export function Rework({ target, selected, before, style, onClose }: { target: T
       {step.at === 'undone' && <p>The earlier passage is back.</p>}
       {error && <p className="bad" role="alert">{error}</p>}
     </div>
-    {step.at === 'draft' && <footer><button className="main" disabled={saving} onClick={() => void save(async () => ({ at: 'done', undo: await applyDraft(t, step.draft) }))}>{saving ? 'Saving' : 'Replace'}</button><button className="text" disabled={saving} onClick={() => void run({ ...step.job, last: step.draft.text })}>Try again</button><button className="text" disabled={saving} onClick={() => { setError(''); setStep({ at: 'choose' }) }}>Something else</button><span className="fine">{modelName(step.draft.model)}. Can be wrong</span></footer>}
-    {step.at === 'done' && <footer><button className="text" disabled={saving} onClick={() => void save(async () => { await step.undo(); return { at: 'undone' } })}>Undo</button><button className="text" disabled={saving} onClick={close}>Close</button></footer>}
+    {step.at === 'draft' && <footer><Button variant="primary" disabled={saving} onClick={() => void save(async () => ({ at: 'done', undo: await applyDraft(t, step.draft) }))}>{saving ? 'Saving' : 'Replace'}</Button><Button variant="text" disabled={saving} onClick={() => void run({ ...step.job, last: step.draft.text })}>Try again</Button><Button variant="text" disabled={saving} onClick={() => { setError(''); setStep({ at: 'choose' }) }}>Something else</Button><span className="fine">{modelName(step.draft.model)}. Can be wrong</span></footer>}
+    {step.at === 'done' && <footer><Button variant="text" disabled={saving} onClick={() => void save(async () => { await step.undo(); return { at: 'undone' } })}>Undo</Button><Button variant="text" disabled={saving} onClick={close}>Close</Button></footer>}
   </div>
 }

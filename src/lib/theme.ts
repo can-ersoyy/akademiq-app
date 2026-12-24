@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** How akademiq looks on this device. The colours are in style.css. boot.js sets the look before anything is drawn. */
+/** How akademiq looks on this device. The colours are in styles/tokens.css. boot.js sets the look before anything is drawn. */
 export const THEMES = { light: 'Light', dark: 'Dark', sepia: 'Sepia', gray: 'Grayscale', auto: 'Like this device' } as const
 export type Theme = keyof typeof THEMES
 export interface Look { theme: Theme; /** PDF pages, writing paper and figures take part. Only how they are shown, never what is saved. */ pages: boolean; /** Easier reading: bigger text, more space between the lines, a calm column. Good on phones. */ easier?: boolean }

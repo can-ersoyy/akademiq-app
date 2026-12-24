@@ -4,11 +4,11 @@ import { problemsOf } from '../lib/course'
 import { deleteNotebook, isOwnNotebook, newNotebook, notebooksOf, renameNotebook, titleOf, topicsOf } from '../lib/notebooks'
 import type { Shown } from '../lib/translate'
 import type { Category, FileRec, Topic } from '../lib/types'
-import { Icon } from './bits'
 import { go, useLive } from './hooks'
 import { MakeNotebook } from './MakeNotebook'
 import { link } from './steps'
 import './notebook.css'
+import { Button, Icon, Row } from './kit'
 
 const KIND: Record<Category, string> = { lecture: 'Lecture', exercise: 'Exercise', exam: 'Past exam', solution: 'Solution', hint: 'Solution hints', supplement: 'Handout', other: 'Course file', note: 'Yours' }
 const href = (f: FileRec) => `/c/${f.courseId}/f/${f.id}`
@@ -22,7 +22,7 @@ export function Notebooks({ courseId, shown }: { courseId: string; shown: Shown 
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [ai, setAi] = useState(false)
   const make = () => { setBusy(true); setError(''); newNotebook(courseId).then(f => go(href(f)), e => { setError(`The notebook could not be made. ${db.why(e)}`); setBusy(false) }) }
   if (!data) return null
-  return <><section><div className="row"><button className="main" disabled={busy} onClick={make}><Icon name="plus" size={18} />New notebook</button>{data.course && !data.course.archived && <button aria-expanded={ai} onClick={() => setAi(!ai)}><Icon name="bulb" size={18} />Write one with AI</button>}</div>
+  return <><section><Row><Button variant="primary" disabled={busy} onClick={make}><Icon name="plus" size={18} />New notebook</Button>{data.course && !data.course.archived && <Button aria-expanded={ai} onClick={() => setAi(!ai)}><Icon name="bulb" size={18} />Write one with AI</Button>}</Row>
     {ai && data.course && !data.course.archived && <MakeNotebook course={data.course} plan={data.plan} shown={shown} />}
     {error && <p className="bad" role="alert">{error}</p>}
     {!data.own.length && <p className="fine">Write text with formulas and run Python, right here in the course.</p>}</section>
@@ -37,11 +37,11 @@ export function Notebooks({ courseId, shown }: { courseId: string; shown: Shown 
 function Own({ file: f, at, topics }: { file: FileRec; at?: number; /** All topics of the course. */ topics: Topic[] }) {
   const [naming, setNaming] = useState(false), [sure, setSure] = useState(false), [error, setError] = useState('')
   const failed = (e: unknown) => setError(db.why(e))
-  if (naming) return <li><form className="row" onSubmit={e => { e.preventDefault(); setNaming(false); renameNotebook(f, String(new FormData(e.currentTarget).get('title') ?? '')).catch(failed) }}>
-    <input autoFocus name="title" aria-label="Title of the notebook" maxLength={120} defaultValue={titleOf(f)} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Escape') setNaming(false) }} /><button className="main">Save</button><button type="button" onClick={() => setNaming(false)}>Cancel</button></form></li>
+  if (naming) return <li><Row as="form" onSubmit={e => { e.preventDefault(); setNaming(false); renameNotebook(f, String(new FormData(e.currentTarget).get('title') ?? '')).catch(failed) }}>
+    <input autoFocus name="title" aria-label="Title of the notebook" maxLength={120} defaultValue={titleOf(f)} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Escape') setNaming(false) }} /><Button variant="primary">Save</Button><Button type="button" onClick={() => setNaming(false)}>Cancel</Button></Row></li>
   return <li><a className="nb-name" href={'#' + href(f)}><Icon name="file" /><b>{titleOf(f)}</b></a>
     <span className="nb-about">{at ? `Changed ${new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}{(f.topicId || f.topicIds) && <>{at ? ', written' : 'Written'} by AI<For file={f} topics={topics} /></>}</span>
-    <span className="nb-own"><button className="text" onClick={() => setNaming(true)}>Rename</button><button className="text danger" onClick={() => { if (sure) deleteNotebook(f).catch(failed); else setSure(true) }} onBlur={() => setSure(false)}>{sure ? 'Really delete?' : 'Delete'}</button></span>
+    <span className="nb-own"><Button variant="text" onClick={() => setNaming(true)}>Rename</Button><Button variant="danger" className="text" onClick={() => { if (sure) deleteNotebook(f).catch(failed); else setSure(true) }} onBlur={() => setSure(false)}>{sure ? 'Really delete?' : 'Delete'}</Button></span>
     {error && <p className="bad" role="alert">{error}</p>}</li>
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import dagre from '@dagrejs/dagre'
 import { evaluatePlot, plotDefaults, plotYRange, samplePlot, type Chart, type Diagram, type Plot, type Visual as Any } from '../lib/visuals'
 import './visual.css'
+import { Button, Meter, Row } from './kit'
 
 // The first hues of the validated chart palette, in fixed order.
 const HUES = ['var(--h0)', 'var(--h1)', 'var(--h2)', 'var(--h3)']
@@ -36,7 +37,7 @@ function PlotFrame({ plot }: { plot: Plot }) {
   const toggle = (i: number) => setHidden(h => (h.includes(i) ? h.filter(j => j !== i) : [...h, i]))
   return <figure className="visual plot-frame">
     {p.title && <figcaption>{p.title}</figcaption>}
-    {(p.curves.length > 1 || p.curves.some(c => c.name)) && <div className="plot-legend">{p.curves.map((c, i) => <button key={i} type="button" aria-pressed={!hidden.includes(i)} title={hidden.includes(i) ? 'Show this curve' : 'Hide this curve'} onClick={() => toggle(i)}><Swatch i={i} dash={c.dash} />{c.name || `Curve ${i + 1}`}</button>)}</div>}
+    {(p.curves.length > 1 || p.curves.some(c => c.name)) && <div className="plot-legend">{p.curves.map((c, i) => <Button key={i} type="button" aria-pressed={!hidden.includes(i)} title={hidden.includes(i) ? 'Show this curve' : 'Hide this curve'} onClick={() => toggle(i)}><Swatch i={i} dash={c.dash} />{c.name || `Curve ${i + 1}`}</Button>)}</div>}
     <div ref={ref}>{w > 0 && <PlotView p={p} w={w} base={base} hidden={hidden} />}</div>
     {plot.vars && <div className="plot-controls">
       {plot.vars.map(s => {
@@ -44,7 +45,7 @@ function PlotFrame({ plot }: { plot: Plot }) {
         return <label key={s.name}><span className="plot-param">{s.label || s.name}<b>{short(value)}{unit}</b></span><input type="range" min={s.min} max={s.max} step={s.step ?? (s.max - s.min) / 100} value={value} aria-label={s.label || `Slider ${s.name}`} aria-valuetext={`${short(value)}${unit}`} onChange={e => { const n = Number(e.target.value); setOver(o => ({ ...o, [s.name]: n })) }} /></label>
       })}
       <div className="plot-presets">
-        {plot.presets?.map((r, i) => <button key={i} type="button" aria-pressed={plot.vars!.every(s => values[s.name] === (r.values[s.name] ?? s.value))} onClick={() => setOver(r.values)}>{r.name}</button>)}
+        {plot.presets?.map((r, i) => <Button key={i} type="button" aria-pressed={plot.vars!.every(s => values[s.name] === (r.values[s.name] ?? s.value))} onClick={() => setOver(r.values)}>{r.name}</Button>)}
         <button type="button" className="plot-reset" disabled={!changed} onClick={() => setOver({})}>Reset</button>
       </div>
     </div>}
@@ -57,7 +58,7 @@ const Swatch = ({ i, dash }: { i: number; dash: boolean }) => <svg width="22" he
 function ChartView({ c }: { c: Chart }) {
   const top = Math.max(...c.bars.map(b => Math.abs(b.value))) || 1
   return <div className="chart" role="img" aria-label={`Chart. ${c.title}. ${c.bars.map(b => `${b.name}: ${short(b.value)}`).join(', ')}`}>
-    {c.bars.map(b => <div key={b.name} className="row"><span className="name">{b.name}</span><span className="meter"><i style={{ width: `${(Math.abs(b.value) / top) * 100}%` }} /></span><span className="value">{short(b.value)}{c.unit}</span></div>)}
+    {c.bars.map(b => <Row key={b.name}><span className="name">{b.name}</span><Meter percent={(Math.abs(b.value) / top) * 100} /><span className="value">{short(b.value)}{c.unit}</span></Row>)}
   </div>
 }
 
@@ -89,7 +90,7 @@ function PlotView({ p, w, base, hidden }: { p: Plot; w: number; base: [number, n
   const right = (v: number) => X(v) > w * 0.7
   return <div className="plot-area">
     <svg width={w} height={h} role="img" tabIndex={0} aria-label={`Plot. ${p.title} ${p.curves.map(c => c.name).join(', ')}`} onPointerMove={move} onPointerDown={move} onPointerLeave={e => { if (e.pointerType === 'mouse') setAt(null) }} onKeyDown={key} onBlur={() => setAt(null)}>
-      <defs><clipPath id={id}><rect x={L} y={T} width={w - L - R} height={h - B - T} /></clipPath></defs>
+      <defs><clipPath id={id}><rect x={L} y={T} width={Math.max(0, w - L - R)} height={Math.max(0, h - B - T)} /></clipPath></defs>
       {yt.map(t => <g key={t}>{(p.grid || t === 0) && <line x1={L} x2={w - R} y1={Y(t)} y2={Y(t)} stroke={t === 0 ? FAINT : LINE} />}<text x={L - 7} y={Y(t) + 4} textAnchor="end">{short(t)}</text></g>)}
       {ticks(...p.x, Math.max(4, Math.floor(w / 90))).map(t => <g key={t}>{(p.grid || t === 0) && <line x1={X(t)} x2={X(t)} y1={T} y2={h - B} stroke={t === 0 ? FAINT : LINE} />}<line x1={X(t)} x2={X(t)} y1={h - B} y2={h - B + 4} stroke={FAINT} /><text x={X(t)} y={h - B + 18} textAnchor="middle">{short(t)}</text></g>)}
       {p.xlabel && <text x={(L + w - R) / 2} y={h - 5} textAnchor="middle" className="axis">{p.xlabel}</text>}{p.ylabel && <text x={4} y={14} className="axis">{p.ylabel}</text>}

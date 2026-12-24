@@ -2,14 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { moved, saveOrder } from '../lib/order'
 import type { CourseRec } from '../lib/types'
 import { languageName } from '../lib/languages'
-import { Icon } from './bits'
+import { Icon, IconButton, Meter } from './kit'
 
 export interface CourseCard { /** In the language that is shown. */ title: string; course: CourseRec; all: number; done: number; exams: number; sheets: number; topics: number }
 interface Drag { from: number; to: number; x: number; y: number }
 
 /** Opens what can be done with a course. It stands beside the link of the course, not in it, so it never opens the course. */
 export function MenuButton({ title, onClick }: { title: string; onClick: () => void }) {
-  return <button className="icon course-menu" title="Rename, archive or delete" aria-label={`Options for ${title}`} aria-haspopup="dialog" onClick={onClick}><Icon name="more" /></button>
+  return <IconButton className="course-menu" label={`Options for ${title}`} hint="Rename, archive or delete" icon="more" aria-haspopup="dialog" onClick={onClick} />
 }
 
 /** The courses. Drag the handle, or press the arrow keys on it, to change their order. */
@@ -70,12 +70,10 @@ export function CourseGrid({ list, onMenu }: { list: CourseCard[]; onMenu: (cour
       <h2>{title}</h2>
       <p>{!topics || (!course.from && sheets + exams) ? `${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}, ${exams} past ${exams === 1 ? 'exam' : 'exams'}` : `${topics} ${topics === 1 ? 'topic' : 'topics'}`}</p>
       {!!course.langs?.length && <p className="in"><Icon name="globe" size={15} />{[course.lang, ...course.langs.filter(l => l !== course.lang)].map(languageName).join(', ')}</p>}
-      {all > 0 && <div className="meter" role="img" aria-label={`${done} of ${all} problems done`}><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div>}
+      {all > 0 && <Meter percent={all ? (100 * done) / all : 0} role="img" aria-label={`${done} of ${all} problems done`} />}
       {all > 0 && <p className="count">{done} of {all} problems done</p>}
     </a>
-    {cards.length > 1 && <button className="icon grab" data-grab={course.id} title="Drag to change the order" aria-label={`Move ${course.title}, place ${i + 1} of ${cards.length}. Use the arrow keys.`}
-      onPointerDown={e => start(e, i)} onContextMenu={e => e.preventDefault()}
-      onKeyDown={e => { const d = /^Arrow(Left|Up)$/.test(e.key) ? -1 : /^Arrow(Right|Down)$/.test(e.key) ? 1 : 0; if (d) { e.preventDefault(); focus.current = course.id; place(i, i + d) } }}><Icon name="grab" /></button>}
+    {cards.length > 1 && <IconButton className="grab" label={`Move ${course.title}, place ${i + 1} of ${cards.length}. Use the arrow keys.`} hint="Drag to change the order" icon="grab" data-grab={course.id} onPointerDown={e => start(e, i)} onContextMenu={e => e.preventDefault()} onKeyDown={e => { const d = /^Arrow(Left|Up)$/.test(e.key) ? -1 : /^Arrow(Right|Down)$/.test(e.key) ? 1 : 0; if (d) { e.preventDefault(); focus.current = course.id; place(i, i + d) } }} />}
     <MenuButton title={title} onClick={() => onMenu(course.id)} />
   </li>)}</ul>
 }

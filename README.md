@@ -35,6 +35,8 @@
 | Choosing what AI writes: single topics, sheets, practice or tips | `src/ui/Generate.tsx`, scopes in `writer.ts` |
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
 | Screens | `src/ui/` |
+| Shared parts of the interface: buttons, dialogs, tooltips, tabs, layout | `src/ui/kit/`, on Base UI where focus and layers matter |
+| Looks: colours, type and spacing as tokens, then one file per area | `src/styles/` (`tokens.css` first) |
 | Page for new visitors, also at `#/welcome` | `src/ui/Landing.tsx`, `src/landing.css` |
 | Main menu (Courses, Inbox, Daily, Analytics, later parts) | `src/ui/Main.tsx` |
 | Exam mode: clock, fresh paper, copy at the end of the time, points | `src/lib/exam.ts`, `src/ui/Exam.tsx` |

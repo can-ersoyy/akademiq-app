@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react'
+import { Button, Row } from './kit'
 
 declare global { interface Window { akademiqRepair?: () => Promise<void>; akademiqTell?: (t: string) => void } }
 
@@ -11,7 +12,7 @@ export class Guard extends Component<{ children: ReactNode }, { error: Error | n
     const { error } = this.state
     if (!error) return this.props.children
     return <main className="home"><div className="home-in"><h1>This page had a problem</h1><p>Your courses and handwriting are safe.</p>
-      <div className="row"><button className="main" onClick={() => { location.hash = '/'; this.setState({ error: null }) }}>Back to the start page</button><button onClick={() => void window.akademiqRepair?.()}>Load the app again</button></div>
+      <Row><Button variant="primary" onClick={() => { location.hash = '/'; this.setState({ error: null }) }}>Back to the start page</Button><Button onClick={() => void window.akademiqRepair?.()}>Load the app again</Button></Row>
       <p className="fine">{error.message}</p></div></main>
   }
 }

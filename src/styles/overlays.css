@@ -1,0 +1,156 @@
+/* What stands in front of the page. All of it is drawn by src/ui/kit.
+ * The layers, from the back: tools of a page (up to 9), aka (15 to 18), help next to a word (20, 30), the screenshot frame (60), dialogs (70), popovers (80), tooltips (90). */
+html[data-still] {
+  overflow: hidden;
+}
+html[data-still="gutter"] {
+  scrollbar-gutter: stable;
+}
+
+.dialog-back {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  animation: fade 0.16s ease-out;
+  background: rgb(22 25 38 / 0.46);
+}
+.dialog-view {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper);
+  border: var(--line);
+  border-radius: var(--r3);
+  box-shadow: var(--e3);
+  outline: none;
+  animation: dialog-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.dialog-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.6rem 0.6rem 1.4rem;
+  border-bottom: var(--line);
+}
+.dialog-head h2 {
+  min-width: 0;
+  padding-block: 0.55rem;
+  overflow-wrap: anywhere;
+}
+.dialog-head .icon {
+  flex: none;
+}
+.dialog-in {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1.1rem 1.4rem 1.4rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1rem;
+}
+.dialog form {
+  display: grid;
+  gap: 1rem;
+}
+.dialog .meter i {
+  background: var(--blue);
+}
+/* On phones a dialog comes from below and ends at the edge of the screen. */
+@media (max-width: 600px) {
+  .dialog-view {
+    place-items: end stretch;
+    padding: 0;
+  }
+  .dialog {
+    width: 100%;
+    max-height: calc(100dvh - 2.5rem);
+    border-width: 1px 0 0;
+    border-radius: var(--r3) var(--r3) 0 0;
+    animation-name: dialog-up;
+  }
+  .dialog-head {
+    padding-left: 1.1rem;
+  }
+  .dialog-in {
+    padding: 1rem 1.1rem calc(1.2rem + env(safe-area-inset-bottom));
+  }
+}
+
+.popover-at {
+  z-index: 80;
+}
+.popover {
+  width: min(23rem, var(--available-width));
+  max-height: var(--available-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1.1rem 1.1rem;
+  display: grid;
+  gap: 0.8rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: var(--line);
+  border-radius: var(--r2);
+  box-shadow: var(--e3);
+  outline: none;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 0.14s,
+    scale 0.14s ease-out;
+}
+.popover[data-starting-style],
+.popover[data-ending-style] {
+  opacity: 0;
+  scale: 0.97;
+}
+
+.tooltip-at {
+  z-index: 90;
+  pointer-events: none;
+}
+.tooltip {
+  max-width: 17rem;
+  padding: 0.3rem 0.6rem;
+  color: var(--on-ink);
+  background: var(--ink);
+  border-radius: var(--r1);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  transition: opacity 0.12s;
+}
+.tooltip[data-starting-style],
+.tooltip[data-ending-style] {
+  opacity: 0;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes dialog-up {
+  from {
+    translate: 0 100%;
+  }
+}

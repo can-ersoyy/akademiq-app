@@ -9,7 +9,6 @@ import { record, type Saying } from '../lib/mic'
 import { allowed, spotOf, type Spot } from '../lib/tutor'
 import type { ChatMessage } from '../lib/types'
 import { newId } from '../pen/ink'
-import { Icon } from './bits'
 import { useLive } from './hooks'
 import { useSwipeDown } from './Phone'
 import { leftOf } from '../lib/quota'
@@ -17,6 +16,7 @@ import { Left, useQuota } from './Quota'
 import { Content } from './Reader'
 import { answerLang } from '../lib/translate'
 import { modelName } from './Which'
+import { Button, Check, DIALOG, Icon, IconButton } from './kit'
 
 const IDEAS: Record<Spot['kind'], string[]> = {
   course: ['What should I do next?', 'Where am I weak in this course?', 'Quiz me on what I have done so far'],
@@ -80,7 +80,13 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   useEffect(() => { if (!open) return; const t = setTimeout(() => setStuck(open), 900); return () => clearTimeout(t) }, [open])
   useLayoutEffect(() => { const l = list.current; if (l) { const m = l.querySelector('.msg:last-of-type'); if (last?.role === 'ai' && m && !busy) l.scrollTop = (m as HTMLElement).offsetTop - 12; else l.scrollTop = l.scrollHeight } }, [id, last?.id, busy, error, side])
   useEffect(() => { if (matchMedia('(pointer:fine)').matches || s.quote) input.current?.focus() }, [s.quote])
-  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeChat() }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc) }, [])
+  // Escape closes only what is in front. A dialog is already gone when the key arrives here, so this looks for it before.
+  useEffect(() => {
+    let covered = false
+    const look = () => { covered = !!document.querySelector(DIALOG) }, esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !covered) closeChat() }
+    addEventListener('keydown', look, true); addEventListener('keydown', esc)
+    return () => { removeEventListener('keydown', look, true); removeEventListener('keydown', esc) }
+  }, [])
   // Closing gives the keyboard back to the button that opened it.
   useEffect(() => () => { setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('.aka-button,.aka')?.focus({ preventScroll: true }) }) }, [])
   // The keyboard of a phone covers what is at the bottom, so the chat stays above it.
@@ -125,22 +131,22 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   const can = backend.signedIn() || who === 'device', phone = innerWidth <= 600
   return <aside ref={box} className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
     <header {...swipe}><b className="aka-name">aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
-      {!side && messages.length > 0 && <button className="icon" aria-label="New chat" title="New chat" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }}><Icon name="plus" /></button>}
-      {onSide && !phone && <button className="icon" aria-label={`Move to the ${right ? 'left' : 'right'}`} title={`Move to the ${right ? 'left' : 'right'}`} onClick={onSide}><Icon name={right ? 'back' : 'next'} /></button>}
-      <button className="icon" aria-label="Memory and earlier chats" aria-pressed={!!side} title="Memory and earlier chats" onClick={() => setSide(side ? '' : 'memory')}><Icon name="more" /></button><button className="icon" aria-label="Close" onClick={closeChat}><Icon name="close" /></button></header>
+      {!side && messages.length > 0 && <IconButton label="New chat" icon="plus" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }} />}
+      {onSide && !phone && <IconButton label={`Move to the ${right ? 'left' : 'right'}`} icon={right ? 'back' : 'next'} onClick={onSide} />}
+      <IconButton label="Memory and earlier chats" icon="more" aria-pressed={!!side} onClick={() => setSide(side ? '' : 'memory')} /><IconButton label="Close" icon="close" onClick={closeChat} /></header>
     {side ? <Memory courseId={courseId} notes={d?.notes} chats={d?.chats ?? []} onOpen={c => { setId(c); setSide('') }} onGone={c => { if (c === id) setId('') }} /> : <>
       <div className="aka-list" ref={list} aria-live="polite">
-        {!messages.length && <div className="aka-start"><p>Ask me anything about this course. I know its topics and problems, how far you are, and {screen ? 'what is on your screen.' : 'nothing about your screen, because that is off.'}</p><div className="aka-ideas">{IDEAS[spot.kind].map(t => <button key={t} disabled={!can || busy} onClick={() => ask(t)}>{t}</button>)}</div></div>}
+        {!messages.length && <div className="aka-start"><p>Ask me anything about this course. I know its topics and problems, how far you are, and {screen ? 'what is on your screen.' : 'nothing about your screen, because that is off.'}</p><div className="aka-ideas">{IDEAS[spot.kind].map(t => <Button key={t} disabled={!can || busy} onClick={() => ask(t)}>{t}</Button>)}</div></div>}
         {messages.map(m => <Message key={m.id} m={m} />)}
         {busy && <p className="aka-wait" role="status">{here.state === 'loading' && who === 'device' ? 'Starting the AI on this device' : 'aka is thinking'}<i /><i /><i /></p>}
         {error && <p className="bad" role="alert">{error}</p>}
-        {open && !out && (error || stuck === open) && <button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: who })}>Try again</button>}
+        {open && !out && (error || stuck === open) && <Button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: who })}>Try again</Button>}
       </div>
       <footer>
-        <div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(MODES) as Mode[]).map(m => <button key={m} role="radio" aria-checked={mode === m} title={MODES[m].about} onClick={() => void setMode(courseId, m)}>{MODES[m].name}</button>)}</div>
+        <div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(MODES) as Mode[]).map(m => <Button key={m} role="radio" aria-checked={mode === m} title={MODES[m].about} onClick={() => void setMode(courseId, m)}>{MODES[m].name}</Button>)}</div>
         {mode !== 'direct' && <p className="fine">{MODES[mode].about}</p>}
-        {can && messages.length > 0 && !busy && !out && !s.quote && !text && <div className="aka-more" role="group" aria-label="Questions you could ask">{IDEAS[spot.kind].slice(0, 3).map(t => <button key={t} onClick={() => ask(t)}>{t}</button>)}</div>}
-        {s.quote && <div className="aka-quote"><span>{s.quote}</span><button className="icon" aria-label="Remove the quoted text" onClick={dropQuote}><Icon name="close" size={16} /></button></div>}
+        {can && messages.length > 0 && !busy && !out && !s.quote && !text && <div className="aka-more" role="group" aria-label="Questions you could ask">{IDEAS[spot.kind].slice(0, 3).map(t => <Button key={t} onClick={() => ask(t)}>{t}</Button>)}</div>}
+        {s.quote && <div className="aka-quote"><span>{s.quote}</span><IconButton label="Remove the quoted text" icon="close" size={16} onClick={dropQuote} /></div>}
         {can ? <form onSubmit={e => { e.preventDefault(); ask(text) }}><textarea ref={input} rows={1} maxLength={4000} aria-label="Your question" placeholder={s.quote ? 'What about it?' : 'Ask aka'} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !phone) { e.preventDefault(); ask(text) } }} />
           {canListen() || sp.size ? <button ref={mic} type="button" className={'icon' + (hearing ? ' on' : '')} aria-label={hearing ? 'Stop listening' : 'Say the question'} aria-pressed={hearing} title={onDevice && sp.size ? 'Heard by Whisper on this device' : 'Heard by the browser'} disabled={busy || writing} onClick={() => void talk()}><Icon name="mic" size={18} /></button> : null}
           <button className="main icon" aria-label="Send" disabled={busy || !text.trim()}><Icon name="up" /></button></form> : <p>Sign in to talk to aka.</p>}
@@ -164,10 +170,10 @@ type Notes = Awaited<ReturnType<typeof db.get<'notes'>>>
 function Memory({ courseId, notes, chats, onOpen, onGone }: { courseId: string; notes: Notes; chats: Awaited<ReturnType<typeof chatsOf>>; onOpen: (id: string) => void; onGone: (id: string) => void }) {
   const [text, setText] = useState(''), [sure, setSure] = useState(''), on = !notes?.off
   return <div className="aka-list aka-memory">
-    <section><h3>What aka remembers</h3><label className="tick"><input type="checkbox" checked={on} onChange={e => { if (e.target.checked || !notes?.notes.length || confirm('Turn it off and delete what aka remembers about you in this course?')) void remember(courseId, e.target.checked) }} /><span>Remember how I learn in this course</span></label>
-      {on && <>{notes?.notes.length ? <ul>{notes.notes.map(n => <li key={n.id}><span>{n.text}</span><button className="icon" aria-label={`Forget: ${n.text}`} onClick={() => void forgetNote(courseId, n.id)}><Icon name="close" size={16} /></button></li>)}</ul> : <p className="fine">Nothing yet. aka notes only what helps with this course, for example what you find hard or when your exam is.</p>}
-        <form onSubmit={e => { e.preventDefault(); if (text.trim()) { void addNote(courseId, text); setText('') } }}><input aria-label="Tell aka something to remember" placeholder="My exam is on 12 February" maxLength={220} value={text} onChange={e => setText(e.target.value)} /><button disabled={!text.trim()}>Add</button></form></>}</section>
-    <section><h3>Earlier chats</h3>{chats.length ? <ul>{chats.map(c => <li key={c.id}><button className="text" onClick={() => onOpen(c.id)}>{c.messages[0].text.slice(0, 70)}<small>{new Date(c.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</small></button>{sure === c.id ? <button className="danger" onClick={() => { onGone(c.id); void deleteChat(c) }}>Delete</button> : <button className="icon" aria-label="Delete this chat" onClick={() => setSure(c.id)}><Icon name="close" size={16} /></button>}</li>)}</ul> : <p className="fine">None yet.</p>}</section>
+    <section><h3>What aka remembers</h3><Check checked={on} onChange={e => { if (e.target.checked || !notes?.notes.length || confirm('Turn it off and delete what aka remembers about you in this course?')) void remember(courseId, e.target.checked) }}><span>Remember how I learn in this course</span></Check>
+      {on && <>{notes?.notes.length ? <ul>{notes.notes.map(n => <li key={n.id}><span>{n.text}</span><IconButton label={`Forget: ${n.text}`} icon="close" size={16} onClick={() => void forgetNote(courseId, n.id)} /></li>)}</ul> : <p className="fine">Nothing yet. aka notes only what helps with this course, for example what you find hard or when your exam is.</p>}
+        <form onSubmit={e => { e.preventDefault(); if (text.trim()) { void addNote(courseId, text); setText('') } }}><input aria-label="Tell aka something to remember" placeholder="My exam is on 12 February" maxLength={220} value={text} onChange={e => setText(e.target.value)} /><Button disabled={!text.trim()}>Add</Button></form></>}</section>
+    <section><h3>Earlier chats</h3>{chats.length ? <ul>{chats.map(c => <li key={c.id}><Button variant="text" onClick={() => onOpen(c.id)}>{c.messages[0].text.slice(0, 70)}<small>{new Date(c.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</small></Button>{sure === c.id ? <Button variant="danger" onClick={() => { onGone(c.id); void deleteChat(c) }}>Delete</Button> : <IconButton label="Delete this chat" icon="close" size={16} onClick={() => setSure(c.id)} />}</li>)}</ul> : <p className="fine">None yet.</p>}</section>
     <p className="fine">In the app, only you can open your chats and this memory. When you ask something, your question, the memory, fitting parts of the course, your progress and, if it is on, your screen go to the AI provider. Free providers may use what they receive to improve their products.</p>
   </div>
 }

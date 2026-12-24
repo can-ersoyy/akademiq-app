@@ -1,9 +1,81 @@
 /* The mark sits at the end of the second line of the header. That place is always kept free, so nothing moves. */
-.where:has(>.saved) { position:relative } .where:has(>.saved)>span:not(.saved-alert) { padding-right:4.9rem }
-.where>.saved { position:absolute; right:.2rem; bottom:0; min-height:0; min-width:0; height:1.1rem; padding:0; gap:.2rem; border:0; background:none; color:var(--soft); font-size:.78rem; font-weight:400; line-height:1.1rem; display:flex; align-items:center }
-.where>.saved::after { content:''; position:absolute; inset:-1.5rem -.4rem -.5rem } .where>.saved span { font-size:inherit; color:inherit; overflow:visible }
-.where>.saved.failed { color:var(--red); font-weight:650 } .where>.saved.failed span { text-decoration:underline }
-.where>.saved-alert { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+.where:has(> .saved) {
+  position: relative;
+}
+.where:has(> .saved) > span:not(.saved-alert) {
+  padding-right: 4.9rem;
+}
+.where > .saved {
+  position: absolute;
+  right: 0.2rem;
+  bottom: 0;
+  min-height: 0;
+  min-width: 0;
+  height: 1.1rem;
+  padding: 0;
+  gap: 0.2rem;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.1rem;
+  display: flex;
+  align-items: center;
+}
+.where > .saved::after {
+  content: "";
+  position: absolute;
+  inset: -1.5rem -0.4rem -0.5rem;
+}
+.where > .saved span {
+  font-size: inherit;
+  color: inherit;
+  overflow: visible;
+}
+.where > .saved.failed {
+  color: var(--red);
+  font-weight: 650;
+}
+.where > .saved.failed span {
+  text-decoration: underline;
+}
+.where > .saved-alert {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* Where the header has little room, only the sign is shown while all is well. */
-@media (max-width:900px),(max-height:480px) and (pointer:coarse) { .where:has(>.saved)>span:not(.saved-alert) { padding-right:1.4rem } .where>.saved:not(.failed) span { display:none } .where>.saved.failed { background:var(--paper); padding-left:.4rem } }
-.storage-note { position:fixed; top:calc(.4rem + env(safe-area-inset-top)); left:50%; translate:-50%; width:max-content; max-width:min(94vw,640px); z-index:9; display:flex; align-items:center; gap:.3rem; padding:.3rem .3rem .3rem 1rem; background:var(--red-soft); color:var(--ink); border-radius:4px; box-shadow:0 4px 18px rgb(var(--shade)/.25); line-height:1.3 }
+@media (max-width: 900px), (max-height: 480px) and (pointer: coarse) {
+  .where:has(> .saved) > span:not(.saved-alert) {
+    padding-right: 1.4rem;
+  }
+  .where > .saved:not(.failed) span {
+    display: none;
+  }
+  .where > .saved.failed {
+    background: var(--paper);
+    padding-left: 0.4rem;
+  }
+}
+.storage-note {
+  position: fixed;
+  top: calc(0.4rem + env(safe-area-inset-top));
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: min(94vw, 640px);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.3rem 0.3rem 1rem;
+  background: var(--red-soft);
+  color: var(--ink);
+  border-radius: var(--r2);
+  box-shadow: 0 4px 18px rgb(var(--shade) / 0.25);
+  line-height: 1.3;
+}

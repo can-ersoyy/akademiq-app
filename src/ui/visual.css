@@ -1,24 +1,120 @@
-/* The frame of every plot. The rest of the look of visuals is in style.css. */
-.visual.plot-frame figcaption { color:var(--ink); font-weight:600; font-size:1rem }
-.visual .plot-legend { display:flex; flex-wrap:wrap; gap:.1rem .4rem }
-.visual .plot-legend button { gap:.4rem; min-height:36px; padding:.2rem .5rem; border-color:transparent; background:none; font-size:.88rem; white-space:normal; text-align:left }
-.visual .plot-legend button:hover { border-color:var(--rule) }
-.visual .plot-legend button[aria-pressed=false] { color:var(--soft); text-decoration:line-through; opacity:.55 }
-.visual .plot-legend svg, .visual .plot-readout svg { display:inline-block; flex:none }
-.visual .plot-area { position:relative }
+/* The frame of every plot. The rest of the look of visuals is in styles/lesson.css. */
+.visual.plot-frame figcaption {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 1rem;
+}
+.visual .plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.4rem;
+}
+.visual .plot-legend button {
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.2rem 0.5rem;
+  border-color: transparent;
+  background: none;
+  font-size: 0.88rem;
+  white-space: normal;
+  text-align: left;
+}
+.visual .plot-legend button:hover {
+  border-color: var(--rule);
+}
+.visual .plot-legend button[aria-pressed="false"] {
+  color: var(--soft);
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.visual .plot-legend svg,
+.visual .plot-readout svg {
+  display: inline-block;
+  flex: none;
+}
+.visual .plot-area {
+  position: relative;
+}
 /* A finger that moves sideways reads the curves, one that moves up or down still scrolls. */
-.visual .plot-area>svg { touch-action:pan-y; cursor:crosshair }
-.visual .plot-shade { opacity:.16 }
-.visual .plot-ref { stroke:var(--soft); stroke-width:1.5; stroke-dasharray:4 4 }
-.visual .plot-readout { position:absolute; display:grid; gap:.1rem; max-width:60%; padding:.3rem .55rem; border:1px solid var(--rule); border-radius:4px; background:var(--paper); box-shadow:0 2px 8px rgb(var(--shade)/.14); font-size:.8rem; font-variant-numeric:tabular-nums; pointer-events:none }
-.visual .plot-readout span { display:flex; align-items:center; gap:.35rem }
-.visual .plot-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr)); gap:.3rem 1.2rem; padding:.55rem .7rem; border:1px solid var(--rule); border-radius:4px }
-.visual .plot-controls label { display:grid; min-width:0; font-size:.88rem }
-.visual .plot-param { display:flex; justify-content:space-between; gap:.6rem }
-.visual .plot-param b { font-variant-numeric:tabular-nums }
-.visual .plot-controls input { width:100%; min-height:32px; margin:0; accent-color:var(--blue) }
-.visual .plot-presets { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:.4rem }
-.visual .plot-presets button { min-height:36px; padding:.2rem .7rem; font-size:.85rem }
-.visual .plot-presets button[aria-pressed=true] { border-color:var(--blue); background:var(--blue-soft) }
-.visual .plot-presets .plot-reset { margin-left:auto }
-@media print { .visual .plot-controls, .visual .plot-readout { display:none } }
+.visual .plot-area > svg {
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.visual .plot-shade {
+  opacity: 0.16;
+}
+.visual .plot-ref {
+  stroke: var(--soft);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.visual .plot-readout {
+  position: absolute;
+  display: grid;
+  gap: 0.1rem;
+  max-width: 60%;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  background: var(--paper);
+  box-shadow: 0 2px 8px rgb(var(--shade) / 0.14);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.visual .plot-readout span {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.visual .plot-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.3rem 1.2rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+}
+.visual .plot-controls label {
+  display: grid;
+  min-width: 0;
+  font-size: 0.88rem;
+}
+.visual .plot-param {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.visual .plot-param b {
+  font-variant-numeric: tabular-nums;
+}
+.visual .plot-controls input {
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.visual .plot-presets {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.visual .plot-presets button {
+  min-height: 36px;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.85rem;
+}
+.visual .plot-presets button[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.visual .plot-presets .plot-reset {
+  margin-left: auto;
+}
+@media print {
+  .visual .plot-controls,
+  .visual .plot-readout {
+    display: none;
+  }
+}

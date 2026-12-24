@@ -1,0 +1,177 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overscroll-behavior: none;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+h1 {
+  text-wrap: balance;
+  font-size: clamp(1.85rem, 1.45rem + 1.6vw, 2.6rem);
+  line-height: 1.08;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+  overflow-wrap: break-word;
+}
+h2 {
+  font-weight: 650;
+  font-size: 1.28rem;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+h3 {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+a {
+  color: var(--blue);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.7rem;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--r2);
+  transition: border-color 0.12s;
+}
+input[type="range"] {
+  padding: 0;
+  accent-color: var(--blue);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+/* The heading of a page takes the focus after a change of page, for the keyboard and screen readers. Nobody has to see that. */
+h1:focus {
+  outline: none;
+}
+ul,
+ol {
+  padding: 0;
+}
+::selection {
+  background: color-mix(in srgb, var(--blue) 24%, transparent);
+}
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--soft);
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--blue);
+  outline-offset: -1px;
+}
+::placeholder {
+  color: var(--soft);
+  opacity: 0.85;
+}
+select {
+  appearance: none;
+  padding-right: 2.1rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(-45deg, transparent 50%, var(--soft) 50%);
+  background-position:
+    right 1.18rem center,
+    right 0.85rem center;
+  background-size: 0.36rem 0.36rem;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+[dir="rtl"] select {
+  padding-right: 0.7rem;
+  padding-left: 2.1rem;
+  background-position:
+    left 0.85rem center,
+    left 1.18rem center;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--edge);
+  border-radius: 5px;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
+}
+input[type="radio"] {
+  border-radius: 50%;
+}
+input[type="checkbox"]:is(:checked, :indeterminate),
+input[type="radio"]:checked {
+  background: var(--fill);
+  border-color: var(--fill);
+}
+/* A tick like one from a pen, a line for "some of them", and a dot. */
+input:is([type="checkbox"], [type="radio"])::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--on-fill);
+  scale: 0;
+  transition: scale 0.14s var(--ease);
+  clip-path: polygon(4% 52%, 18% 40%, 38% 62%, 86% 8%, 98% 18%, 39% 92%);
+}
+input[type="checkbox"]:indeterminate::before {
+  clip-path: inset(42% 8%);
+}
+input[type="radio"]::before {
+  clip-path: circle(32%);
+}
+input:is([type="checkbox"], [type="radio"]):is(:checked, :indeterminate)::before {
+  scale: 1;
+}
+input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (forced-colors: active) {
+  input:is([type="checkbox"], [type="radio"]) {
+    appearance: auto;
+  }
+}

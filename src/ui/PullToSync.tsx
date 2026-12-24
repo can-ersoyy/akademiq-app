@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { flush } from '../pen/ink'
 import { syncNow, syncState } from '../lib/sync'
-import { Icon } from './bits'
+import { DIALOG, Icon } from './kit'
 
 const ENOUGH = 72
 
@@ -13,7 +13,7 @@ export function PullToSync({ signedIn }: { signedIn: boolean }) {
   useEffect(() => {
     let from: { x: number; y: number } | null = null, far = 0, hide = 0
     const reset = () => { from = null; far = 0; setPull(0) }
-    const start = (e: TouchEvent) => { from = !busy.current && e.touches.length === 1 && scrollY <= 0 && !document.querySelector('dialog[open]') && !(e.target as Element).closest?.('.grab') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }
+    const start = (e: TouchEvent) => { from = !busy.current && e.touches.length === 1 && scrollY <= 0 && !document.querySelector(DIALOG) && !(e.target as Element).closest?.('.grab') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }
     const move = (e: TouchEvent) => {
       if (!from) return
       const dy = e.touches[0].clientY - from.y, dx = Math.abs(e.touches[0].clientX - from.x)

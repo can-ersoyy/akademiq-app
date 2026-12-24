@@ -16,11 +16,11 @@ import type { CourseRec, FileRec, PlanRec } from '../lib/types'
 import { readLinks, splitLinks, type Link } from '../lib/links'
 import { clock, forgetWatched, LONGEST, PIECE, piecesOf, readLength, VIDEO, videoBlob, videoDoc, watch, watchAt, type VideoInfo } from '../lib/video'
 import { MAX_SITES, readSite } from '../lib/web'
-import { Icon } from './bits'
 import { go, useLive } from './hooks'
 import { HomeButton } from './Main'
 import { detailOf, PickDetail, usualDetail, type Detail } from './Length'
 import { DEPTHS } from '../lib/depth'
+import { Button, Check, Icon, IconButton, Meter, Notice, Radio, Row, Stack } from './kit'
 
 const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 ** 2))} MB`
 const plainName = (s: string) => s.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim()
@@ -28,8 +28,8 @@ type Lang = 'de' | 'en'
 
 function Page({ title, busy, part, back, children }: { title: string; busy?: string; /** How much of it is done, if that is known. */ part?: number; back?: string; children: ReactNode }) {
   return <main className="course">
-    <header className="bar"><HomeButton disabled={!!busy} />{back && <button className="icon" aria-label="Back to the course" disabled={!!busy} onClick={() => go(back)}><Icon name="back" /></button>}</header>
-    <div className="course-in narrow new"><h1>{title}</h1>{busy ? <div role="status" className={part === undefined ? 'working' : 'stack'}><div className="meter"><i style={part === undefined ? undefined : { width: `${Math.max(2, part * 100)}%`, background: 'var(--blue)' }} /></div><p>{busy}</p><p className="fine">Keep akademiq open until this finishes.</p></div> : children}</div>
+    <header className="bar"><HomeButton disabled={!!busy} />{back && <IconButton label="Back to the course" icon="back" disabled={!!busy} onClick={() => go(back)} />}</header>
+    <div className="course-in narrow new"><h1>{title}</h1>{busy ? <div role="status" className="stack"><Meter working percent={part === undefined ? undefined : Math.max(2, part * 100)} /><p>{busy}</p><p className="fine">Keep akademiq open until this finishes.</p></div> : children}</div>
   </main>
 }
 /** These courses need AI, so an account comes first. Also says if there is room for one more course. */
@@ -39,8 +39,8 @@ function useRoom() {
   const have = useLive(async () => (await db.list('course')).filter(c => !c.deleted).length, ['course'], []) ?? 0
   return { room, full: !!room && Math.max(have, room.used.courses) >= room.limit.courses, free: room ? Math.max(0, room.limit.bytes - room.used.bytes) : Infinity }
 }
-const Full = ({ room }: { room: Room | null }) => <p className="note">Your account has room for {room!.limit.courses} {room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to create another.</p>
-const NeedAccount = ({ onAccount }: { onAccount: () => void }) => <section className="note"><span>AI writes this course, so you need an account.</span><button className="main" onClick={onAccount}>Sign in</button></section>
+const Full = ({ room }: { room: Room | null }) => <Notice as="p">Your account has room for {room!.limit.courses} {room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to create another.</Notice>
+const NeedAccount = ({ onAccount }: { onAccount: () => void }) => <Notice as="section"><span>AI writes this course, so you need an account.</span><Button variant="primary" onClick={onAccount}>Sign in</Button></Notice>
 
 function LevelAndLang({ level, onLevel, lang, onLang }: { level: Level; onLevel: (l: Level) => void; lang: Lang; onLang: (l: Lang) => void }) {
   return <div className="pair"><label>Your level<select value={level} onChange={e => onLevel(e.target.value as Level)}>{LEVELS.map(l => <option key={l}>{l}</option>)}</select></label>
@@ -54,18 +54,18 @@ function Outline({ topics, onChange, places, films }: { topics: DraftTopic[]; on
   return <section><h2>Topics</h2><p className="fine">Rename, remove or reorder them. AI only writes what is on this list.</p>
     <ol className="outline">{topics.map((t, i) => <li key={i}><span className="no">{i + 1}</span>
       <div><input aria-label={`Topic ${i + 1}`} value={t.title} onChange={e => set(i, { title: e.target.value })} />{(t.summary || t.pages.length > 0) && <p className="fine">{t.summary && t.pages.length ? t.summary.replace(/([^.!?…])$/, '$1.') : t.summary}{t.pages.map((p, n) => <span key={n}>{n || t.summary ? ' ' : ''}{places && places.length > 1 ? `${places[p.file]}, ` : ''}{films?.[p.file] ? `${places!.length > 1 ? 'from' : 'From'} ${films[p.file]!.lines.find(l => l.page === p.from)?.text.split(' ')[0]}.` : `${places && places.length > 1 ? 'p' : 'P'}${p.from === p.to ? `age ${p.from}` : `ages ${p.from} to ${p.to}`}.`}</span>)}</p>}</div>
-      <span className="moves"><button type="button" className="icon" aria-label="Move up" disabled={!i} onClick={() => move(i, -1)}><Icon name="up" size={18} /></button><button type="button" className="icon" aria-label="Move down" disabled={i === topics.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={18} /></button><button type="button" className="icon" aria-label={`Remove ${t.title || 'topic'}`} onClick={() => onChange(topics.filter((_, n) => n !== i))}><Icon name="close" size={18} /></button></span></li>)}</ol>
-    {!places && <button type="button" onClick={() => onChange([...topics, { title: '', summary: '', pages: [] }])}><Icon name="plus" size={18} />Add topic</button>}
+      <span className="moves"><IconButton label="Move up" icon="up" size={18} type="button" disabled={!i} onClick={() => move(i, -1)} /><IconButton label="Move down" icon="down" size={18} type="button" disabled={i === topics.length - 1} onClick={() => move(i, 1)} /><IconButton label={`Remove ${t.title || 'topic'}`} icon="close" size={18} type="button" onClick={() => onChange(topics.filter((_, n) => n !== i))} /></span></li>)}</ol>
+    {!places && <Button type="button" onClick={() => onChange([...topics, { title: '', summary: '', pages: [] }])}><Icon name="plus" size={18} />Add topic</Button>}
   </section>
 }
 function Finish({ detail, onDetail, device, topics, practice, onPractice, extra = 0, blocked, error, label = 'Create course', onGo }: { detail?: Detail; onDetail?: (d: Detail) => void; topics: number; practice: boolean; onPractice?: (v: boolean) => void; device?: boolean; extra?: number; blocked: boolean; error: string; label?: string; onGo: () => void }) {
   const n = topics * ((detail ? DEPTHS[detail.depth].requests : 1) + (practice ? 1 : 0)) + extra
   return <>
     {detail && onDetail && <PickDetail value={detail} onChange={onDetail} />}
-    {onPractice && <label className="tick"><input type="checkbox" checked={practice} onChange={e => onPractice(e.target.checked)} /><span>Add 5 practice problems with solutions to every topic. AI makes them, and they are marked as such.</span></label>}
+    {onPractice && <Check checked={practice} onChange={e => onPractice(e.target.checked)}><span>Add 5 practice problems with solutions to every topic. AI makes them, and they are marked as such.</span></Check>}
     <p className="fine">{device ? 'Uses none of your AI requests. The AI on this device writes while akademiq is open and the screen is on, one topic after the other.' : <>Needs about {n} AI {n === 1 ? 'request' : 'requests'}. AI writes while akademiq is open, and you can start with the first topic as soon as it is there.</>}</p>
     {error && <p className="bad" role="alert">{error}</p>}
-    <button className="main" disabled={blocked || !topics} onClick={onGo}>{label}</button>
+    <Button variant="primary" disabled={blocked || !topics} onClick={onGo}>{label}</Button>
   </>
 }
 const problemOf = (e: unknown) => (e instanceof Error && e.name === 'QuotaExceededError' ? 'This device has too little free space for these files.' : e instanceof Error && e.message === 'no topics' ? 'AI did not find a good list of topics. Try again, or describe it differently.' : aiError(e))
@@ -78,18 +78,18 @@ export function TopicCourse({ onAccount }: { onAccount: () => void }) {
   useEffect(() => { canRun().then(setCan, () => {}) }, [])
   const suggest = async () => { setBusy(by ? 'The AI on this device is planning the topics' : 'AI is planning the topics'); setError(''); try { setPlan(await (by ? suggestHere : suggestTopics)(what, syllabus, level, size, lang)) } catch (e) { setError(problemOf(e)) } setBusy('') }
   const create = async () => { setBusy('Creating the course'); try { go(`/c/${await createCourse({ title: plan!.title, lang, level, notes: syllabus.trim().slice(0, 4000), from: 'topic', practice: practice && !by, ...(by ? { by: 'device' as const } : detail), topics: named(plan!.topics), files: [] })}`, true) } catch (e) { setError(problemOf(e)); setBusy('') } }
-  return <Page title="Course from a topic" busy={busy}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full ? <Full room={room} /> : !plan ? <form className="stack" onSubmit={e => { e.preventDefault(); void suggest() }}>
+  return <Page title="Course from a topic" busy={busy}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full ? <Full room={room} /> : !plan ? <Stack as="form" onSubmit={e => { e.preventDefault(); void suggest() }}>
     <label>What do you want to learn?<input autoFocus required={!syllabus.trim()} maxLength={200} value={what} onChange={e => setWhat(e.target.value)} placeholder="For example Kalman filters" /></label>
     <label>Syllabus or list of topics<textarea rows={5} value={syllabus} onChange={e => setSyllabus(e.target.value)} placeholder="Optional: paste a module description or what the exam covers" /><small>If you paste one, the course covers exactly that.</small></label>
     <LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} />
     {!syllabus.trim() && <label>Number of topics<select value={size} onChange={e => setSize(e.target.value as keyof typeof SIZES)}><option value="short">Few, about 4</option><option value="normal">Normal, about 8</option>{!by && <option value="deep">Many, about 14</option>}</select></label>}
-    {here.size ? <fieldset className="choice"><legend>Who writes it?</legend><label className="tick"><input type="radio" name="by" checked={!device} onChange={() => setDevice(false)} /><span><b>Cloud</b>, more reliable and with practice problems.</span></label><label className="tick"><input type="radio" name="by" checked={device} onChange={() => { setDevice(true); if (size === 'deep') setSize('normal') }} /><span><b>This device ({MODELS[here.size].name})</b>, an experiment. Uses no AI requests. Shorter, and makes more mistakes.</span></label></fieldset>
+    {here.size ? <fieldset className="choice"><legend>Who writes it?</legend><Radio name="by" checked={!device} onChange={() => setDevice(false)}><span><b>Cloud</b>, more reliable and with practice problems.</span></Radio><Radio name="by" checked={device} onChange={() => { setDevice(true); if (size === 'deep') setSize('normal') }}><span><b>This device ({MODELS[here.size].name})</b>, an experiment. Uses no AI requests. Shorter, and makes more mistakes.</span></Radio></fieldset>
       : can && <p className="fine">A small AI on this device can write courses too, without using your requests. <a href="#/settings">Turn one on in the settings</a></p>}
     <p className="fine">The text is based on Wikipedia{by ? '' : ' and arXiv'} where {by ? 'it fits' : 'they fit'}, with links to check. You see the topics before anything is written.</p>
     {error && <p className="bad" role="alert">{error}</p>}
-    <button className="main">Suggest topics</button></form>
+    <Button variant="primary">Suggest topics</Button></Stack>
     : <><label>Course name<input value={plan.title} onChange={e => setPlan({ ...plan, title: e.target.value })} /></label><Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} />
-      <Finish device={by} detail={by ? undefined : detail} onDetail={setDetail} topics={named(plan.topics).length} practice={practice && !by} onPractice={by ? undefined : setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Change what I entered</button></>}</Page>
+      <Finish device={by} detail={by ? undefined : detail} onDetail={setDetail} topics={named(plan.topics).length} practice={practice && !by} onPractice={by ? undefined : setPractice} blocked={false} error={error} onGo={() => void create()} /><Button variant="text" className="start" onClick={() => setPlan(null)}>Change what I entered</Button></>}</Page>
 }
 
 type Entry = { key: string } & ({ kind: 'paper'; paper: PaperFile } | { kind: 'video'; info: VideoInfo; notes?: PaperFile } | { kind: 'site'; url: string; title: string; text: string })
@@ -163,12 +163,12 @@ export function LinkCourse({ onAccount, courseId, links: given }: { onAccount: (
   const add = () => awakeFor(async () => { setError(''); try { const got = await read(); setBusy('Adding to the course'); if (sites.length) await addSites(courseId!, sites.map(({ url, title }) => ({ url, title }))); if (got.length) await addSources(own!.course!, got); forget(); go(`/c/${courseId}`, true) } catch (e) { failed(e) } })
   if (courseId && own && (!own.course || own.course.deleted)) return <Page title="Add links"><p>This course is not on this device.</p></Page>
   return <Page title={courseId ? 'Add links' : 'Course from links'} busy={busy} part={part} back={courseId && `/c/${courseId}`}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full && !courseId ? <Full room={room} /> : !plan ? <>
-    <section><form className="stack" onSubmit={e => { e.preventDefault(); void fetchIt() }}><label htmlFor="address">YouTube or arXiv address</label><div className="row join"><input id="address" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={link} onChange={e => setLink(e.target.value)} placeholder="Paste one or more links" /><button disabled={!link.trim()}>Add</button></div></form>
+    <section><Stack as="form" onSubmit={e => { e.preventDefault(); void fetchIt() }}><label htmlFor="address">YouTube or arXiv address</label><Row className="join"><input id="address" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={link} onChange={e => setLink(e.target.value)} placeholder="Paste one or more links" /><Button disabled={!link.trim()}>Add</Button></Row></Stack>
       {items.length > 0 && <ul className="picked papers">{items.map(x => <li key={x.key}><Icon name={x.kind === 'video' ? 'play' : x.kind === 'site' ? 'link' : 'file'} />
         <span>{nameOf(x)}<small>{x.kind === 'site' ? new URL(x.url).hostname : x.kind === 'video' ? [x.info.channel, x.info.seconds ? clock(x.info.seconds) : '', x.notes ? 'Watched' : ''].filter(Boolean).join(', ') : `${x.paper.doc.pages} pages, ${mb(x.paper.blob.size)}${x.paper.doc.lines.length < 20 ? '. No text found, so this looks like a scan' : ''}`}</small>
           {x.kind === 'video' && !x.info.seconds && <label className="length">Length of the video<input value={lengths[x.info.id] ?? ''} onChange={e => setLengths({ ...lengths, [x.info.id]: e.target.value })} placeholder="For example 45:10" /></label>}</span>
-        <button className="icon" aria-label={`Remove ${nameOf(x)}`} onClick={() => setItems(items.filter(i => i !== x))}><Icon name="close" /></button></li>)}</ul>}
-      <p className="fine">You can mix videos and papers. <button type="button" className="text inline" onClick={() => pick.current?.click()}>Choose PDFs</button> works too.</p></section>
+        <IconButton label={`Remove ${nameOf(x)}`} icon="close" onClick={() => setItems(items.filter(i => i !== x))} /></li>)}</ul>}
+      <p className="fine">You can mix videos and papers. <Button variant="text" type="button" className="inline" onClick={() => pick.current?.click()}>Choose PDFs</Button> works too.</p></section>
     {!courseId && <LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} />}
     {videos.length > 0 && <p className="fine">AI watches the videos and takes notes with times, so every topic leads back to its place in the video. {requests > 0 && `This needs ${requests} AI ${requests === 1 ? 'request' : 'requests'}, one for every ${PIECE / 60} minutes.`}</p>}
     {sites.length > 0 && <p className="fine">{courseId ? own?.course?.depth === 'short' ? 'The topics of this course are short, and short topics are written without websites. AI reads them if you have a topic written longer.' : 'AI reads the websites for every topic that it writes in this course from now on. Topics that are finished stay as they are.' : 'AI reads the websites while it writes the topics.'}</p>}
@@ -176,9 +176,9 @@ export function LinkCourse({ onAccount, courseId, links: given }: { onAccount: (
     {courseId ? <p className="fine">What is new goes into the topics where it fits, or becomes topics of its own. Your handwriting and progress stay.</p> : <p className="fine">You see the topics before anything is written.</p>}
     {tooLong && <p className="bad">“{tooLong.info.title}” is longer than {LONGEST / 3600} hours, which is too much for one video.</p>}
     {size > free && <p className="bad">These papers need {mb(size)}, and {mb(free)} are free.</p>}{error && <p className="bad" role="alert">{error}</p>}
-    <button className="main" disabled={!items.length || size > free || open || crowded || !!tooLong || (!!courseId && !own?.course)} onClick={() => void (courseId ? add() : suggest())}>{courseId ? 'Add to the course' : 'Suggest topics'}</button></>
+    <Button variant="primary" disabled={!items.length || size > free || open || crowded || !!tooLong || (!!courseId && !own?.course)} onClick={() => void (courseId ? add() : suggest())}>{courseId ? 'Add to the course' : 'Suggest topics'}</Button></>
     : <><label>Course name<input value={plan.title} onChange={e => setPlan({ ...plan, title: e.target.value })} /></label><Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} places={plan.files.length ? plan.files.map(p => p.name) : undefined} films={plan.files.map(p => (p.mime === VIDEO ? p.doc : null))} />
-      <Finish detail={detail} onDetail={setDetail} topics={named(plan.topics).length} practice={practice} onPractice={setPractice} blocked={allSites.length > MAX_SITES} error={error || (allSites.length > MAX_SITES ? `A course can have up to ${MAX_SITES} websites, and these are ${allSites.length}. Remove some of them.` : '')} onGo={() => void create()} />{sites.length > 0 && detail.depth === 'short' && <p className="note">Short topics are written without the websites. Choose a longer version if AI should read them.</p>}<button className="text start" onClick={() => setPlan(null)}>Back to the links</button></>}
+      <Finish detail={detail} onDetail={setDetail} topics={named(plan.topics).length} practice={practice} onPractice={setPractice} blocked={allSites.length > MAX_SITES} error={error || (allSites.length > MAX_SITES ? `A course can have up to ${MAX_SITES} websites, and these are ${allSites.length}. Remove some of them.` : '')} onGo={() => void create()} />{sites.length > 0 && detail.depth === 'short' && <Notice as="p">Short topics are written without the websites. Choose a longer version if AI should read them.</Notice>}<Button variant="text" className="start" onClick={() => setPlan(null)}>Back to the links</Button></>}
     <input ref={pick} type="file" multiple accept=".pdf,application/pdf" hidden onChange={e => { void files(e.target.files); e.target.value = '' }} /></Page>
 }
 
@@ -236,17 +236,17 @@ export function BookCourse({ onAccount, courseId }: { onAccount: () => void; cou
   }
   const count = plan?.found.reduce((n, x) => n + x.markers.filter(m => !m.skip).length, 0) ?? 0, tooBig = !own && !!book && book.blob.size > free
   return <Page title={courseId ? 'Add chapters' : 'Course from a book'} busy={busy} back={courseId && `/c/${courseId}`}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full && !courseId ? <Full room={room} /> : !book ? <>
-    {!courseId && <div className="drop"><p>The PDF of a textbook or script. You then choose the chapters.</p><button className="main" onClick={() => pick.current?.click()}>Choose PDF</button></div>}{error && <p className="bad" role="alert">{error}</p>}</>
+    {!courseId && <div className="drop"><p>The PDF of a textbook or script. You then choose the chapters.</p><Button variant="primary" onClick={() => pick.current?.click()}>Choose PDF</Button></div>}{error && <p className="bad" role="alert">{error}</p>}</>
     : !plan ? <>
       <p className="big-line">{book.name}<small className="fine"> {book.pages} pages, {mb(book.blob.size)}</small></p>
       <section><h2>Chapters</h2>{!book.chapters.length && <p>This PDF has no list of chapters. Enter the pages you want.</p>}
-        <ul className="chapters">{book.chapters.map((c, i) => <li key={i}><label className="tick"><input type="checkbox" disabled={taken(c)} checked={on.has(i) || taken(c)} onChange={() => { const s = new Set(on); if (!s.delete(i)) s.add(i); setOn(s) }} /><span>{c.title}<small className="fine"> {taken(c) ? 'In the course' : `Pages ${c.from} to ${c.to}`}</small></span></label></li>)}</ul>
-        <details open={!book.chapters.length}><summary>Add pages by hand</summary><form className="row byhand" onSubmit={e => { e.preventDefault(); addRow() }}><input aria-label="Name" placeholder="Name" value={row.title} onChange={e => setRow({ ...row, title: e.target.value })} /><input type="number" required min={1} max={book.pages} aria-label="First page" placeholder="From" value={row.from} onChange={e => setRow({ ...row, from: e.target.value })} /><input type="number" required min={1} max={book.pages} aria-label="Last page" placeholder="To" value={row.to} onChange={e => setRow({ ...row, to: e.target.value })} /><button>Add</button></form><p className="fine">Page numbers of the PDF, not the ones printed in the book.</p></details></section>
+        <ul className="chapters">{book.chapters.map((c, i) => <li key={i}><Check disabled={taken(c)} checked={on.has(i) || taken(c)} onChange={() => { const s = new Set(on); if (!s.delete(i)) s.add(i); setOn(s) }}><span>{c.title}<small className="fine"> {taken(c) ? 'In the course' : `Pages ${c.from} to ${c.to}`}</small></span></Check></li>)}</ul>
+        <details open={!book.chapters.length}><summary>Add pages by hand</summary><Row as="form" className="byhand" onSubmit={e => { e.preventDefault(); addRow() }}><input aria-label="Name" placeholder="Name" value={row.title} onChange={e => setRow({ ...row, title: e.target.value })} /><input type="number" required min={1} max={book.pages} aria-label="First page" placeholder="From" value={row.from} onChange={e => setRow({ ...row, from: e.target.value })} /><input type="number" required min={1} max={book.pages} aria-label="Last page" placeholder="To" value={row.to} onChange={e => setRow({ ...row, to: e.target.value })} /><Button>Add</Button></Row><p className="fine">Page numbers of the PDF, not the ones printed in the book.</p></details></section>
       {!own && <LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} />}
       {tooBig && <p className="bad">This book needs {mb(book.blob.size)}, and {mb(free)} are free.</p>}{error && <p className="bad" role="alert">{error}</p>}
-      <button className="main" disabled={!on.size || tooBig} onClick={() => void prepare()}>Continue with {on.size} {on.size === 1 ? 'chapter' : 'chapters'}</button></>
+      <Button variant="primary" disabled={!on.size || tooBig} onClick={() => void prepare()}>Continue with {on.size} {on.size === 1 ? 'chapter' : 'chapters'}</Button></>
     : <>{!own && <label>Course name<input value={title} onChange={e => setTitle(e.target.value)} /></label>}<Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} places={[book.name]} />
       <p>{count ? `Found ${count} exercises in the book. AI typesets them, and you can solve them like any other problem.` : 'No exercises were found in these pages.'}</p>
-      <Finish detail={own ? detailOf(own.course) : detail} onDetail={own ? undefined : setDetail} topics={named(plan.topics).length} practice={practice} onPractice={own ? undefined : setPractice} extra={plan.found.reduce((n, x) => n + Math.ceil(x.markers.length / 12), 0)} blocked={false} error={error} label={own ? 'Add to the course' : 'Create course'} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Back to the chapters</button></>}
+      <Finish detail={own ? detailOf(own.course) : detail} onDetail={own ? undefined : setDetail} topics={named(plan.topics).length} practice={practice} onPractice={own ? undefined : setPractice} extra={plan.found.reduce((n, x) => n + Math.ceil(x.markers.length / 12), 0)} blocked={false} error={error} label={own ? 'Add to the course' : 'Create course'} onGo={() => void create()} /><Button variant="text" className="start" onClick={() => setPlan(null)}>Back to the chapters</Button></>}
     <input ref={pick} type="file" accept=".pdf,application/pdf" hidden onChange={e => { void file(e.target.files?.[0]); e.target.value = '' }} /></Page>
 }

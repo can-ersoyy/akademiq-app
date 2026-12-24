@@ -8,11 +8,12 @@ import { answer, type Grade } from '../lib/review'
 import { syncSoon } from '../lib/sync'
 import { shownOf as translated, type Shown as Names } from '../lib/translate'
 import type { DailyRec } from '../lib/types'
-import { Icon, Rich } from './bits'
+import { Rich } from './bits'
 import { useLive } from './hooks'
 import { MainTop } from './Main'
 import { Content } from './Reader'
 import { link } from './steps'
+import { Button, Icon, IconButton, Meter, Row } from './kit'
 
 const KEY = 'akademiq-daily', KINDS = ['course', 'file', 'progress', 'check', 'attempt', 'plan', 'lesson', 'review', 'term', 'log', 'hint', 'daily', 'translation'] as const
 const amountOf = (): Amount => { try { const a = localStorage.getItem(KEY); return a && a in AMOUNTS ? a as Amount : 'normal' } catch { return 'normal' } }
@@ -37,7 +38,7 @@ export function Daily({ user, onAccount }: { user: User | null; onAccount: () =>
     {data && <div className="home-in daily">
       <div className="title-row"><h1>Today</h1><label className="daily-amount">Per course<select value={amount} onChange={e => { const a = e.target.value as Amount; setAmount(a); try { localStorage.setItem(KEY, a) } catch { /* private mode */ } }}>{Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
       {!data.length ? <p>Add a course first. Its tasks for the day then show up here. <a href="#/">Go to courses</a></p> : <>
-        <div className="daily-sum"><p>{new Date(`${day}T12:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}. {all ? done === all ? 'Everything is done for today.' : `${done} of ${all} done.` : ''}</p>{all > 0 && <div className="meter" role="img" aria-label={`${done} of ${all} done`}><i style={{ width: `${(100 * done) / all}%` }} /></div>}</div>
+        <div className="daily-sum"><p>{new Date(`${day}T12:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}. {all ? done === all ? 'Everything is done for today.' : `${done} of ${all} done.` : ''}</p>{all > 0 && <Meter percent={(100 * done) / all} role="img" aria-label={`${done} of ${all} done`} />}</div>
         {list.map(x => <Today key={x.known.course.id} known={x.known} names={x.names} rec={x.rec} shown={x.shown} />)}
         <p className="fine">Drawn anew every day. What you find hard, left unfinished or have not touched for a while comes up more often. No AI is used for this.</p>
       </>}
@@ -51,7 +52,7 @@ function Today({ known: k, names, rec, shown: s }: { known: Known; names: Names;
   const skip = (key: string) => change(r => ({ ...r, skipped: [...new Set([...r.skipped, key])] }))
   const left = c.exam ? Math.round((new Date(`${c.exam}T12:00`).getTime() - new Date(`${dayOf(new Date())}T12:00`).getTime()) / 86_400_000) : 0, topics = k.plan ? names.plan(c, k.plan).topics : []
   const box = (done: boolean, name: string, f?: () => void) => <button className={'daily-tick' + (done ? ' on' : '')} role="checkbox" aria-checked={done} aria-label={`Done: ${name}`} onClick={f}><Icon name="check" size={18} /></button>
-  const aside = (key: string, name: string) => <button className="icon" aria-label={`Something else instead of ${name}`} title="Something else" onClick={() => skip(key)}><Icon name="shuffle" size={18} /></button>
+  const aside = (key: string, name: string) => <IconButton label={`Something else instead of ${name}`} hint="Something else" icon="shuffle" size={18} onClick={() => skip(key)} />
   return <section className="daily-course"><header><h2><a href={`#/c/${c.id}`}>{names.title(c, k.plan)}</a></h2><span className="fine">{s?.all ? s.done === s.all ? 'Done for today' : `${s.done} of ${s.all}` : ''}{left > 0 && `${s?.all ? ', ' : ''}exam in ${left} ${left === 1 ? 'day' : 'days'}`}</span></header>
     {!s?.all || !rec ? <p className="fine">Nothing to do here yet. Tasks appear once the course has problems or topics.</p> : <>
       {s.problems.length > 0 && <><h3>Problems</h3><ul className="daily-list">{s.problems.map(({ k: key, p, why, done }) => { const name = `${p.marker.label} ${names.marker(p.file, p.marker)}`.trim() || names.name(p.file); return <li key={key} className={done ? 'done' : ''}>{box(done, name, () => tick(key, !done))}<a href={'#' + link(p)}><b>{name}</b><small>{names.name(p.file)}</small><span>{why}</span></a>{!done && aside(key, name)}</li> })}</ul></>}
@@ -68,6 +69,6 @@ function Questions({ courseId, cards }: { courseId: string; cards: Shown['cards'
   if (!c) return <p className="daily-ready"><Icon name="check" size={18} />All {cards.length === 1 ? '' : cards.length + ' '}answered</p>
   const grade = (g: Grade) => { setOpen(false); if (g === 'again') setLate(l => [...l.filter(k => k !== c.k), c.k]); void answer(courseId, { id: c.k, q: c.q, a: c.a, review: c.review }, g) }
   return <div className="daily-card"><p className="fine">{cards.length - todo.length + 1} of {cards.length}. {c.why}{c.href && <> · <a href={c.href}>To the topic</a></>}</p><Rich text={c.q} />
-    {open ? <><div className="daily-answer"><Content text={c.a} images={[]} /></div><div className="row"><button className="danger" onClick={() => grade('again')}>Forgotten</button><button onClick={() => grade('hard')}>Hard</button><button onClick={() => grade('got')}>Got it</button><button className="main" onClick={() => grade('easy')}>Easy</button></div></>
-      : <div className="row"><button className="main" onClick={() => setOpen(true)}>Show answer</button></div>}</div>
+    {open ? <><div className="daily-answer"><Content text={c.a} images={[]} /></div><Row><Button variant="danger" onClick={() => grade('again')}>Forgotten</Button><Button onClick={() => grade('hard')}>Hard</Button><Button onClick={() => grade('got')}>Got it</Button><Button variant="primary" onClick={() => grade('easy')}>Easy</Button></Row></>
+      : <Row><Button variant="primary" onClick={() => setOpen(true)}>Show answer</Button></Row>}</div>
 }

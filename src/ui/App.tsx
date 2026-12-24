@@ -32,6 +32,7 @@ import { forgetOwn } from '../lib/own'
 import { notNow, updateNow, useVersion } from '../lib/version'
 import { go, useRoute } from './hooks'
 import { watchPages } from './nav'
+import { Button, TooltipHost } from './kit'
 
 watchPages()
 
@@ -111,12 +112,12 @@ export function App() {
     else if (b === 'sheet') page = <FormulaSheet key={key + id} courseId={id} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /></>
+  return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {
   const v = useVersion()
   if (!v.found || v.later) return null
   return <div className="toast" role="status">A new version is ready.
-    <button className="text" onClick={() => void updateNow()}>Update now</button><button className="text" onClick={notNow}>Later</button></div>
+    <Button variant="text" onClick={() => void updateNow()}>Update now</Button><Button variant="text" onClick={notNow}>Later</Button></div>
 }

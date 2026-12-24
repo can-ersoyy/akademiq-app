@@ -5,13 +5,14 @@ import { modelsOf, nameOfOwn } from '../lib/own'
 import { useOwn } from './OwnAi'
 import { Left } from './Quota'
 import { localState, MODELS, onLocal, type By } from '../lib/local'
+import { Button } from './kit'
 
 /** Asks which AI should do this one task. Shown only while an AI is turned on for this device. */
 export function Which({ device, onPick }: { /** What the one on the device cannot do here. */ device: string; onPick: (by: By) => void }) {
   const s = useSyncExternalStore(onLocal, localState)
   return <div className="which" role="group" aria-label="Which AI should answer?">
-    <button onClick={() => onPick('cloud')}><b>Cloud</b><span>More reliable. <Left before="Requests: " /></span></button>
-    <button onClick={() => onPick('device')}><b>This device{s.size ? ` (${MODELS[s.size].name})` : ''}</b><span>{device}</span></button>
+    <Button onClick={() => onPick('cloud')}><b>Cloud</b><span>More reliable. <Left before="Requests: " /></span></Button>
+    <Button onClick={() => onPick('device')}><b>This device{s.size ? ` (${MODELS[s.size].name})` : ''}</b><span>{device}</span></Button>
     <a href="#/settings">Always use the same one</a>
   </div>
 }
@@ -33,6 +34,6 @@ export function PickModel({ verb, note, busy, kind = 'checks', onPick }: { verb:
     {cloud && list.map(m => <option key={m.id} value={m.id}>{plain(m.id)}{m.until ? ', busy now' : ''}</option>)}
     {owned.length > 0 && <optgroup label="Your own">{owned.map(m => <option key={m.id} value={`own:${m.id}`}>{nameOfOwn(m.id)}</option>)}</optgroup>}
     {s.size && <option value="device">This device: {MODELS[s.size].name}</option>}</select></label>
-    <button className="main" disabled={busy} onClick={() => onPick(pick === 'device' ? { by: 'device' } : { by: 'cloud', ...(pick ? { model: pick } : {}) })}>{busy ? 'Writing' : verb}</button>
+    <Button variant="primary" disabled={busy} onClick={() => onPick(pick === 'device' ? { by: 'device' } : { by: 'cloud', ...(pick ? { model: pick } : {}) })}>{busy ? 'Writing' : verb}</Button>
     <p className="fine">{rests ? `This model is busy or used up until about ${new Date(rests).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` : ''}{pick === 'device' ? 'Works offline, and makes mistakes more often. ' : pick.startsWith('own:') ? 'Uses none of your requests here. ' : <><Left kind={kind} before="Requests: " />. </>}{note}</p></div>
 }

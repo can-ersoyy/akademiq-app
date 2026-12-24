@@ -39,7 +39,7 @@ for (const [name, first, width] of [['a course with topics', plan, 1100], ['an e
   await dialog.getByRole('button', { name: 'Suggest topics' }).click()
   await dialog.getByRole('checkbox', { name: 'Series' }).uncheck()
   await page.screenshot({ path: info.outputPath('suggested.png') })
-  expect(await page.evaluate(() => document.querySelector('dialog')!.scrollWidth <= document.querySelector('dialog')!.clientWidth)).toBe(true)
+  expect(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
   await dialog.getByRole('button', { name: 'Add topic', exact: true }).click()
   await expect(topics).toHaveText([...(first ? ['Slopes'] : []), 'Limits', 'Integrals'])
   expect(asked).toHaveLength(1)

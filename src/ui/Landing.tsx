@@ -5,6 +5,7 @@ import { Rich, ScoreStrip } from './bits'
 import '../landing.css'
 import { Content } from './Reader'
 import { Looks, ThemeButton } from './Theme'
+import { Button, ButtonLink, Row } from './kit'
 
 /*
  * The page for people who do not know akademiq yet. One exercise goes all the way through it: from a pile of files to a
@@ -78,14 +79,14 @@ const AKA = {
 
 export function Landing({ onStart, onSignIn }: { onStart: () => void; onSignIn?: () => void }) {
   const { cv, wrote } = usePaper(), [lang, setLang] = useState('English'), [mode, setMode] = useState<keyof typeof AKA>('Guided')
-  const start = <button className="main lp-start" onClick={onStart}>Start now</button>
+  const start = <Button variant="primary" className="lp-start" onClick={onStart}>Start now</Button>
   return <main className="lp">
     <div className="lp-hero">
       <canvas ref={cv} aria-hidden />
-      <header className="lp-top"><img src="/icon.svg" alt="" width="34" height="34" /><b>akademiq</b><span className="grow" /><ThemeButton />{onSignIn && <button className="text" onClick={onSignIn}>Sign in</button>}</header>
+      <header className="lp-top"><img src="/icon.svg" alt="" width="34" height="34" /><b>akademiq</b><span className="grow" /><ThemeButton />{onSignIn && <Button variant="text" onClick={onSignIn}>Sign in</Button>}</header>
       <div className="lp-open"><h1>Study with a pen, not with a pile of PDFs.</h1>
         <p>akademiq turns your course files into topics to read, problems to solve by hand, and answers that show you where you went wrong.</p>
-        <div className="row">{start}<a className="button" href="#how" onClick={e => { e.preventDefault(); document.getElementById('how')?.scrollIntoView({ behavior: still() ? 'auto' : 'smooth' }) }}>See how it works</a></div></div>
+        <Row>{start}<ButtonLink href="#how" onClick={e => { e.preventDefault(); document.getElementById('how')?.scrollIntoView({ behavior: still() ? 'auto' : 'smooth' }) }}>See how it works</ButtonLink></Row></div>
       <svg className="lp-sketch" viewBox="0 0 420 360" aria-hidden><g fill="none" strokeLinecap="round" strokeLinejoin="round"><path pathLength="1" className="a" d="M34 306C140 301 270 309 398 303M386 294c6 3 10 6 14 9-5 4-9 7-15 11" /><path pathLength="1" className="b" d="M206 342C209 240 203 130 207 26M197 40c4-6 7-10 10-15 4 5 7 9 11 14" /><path pathLength="1" className="c" d="M74 44C104 190 150 298 207 300 266 302 312 186 342 46" /><path pathLength="1" className="d" d="M96 126C160 128 250 124 320 127" /></g><text className="lp-hand" x="352" y="70">x²</text><text className="lp-hand small" x="222" y="113">above</text></svg>
       <p className={'lp-hand lp-hint' + (wrote ? ' gone' : '')}>This is paper. Write on it.</p>
     </div>
@@ -113,17 +114,17 @@ export function Landing({ onStart, onSignIn }: { onStart: () => void; onSignIn?:
     </Pinned>
 
     <section className="lp-aka"><div className="lp-say"><h2>Stuck? Ask aka.</h2><p>aka is the helper in every course. It knows the problem in front of you, reads your handwriting, and remembers what you find hard. You decide how much it gives away.</p></div>
-      <div className="lp-chat"><div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(AKA) as (keyof typeof AKA)[]).map(m => <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
+      <div className="lp-chat"><div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(AKA) as (keyof typeof AKA)[]).map(m => <Button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}>{m}</Button>)}</div>
         <div className="msg mine"><p>Where is my mistake?</p></div><div className="msg" key={mode} aria-live="polite"><b className="aka-name">aka</b><Rich text={AKA[mode]} /></div></div></section>
 
     <section className="lp-way"><div className="lp-say"><h2>Read it your way</h2><p>Translate a course into 15 languages, with every formula left as it is. Choose a look that suits the hour: this page changes with it.</p></div>
-      <div className="lp-lesson" lang={TASK[lang][0]}><div className="lp-tongues" role="radiogroup" aria-label="Language">{Object.keys(TASK).map(l => <button key={l} role="radio" aria-checked={lang === l} lang={TASK[l][0]} onClick={() => setLang(l)}>{l}</button>)}</div><div className="lp-text"><Rich text={TASK[lang][1]} /></div></div>
+      <div className="lp-lesson" lang={TASK[lang][0]}><div className="lp-tongues" role="radiogroup" aria-label="Language">{Object.keys(TASK).map(l => <Button key={l} role="radio" aria-checked={lang === l} lang={TASK[l][0]} onClick={() => setLang(l)}>{l}</Button>)}</div><div className="lp-text"><Rich text={TASK[lang][1]} /></div></div>
       <div className="lp-looks"><Looks /></div></section>
 
     <section className="lp-end"><h2>Pick a course. Pick up a pen.</h2>
       <div className="lp-two"><div><h3>Right now, without an account</h3><ul><li>Turn a zip or PDFs into a sorted course</li><li>Write next to every problem, with zoom, palm rejection and an eraser</li><li>Practise past exams against the clock</li><li>Go on offline, or install it like an app</li></ul></div>
         <div><h3>With an account</h3><ul><li>Chapters, hints, checks and aka, all by AI</li><li>Courses from a topic, a book or papers</li><li>Courses in other languages</li><li>The same course on phone, tablet and laptop</li></ul><p className="fine">Accounts need an invitation at the moment.</p></div></div>
-      <div className="row">{start}{onSignIn && <button onClick={onSignIn}>Sign in</button>}</div></section>
+      <Row>{start}{onSignIn && <Button onClick={onSignIn}>Sign in</Button>}</Row></section>
     <footer className="lp-foot"><img src="/icon.svg" alt="" width="26" height="26" /><span>akademiq</span><span className="fine">AI can make mistakes. Check what matters.</span></footer>
   </main>
 }

@@ -7,7 +7,6 @@ import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib
 import { continueImport, matchAll, splitFile } from '../lib/importer'
 import { HomeButton } from './Main'
 import { MoveOrDelete } from './CourseMenu'
-import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog, Loading, useFirstSync } from './Home'
 import { go, useLive } from './hooks'
 import { ankiFile, cards } from '../lib/anki'
@@ -29,6 +28,7 @@ import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
 import { autoStart, repairTexts, separateMissing, writeSheet } from '../lib/writer'
+import { Button, ButtonLink, Check, Dialog, Icon, IconButton, Missing, NavTabs, Notice, Row } from './kit'
 
 const TABS = [['', 'Topics'], ['map', 'Map'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['notebooks', 'Notebooks'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
@@ -50,19 +50,19 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const first = useFirstSync()
   if (!data) return null
   if (!data.course && first === 'loading') return <main className="home"><div className="home-in"><Loading /></div></main>
-  if (!data.course || data.course.deleted) return <main className="home"><div className="home-in"><h1>This course is not on this device.</h1><button onClick={() => go('/')}>Back to courses</button></div></main>
+  if (!data.course || data.course.deleted) return <Missing title="This course is not on this device."><Button onClick={() => go('/')}>Back to courses</Button></Missing>
   const { course, files, progress, checks, exact, plan, lessons, shown } = data
   const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
   const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
   const has = (t: string) => t === '' || t === 'map' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'notebooks' ? true : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
   const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Find in the course" onClick={() => go(`/c/${courseId}/search`)}><Icon name="find" /></button><span className="grow" />{!course.archived && <a className="button" href={`#/c/${courseId}/link`}><Icon name="link" size={18} />Add link</a>}<button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
+    <header className="bar"><HomeButton /><IconButton label="Find in the course" icon="find" onClick={() => go(`/c/${courseId}/search`)} /><span className="grow" />{!course.archived && <ButtonLink href={`#/c/${courseId}/link`}><Icon name="link" size={18} />Add link</ButtonLink>}<Button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</Button><IconButton label="Course options" icon="more" onClick={() => setMenu(true)} /></header>
     <div className="course-in">
       <div className="title-row"><h1>{shown.title(course, plan)}</h1>{(plan || live.length > 0) && <LanguageButton course={course} />}</div>
-      {!!course.archived && <section className="note"><span>This course is in the archive.</span><button onClick={() => void archive(courseId, false)}>Bring back</button></section>}
-      {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
-      <nav className="tabs" aria-label="Parts of the course">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
+      {!!course.archived && <Notice as="section"><span>This course is in the archive.</span><Button onClick={() => void archive(courseId, false)}>Bring back</Button></Notice>}
+      {!live.length && !plan && <Notice as="section"><span>This course has no files yet.</span><Button variant="primary" onClick={() => pick.current?.click()}>Add files</Button></Notice>}
+      <NavTabs label="Parts of the course" tabs={TABS.filter(([t]) => has(t)).map(([t, name]) => ({ href: `#/c/${courseId}${t ? '/' + t : ''}`, name, on: active === t }))} />
       {(live.length > 0 || plan) && active !== 'map' && active !== 'sort' && active !== 'files' && active !== 'notebooks' && !course.archived && <WriterPanel course={course} tab={active} />}
       {active === 'review' && <Review courseId={courseId} />}
       {active === '' && plan && !course.archived && <AllLonger course={course} />}
@@ -71,7 +71,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === 'map' && plan && <KnowledgeMap course={course} plan={plan} shown={shown.plan(course, plan)} />}
       {(active === '' || !plan) && !course.archived && <AddTopics course={course} plan={plan}>{!!plan?.topics.length && <ManageTopics course={course} plan={plan} />}</AddTopics>}
-      {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
+      {active === '' && course.from === 'book' && <ButtonLink href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</ButtonLink>}
       {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <MockExam course={course} />}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'notebooks' && <Notebooks courseId={courseId} shown={shown} />}
@@ -88,7 +88,7 @@ function MockExam({ course }: { course: CourseRec }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const make = () => { setBusy(true); setError(''); buildMock(course).catch(e => setError(e.message === 'notext' ? 'No problem of the course has readable text yet. Open one and let it be shown as text first.' : aiError(e))).finally(() => setBusy(false)) }
   return <section className="part more-practice"><h2>Mock exam</h2><p className="fine">Puts problems from your past exams and the AI practice sets together into one sheet, like the exam will be. No AI request.</p>
-    <div className="row"><button disabled={busy} onClick={make}>{busy ? 'Putting together' : 'Make a mock exam'}</button></div>{error && <p className="bad" role="alert">{error}</p>}</section>
+    <Row><Button disabled={busy} onClick={make}>{busy ? 'Putting together' : 'Make a mock exam'}</Button></Row>{error && <p className="bad" role="alert">{error}</p>}</section>
 }
 
 function SheetList({ files, kind, progress, checks, exact, shown, make }: { /** Sheets can be typeset one by one. */ make: boolean; exact: Map<string, number>; shown: Shown; files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {
@@ -143,13 +143,13 @@ function Sorting({ files }: { files: FileRec[] }) {
   }
   return <section className="sorting">
     <p>{missing ? `${missing} ${missing === 1 ? 'solution has' : 'solutions have'} no sheet yet.` : 'Every solution belongs to a sheet.'} Anything you change here stays when you add more files or a newer zip.</p>
-    <div className="row"><input type="search" placeholder="Find a file" aria-label="Find a file" value={find} onChange={e => setFind(e.target.value)} />{missing > 0 && <label className="tick"><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} />Only without a sheet</label>}</div>
+    <Row><input type="search" placeholder="Find a file" aria-label="Find a file" value={find} onChange={e => setFind(e.target.value)} />{missing > 0 && <Check checked={only} onChange={e => setOnly(e.target.checked)}>Only without a sheet</Check>}</Row>
     <ul>{shown.map(f => <li key={f.id} className={loose(f) ? 'loose' : ''}>
       <div className="sort-name"><a href={`#/c/${f.courseId}/f/${f.id}`}>{f.name}</a><span>{f.folder}</span></div>
       <select aria-label={`Type of ${f.name}`} value={f.category} onChange={e => void setCategory(f, e.target.value as Category)}>{Object.entries(NAMES).filter(([k]) => k !== 'note').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       {LINKED.includes(f.category)
         ? <SheetChoice file={f} sheets={sheets} />
-        : f.category === 'exercise' || f.category === 'exam' ? <button onClick={() => go(`/c/${f.courseId}/split/${f.id}`)}>{f.markers.filter(m => !m.skip).length || 'No'} problems, edit</button> : <span />}
+        : f.category === 'exercise' || f.category === 'exam' ? <Button onClick={() => go(`/c/${f.courseId}/split/${f.id}`)}>{f.markers.filter(m => !m.skip).length || 'No'} problems, edit</Button> : <span />}
     </li>)}</ul>
   </section>
 }
@@ -175,14 +175,14 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
     a.download = ankiFile(course.title); a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
   }
-  return <Sheet title="Course options" onClose={onClose}>
-    <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title, info: info.trim() }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><label>About this course<textarea rows={3} value={info} onChange={e => setInfo(e.target.value)} /></label><button>Save</button></form>
+  return <Dialog title="Course options" onClose={onClose}>
+    <form onSubmit={e => { e.preventDefault(); void db.put('course', { ...course, title: title.trim() || course.title, info: info.trim() }); syncSoon(); onClose() }}><label>Name<input value={title} onChange={e => setTitle(e.target.value)} /></label><label>About this course<textarea rows={3} value={info} onChange={e => setInfo(e.target.value)} /></label><Button>Save</Button></form>
     <label>Day of the exam<input type="date" value={course.exam ?? ''} onChange={e => { void db.put('course', { ...course, exam: e.target.value || undefined }); syncSoon() }} /></label>
     <p className="fine">With a day of the exam, the topics get a plan for each day.</p>
     <label>Language in which AI writes this course<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
-    <button onClick={() => go(`/c/${course.id}/sheet`)}>Formula sheet to print</button>
-    <button onClick={() => void anki()}>Questions for Anki</button>{note && <p className="fine">{note}</p>}
-    <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
+    <Button onClick={() => go(`/c/${course.id}/sheet`)}>Formula sheet to print</Button>
+    <Button onClick={() => void anki()}>Questions for Anki</Button>{note && <p className="fine">{note}</p>}
+    <Button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</Button>
     <MoveOrDelete course={course} onArchived={on => { onClose(); if (on) go('/') }} onDeleted={() => go('/')} />
-  </Sheet>
+  </Dialog>
 }

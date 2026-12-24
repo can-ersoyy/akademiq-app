@@ -8,11 +8,12 @@ import type { Ask, Tell } from '../lib/notebook.worker'
 import { openFile, syncSoon } from '../lib/sync'
 import { newId } from '../pen/ink'
 import type { FileRec } from '../lib/types'
-import { Icon, Rich } from './bits'
+import { Rich } from './bits'
 import { CodeField } from './CodeField'
 import { useLive } from './hooks'
 import { modelName } from './Which'
 import './notebook.css'
+import { Button, Icon, IconButton, Notice, Row } from './kit'
 
 type Run = 'wait' | 'now' | 'good' | 'bad'
 /** A cell that waits for Python. */
@@ -159,37 +160,37 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
     if (direct) void openInColab(file.name, withBlocks(text, blocks)).then(ok => setBlocked(!ok), () => setBlocked(true))
     else { save(); window.open(COLAB, '_blank', 'noreferrer') }
   }
-  const colab = <button title={direct ? 'Saves a copy in your Google Drive and opens it in Colab' : 'Saves the file and opens Colab, where you upload it'} onClick={toColab}>Open in Colab</button>
-  const plus = (index: number, where = '') => <><button aria-label={`Add text${where}`} onClick={() => add(index, 'text')}><Icon name="plus" size={16} />Text</button>{nb.python && <button aria-label={`Add code${where}`} onClick={() => add(index, 'code')}><Icon name="plus" size={16} />Code</button>}</>
+  const colab = <Button title={direct ? 'Saves a copy in your Google Drive and opens it in Colab' : 'Saves the file and opens Colab, where you upload it'} onClick={toColab}>Open in Colab</Button>
+  const plus = (index: number, where = '') => <><Button aria-label={`Add text${where}`} onClick={() => add(index, 'text')}><Icon name="plus" size={16} />Text</Button>{nb.python && <Button aria-label={`Add code${where}`} onClick={() => add(index, 'code')}><Icon name="plus" size={16} />Code</Button>}</>
   return <div className="read notebook-page" ref={page}>
     {own && <input key={file.name} className="nb-title" aria-label="Title of the notebook" maxLength={120} defaultValue={titleOf(file)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }} onBlur={e => { const t = e.target.value.trim(); if (!t) e.target.value = titleOf(file); else if (t !== titleOf(file)) void renameNotebook(file, t) }} />}
-    <div className="nb-bar">{nb.python && codes.length > 0 && (working ? <button onClick={() => python.halt('Stopped. Variables are gone, so run the cells again from the top.')}><Icon name="pause" size={18} />Stop</button> : <button className="main" onClick={() => run(codes)}><Icon name="play" size={18} />Run all</button>)}
-      {python.on && !working && <button onClick={() => { python.halt(); python.clear() }}>Restart</button>}
-      <button aria-pressed={!code} onClick={() => setCode(!code)}>{code ? 'Hide code' : 'Show code'}</button><button onClick={save}>Save file</button>{nb.python && !heavy && colab}
+    <div className="nb-bar">{nb.python && codes.length > 0 && (working ? <Button onClick={() => python.halt('Stopped. Variables are gone, so run the cells again from the top.')}><Icon name="pause" size={18} />Stop</Button> : <Button variant="primary" onClick={() => run(codes)}><Icon name="play" size={18} />Run all</Button>)}
+      {python.on && !working && <Button onClick={() => { python.halt(); python.clear() }}>Restart</Button>}
+      <Button aria-pressed={!code} onClick={() => setCode(!code)}>{code ? 'Hide code' : 'Show code'}</Button><Button onClick={save}>Save file</Button>{nb.python && !heavy && colab}
       <span className="nb-state" role="status">{python.state ? <>{python.state}{/^Loading/.test(python.state) && <i className="nb-dots" aria-hidden />}</> : gone && `${gone.code ? 'Code' : 'Text'} deleted.`}</span>
-      {gone && <button onClick={() => { change(restoreBlock(cells, gone)); focus.current = find(gone.key, '.nb-more'); setGone(null) }}>Undo delete</button>}</div>
+      {gone && <Button onClick={() => { change(restoreBlock(cells, gone)); focus.current = find(gone.key, '.nb-more'); setGone(null) }}>Undo delete</Button>}</div>
     {blocked && <p className="bad" role="alert">Colab could not be opened. Allow akademiq to open new windows, or use “Save file” and upload it in Colab.</p>}
-    {nb.python && heavy && <p className="note"><span>This notebook uses packages that do not run in the browser, such as PyTorch or cvxopt. You can read and change it here, and run it in Google Colab. {direct ? 'A copy is saved in your Google Drive and opens there.' : `The button saves “${file.name}” and opens Colab: choose “Upload” there and pick that file.`}</span>{colab}</p>}
+    {nb.python && heavy && <Notice as="p"><span>This notebook uses packages that do not run in the browser, such as PyTorch or cvxopt. You can read and change it here, and run it in Google Colab. {direct ? 'A copy is saved in your Google Drive and opens there.' : `The button saves “${file.name}” and opens Colab: choose “Upload” there and pick that file.`}</span>{colab}</Notice>}
     {nb.python ? !python.on && !python.state && <p className="fine">The code runs in this page. The first time, Python and its packages are loaded: about 10 to 50 MB, which then stay on this device. Once it runs, suggestions while you write know your variables.</p> : <p className="fine">Only notebooks in Python can be run here.</p>}
     {nb.model && <p className="fine">Written by AI ({modelName(nb.model)}). It can contain mistakes.</p>}
     <div className="notebook">{blocks.map((b, i) => {
       const r = python.runs[b.key], list = python.outs[b.key] ?? (b.changed ? [] : b.outputs), what = b.code ? 'code' : 'text'
-      const more = <button className="icon nb-more" aria-label={`More for this ${what}`} aria-expanded={open === b.key} onClick={() => setOpen(open === b.key ? '' : b.key)}><Icon name="more" size={18} /></button>
+      const more = <IconButton className="nb-more" label={`More for this ${what}`} icon="more" size={18} aria-expanded={open === b.key} onClick={() => setOpen(open === b.key ? '' : b.key)} />
       const acts = open === b.key && <div className="nb-acts">
-        {!b.code && writing !== b.key && <button onClick={() => { setOpen(''); setWriting(b.key) }}><Icon name="pen" size={16} />Edit text</button>}
-        {b.code && nb.python && above(i).length > 0 && <button disabled={working} onClick={() => { setOpen(''); run(above(i)) }}><Icon name="up" size={16} />Run all above</button>}
-        {b.code && nb.python && <button disabled={working} onClick={() => { setOpen(''); run(codes.filter(c => blocks.indexOf(c) >= i)) }}><Icon name="down" size={16} />Run this and below</button>}
-        <button disabled={i === 0} onClick={() => move(b, -1)}><Icon name="up" size={16} />Move up</button><button disabled={i === blocks.length - 1} onClick={() => move(b, 1)}><Icon name="down" size={16} />Move down</button>
-        {plus(i + 1, ' below')}<button className="danger" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => remove(b)}>Delete</button></div>
+        {!b.code && writing !== b.key && <Button onClick={() => { setOpen(''); setWriting(b.key) }}><Icon name="pen" size={16} />Edit text</Button>}
+        {b.code && nb.python && above(i).length > 0 && <Button disabled={working} onClick={() => { setOpen(''); run(above(i)) }}><Icon name="up" size={16} />Run all above</Button>}
+        {b.code && nb.python && <Button disabled={working} onClick={() => { setOpen(''); run(codes.filter(c => blocks.indexOf(c) >= i)) }}><Icon name="down" size={16} />Run this and below</Button>}
+        <Button disabled={i === 0} onClick={() => move(b, -1)}><Icon name="up" size={16} />Move up</Button><Button disabled={i === blocks.length - 1} onClick={() => move(b, 1)}><Icon name="down" size={16} />Move down</Button>
+        {plus(i + 1, ' below')}<Button variant="danger" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => remove(b)}>Delete</Button></div>
       return <section key={b.key} className={'nb-cell' + (b.code && r ? ' is-' + r.is : '')} data-cell={b.key}>
         {!b.code ? (writing === b.key
           ? <TextField value={b.text} onChange={t => edit(b, t)} onDone={() => done(b)} more={more} />
-          : <div className="nb-prose" onDoubleClick={e => { if (!(e.target as Element).closest('a,button')) setWriting(b.key) }}>{b.text.trim() ? <Prose text={b.text} pictures={b.pictures} file={file} files={files} /> : <p className="fine">Empty text</p>}<div className="nb-tools"><button className="icon nb-pen" aria-label="Edit this text" title="Edit (or click the text twice)" onClick={() => setWriting(b.key)}><Icon name="pen" size={18} /></button>{more}</div></div>)
-          : code && <div className="nb-code">{nb.python && <button className="icon nb-run" aria-label={r?.is === 'now' ? 'Running' : r?.is === 'wait' ? 'Waiting to run' : 'Run this cell'} title="Run (Shift and Enter)" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => run([b])}>{r?.is === 'now' || r?.is === 'wait' ? <i className="nb-dots" /> : <Icon name="play" size={18} />}</button>}
+          : <div className="nb-prose" onDoubleClick={e => { if (!(e.target as Element).closest('a,button')) setWriting(b.key) }}>{b.text.trim() ? <Prose text={b.text} pictures={b.pictures} file={file} files={files} /> : <p className="fine">Empty text</p>}<div className="nb-tools"><IconButton className="nb-pen" label="Edit this text" hint="Edit (or click the text twice)" icon="pen" size={18} onClick={() => setWriting(b.key)} />{more}</div></div>)
+          : code && <div className="nb-code">{nb.python && <IconButton className="nb-run" label={r?.is === 'now' ? 'Running' : r?.is === 'wait' ? 'Waiting to run' : 'Run this cell'} hint="Run (Shift and Enter)" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => run([b])}>{r?.is === 'now' || r?.is === 'wait' ? <i className="nb-dots" /> : <Icon name="play" size={18} />}</IconButton>}
             <CodeField value={b.text} fixed={!nb.python} live={python.on} words={() => codes.map(c => c.text)} help={(what, t, at) => python.help(what, t, what === 'mistake' ? '' : before(i), at)} onChange={t => edit(b, t)} onRun={() => run([b])} onNext={() => onward(b, i)} />
             {more}</div>}
         {(code || !b.code) && acts}
-        {(code || !b.code) && !own && b.original !== null && b.changed && <button className="text nb-back" onClick={() => edit(b, b.original!)}>Back to the original {what}</button>}
+        {(code || !b.code) && !own && b.original !== null && b.changed && <Button variant="text" className="nb-back" onClick={() => edit(b, b.original!)}>Back to the original {what}</Button>}
         {b.code && <Outs list={list} onMove={python.send} />}
         {i < blocks.length - 1 && <div className="nb-between">{plus(i + 1, ' here')}</div>}</section>
     })}
@@ -200,7 +201,7 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
 /** Writing in a text cell. Everything is kept while it is written, so there is nothing to cancel. */
 function TextField({ value, onChange, onDone, more }: { value: string; onChange: (t: string) => void; onDone: () => void; more: ReactNode }) {
   return <div className="nb-write"><textarea autoFocus aria-label="Text" rows={3} value={value} placeholder="Write here" onChange={e => onChange(e.target.value)} onKeyDown={e => { if (!e.nativeEvent.isComposing && (e.key === 'Escape' || (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey)))) { e.preventDefault(); e.stopPropagation(); onDone() } }} />
-    <div className="row"><button className="main" onClick={onDone}>Done</button><span className="fine">Markdown, and formulas between $ signs</span><span className="grow" />{more}</div></div>
+    <Row><Button variant="primary" onClick={onDone}>Done</Button><span className="fine">Markdown, and formulas between $ signs</span><span className="grow" />{more}</Row></div>
 }
 
 function Prose({ text, pictures, file, files }: { text: string; pictures: Record<string, string>; file: FileRec; files?: FileRec[] }) {

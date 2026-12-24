@@ -2,9 +2,9 @@ import { useState } from 'react'
 import * as db from '../lib/db'
 import { find, type Hit } from '../lib/search'
 import { HomeButton } from './Main'
-import { Icon } from './bits'
 import { go, useLive } from './hooks'
 import { Rich } from './bits'
+import { IconButton } from './kit'
 
 const NAMES: Record<Hit['kind'], string> = { topic: 'Topic', problem: 'Problem', chapter: 'Chapter', term: 'Explained', file: 'File' }
 
@@ -17,7 +17,7 @@ export function Search({ courseId }: { courseId: string }) {
   const [q, setQ] = useState('')
   const hits = data ? find(q, data) : []
   return <main className="course">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${courseId}`)}><Icon name="back" /></button></header>
+    <header className="bar"><HomeButton /><IconButton label="Back to the course" icon="back" onClick={() => go(`/c/${courseId}`)} /></header>
     <div className="course-in narrow">
       <h1>Find in the course</h1>
       <form onSubmit={e => e.preventDefault()}><input type="search" autoFocus aria-label="Search" placeholder="Word, part of a formula, file …" value={q} onChange={e => setQ(e.target.value)} /></form>

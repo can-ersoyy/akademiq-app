@@ -54,7 +54,7 @@ function name(start: boolean) {
     if (!h || (h === before && late < 600)) { if (late < 5000) wait = window.setTimeout(look, 40); return }
     const text = h.textContent?.replace(/\s+/g, ' ').trim()
     document.title = h.closest('.lp') ? first : path === '/' || !text ? 'akademiq' : `${text} | akademiq`
-    if (start || document.activeElement?.closest('input,textarea,select,dialog')) return
+    if (start || document.activeElement?.closest('input,textarea,select,[data-dialog]')) return
     h.tabIndex = -1; h.focus({ preventScroll: true })
     // A menu that is just closing can still hold the focus.
     if (document.activeElement !== h && late < 1000) wait = window.setTimeout(look, 60)
