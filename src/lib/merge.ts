@@ -1,3 +1,4 @@
+import { keepOwn } from './assign'
 import { mergeDaily } from './mergeDaily'
 import { addedOnly, joinCells } from './notebook'
 import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, NotebookRec, QuizRec } from './types'
@@ -42,6 +43,7 @@ function mergeFields(mine: any, theirs: any, was: any) {
 
 /** Joins two versions of a record. `was`, if known, is the version that this device had from the server before it changed it. */
 export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: any; dirty: boolean } {
+  if (kind === 'plan' && Array.isArray(mine.topics) && !mine.gone && !theirs.gone) return { data: { ...mine, topics: keepOwn(mine.topics, theirs.topics) }, dirty: true }
   if (kind === 'daily') return { data: mergeDaily(mine, theirs), dirty: true }
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }

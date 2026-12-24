@@ -15,6 +15,7 @@ import { inPoints, link } from './steps'
 import { MakeGroup, MakePart, useParts } from './Generate'
 import { AllLonger } from './Length'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
+import { AddTopics } from './AddTopics'
 import { ExamPlan } from './Plan'
 import { buildMock } from '../lib/mock'
 import { aiError } from '../lib/check'
@@ -65,6 +66,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
       {active === '' && plan && !course.archived && <ExamPlan course={course} plan={plan} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
+      {(active === '' || !plan) && !course.archived && <AddTopics course={course} plan={plan} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
       {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <MockExam course={course} />}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}

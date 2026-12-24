@@ -10,7 +10,7 @@ export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'ty
 export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
-  base?: 'lecture' | 'web' | 'book' | 'paper' | 'video';
+  base?: 'lecture' | 'web' | 'book' | 'paper' | 'video' | /** Outline only: new topics for a course that exists. */ 'more';
   /** A public YouTube video, and the seconds of it to watch. */
   video?: { id: string; from: number; to: number };
   /** The problem and an AI-written solution are in the material as text instead of images. */
@@ -390,6 +390,19 @@ COURSE | short name of the course
 TOPIC | title | one sentence that says what the student can do afterwards | English search phrase of 1 to 5 words for an encyclopedia, only for background topics
 PAGES | paper number | first page-last page
 Use at most 14 pages per topic. Leave out the reference list.`
+
+  if (a.mode === 'outline' && a.base === 'more') return `You suggest new topics for a self-study course that a student already has: "${a.title}". ${SAFE}
+The material gives how many new topics to suggest and the topics that the course already has. It can also give WHAT THE STUDENT WANTS, notes about the course, and the names of its lecture files and problems.
+
+- Suggest only topics that the course does not have yet. Never repeat, rename, divide or merge an existing topic.
+- If the material says what the student wants, follow it as far as it concerns the content of the topics: every topic has to serve that wish. If it names topics, use exactly these, even if their number then differs.
+- Otherwise choose what helps this student most: content that a good university course on this subject teaches and that is missing here, knowledge that the problems need, or the natural next step after the last topic.
+- Match the level, the style of the titles and the size of the existing topics. A topic is something a student can learn in one or two hours.
+- Order them so that each one only needs what came before. They are put after the existing topics.
+
+Answer with these lines only, titles and summaries in ${language}:
+COURSE | short name of the course
+TOPIC | title | one sentence that says what the student can do afterwards | English search phrase of 1 to 5 words that finds the best encyclopedia article for this topic`
 
   if (a.mode === 'outline') return `You design a self-study course for the topic "${a.title}". ${SAFE}
 The material gives the level of the student, the number of topics, and sometimes a syllabus or notes.
