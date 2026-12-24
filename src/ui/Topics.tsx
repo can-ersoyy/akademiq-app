@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Places } from './Video'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
@@ -9,7 +9,7 @@ import { Generate, MakePart, UNITS, useParts, useWriter } from './Generate'
 import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, writePracticeLocal, type Hardness } from '../lib/practice'
 import { makeQuiz, QUIZZES, type QuizKind } from '../lib/quiz'
-import { assignTo } from '../lib/assign'
+import { assignTo, homeOf } from '../lib/assign'
 import { syncSoon } from '../lib/sync'
 import { route, type By } from '../lib/local'
 import { shownOf } from '../lib/translate'
@@ -76,7 +76,10 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
     const shown = await shownOf(course), mine = lesson && shown.lesson(lesson), other = mine !== lesson
     return { shown, tongue: other ? shown.lang : '' as const, source: plan?.topics.find(t => t.id === topicId), course, plan: course && plan && shown.plan(course, plan), lesson: mine, files: files.filter(f => !f.deleted), progress: new Map(progress.map(p => [p.id, p.status])) }
   }, ['course', 'plan', 'lesson', 'file', 'progress', 'translation'], [courseId, topicId])
-  if (!d) return null
+  // Links to a topic that was merged lead to the one that took it in.
+  const home = d?.plan && homeOf(d.plan.removed, topicId), moved = home && home !== topicId ? home : ''
+  useEffect(() => { if (moved) go(`/c/${courseId}/t/${moved}`, true) }, [courseId, moved])
+  if (!d || moved) return null
   const at = d.plan?.topics.findIndex(t => t.id === topicId) ?? -1, topic = d.plan?.topics[at]
   if (!d.course || !topic || !d.plan) return <main className="home"><div className="home-in"><h1>This topic is no longer in the course.</h1><button onClick={() => go(`/c/${courseId}`)}>Back to the course</button></div></main>
   const problems = topicProblems(d.files, topic)

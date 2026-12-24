@@ -119,9 +119,9 @@ export async function addChapters(course: CourseRec, book: FileRec, drafts: Draf
   await db.update('plan', course.id, p => {
     const used = new Set([...once, ...p!.topics.map(x => x.id)]), added = drafts.map(t => topicFrom(t, freeTopicId(used), [book]))
     assign(added, book, extra)
-    // Chapters stay in the order of the book.
+    // Chapters stay in the order of the book, unless the person chose another one.
     const at = (t: Topic) => t.sources[0]?.from ?? 0
-    return { ...p!, topics: [...p!.topics, ...added].sort((a, b) => at(a) - at(b)), known: [...(p!.known ?? []), ...extra.map(f => f.id)], at: Date.now() }
+    return { ...p!, topics: p!.sorted ? [...p!.topics, ...added] : [...p!.topics, ...added].sort((a, b) => at(a) - at(b)), known: [...(p!.known ?? []), ...extra.map(f => f.id)], at: Date.now() }
   })
   await startWriting(course.id)
   syncSoon(200)

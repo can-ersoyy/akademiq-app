@@ -89,7 +89,7 @@ export interface FileRec {
   part?: { from: number; to: number }
   /** Written by AI for this topic: practice problems, with their text in the typeset records, or a notebook. */
   topicId?: string
-  /** All topics of a notebook that is about more than one. `topicId` is then the first of them. */
+  /** All topics of a notebook that is about more than one. `topicId` is then the first of them. Empty: written by AI, for topics that were deleted. */
   topicIds?: string[]
   /** A voice note, and the key of the problem it belongs to. */
   voice?: { problem: string; seconds: number; at: number; title?: string; text?: string }
@@ -241,12 +241,18 @@ export interface Topic { id: string; title: string; summary: string; sources: { 
   /** The person added it to the course. It stays when AI or another device changes the topics at the same time. */
   own?: boolean;
   /** The topics it builds on, by their ids, as the person chose them. Missing: they are guessed for the map, see knowledge.ts. */
-  needs?: string[] }
+  needs?: string[];
+  /** When the person last changed its name or description. The later change counts on every device. */
+  named?: number }
 export type Depth = 'short' | 'full' | 'deep'
 /** The table of contents that the AI made for a course. */
 export interface PlanRec { id: string; courseId: string; topics: Topic[];
   /** Files that were considered. Others are new and still have to find their topic. */
-  known?: string[]; model: string; at: number }
+  known?: string[];
+  /** Topics that the person deleted or merged. `to` is the topic that took everything in, or empty. They stay gone when another device still has them. */
+  removed?: Record<string, { to: string; title: string }>;
+  /** When the person last changed the order. */
+  sorted?: number; model: string; at: number }
 export type SectionKind = 'idea' | 'explanation' | 'formulas' | 'example' | 'mistakes'
 export interface LessonRec { id: string; courseId: string; sections: { kind: SectionKind; text: string }[]; cards: { q: string; a: string }[]; images: Source[];
   /** Tips and visuals were considered for it. */
@@ -258,7 +264,9 @@ export interface LessonRec { id: string; courseId: string; sections: { kind: Sec
   /** The lecture pages it was written from. */
   from?: string;
   /** How long it was meant to be. Missing in texts from before there was a choice: those are short. */
-  depth?: Depth; model: string; at: number }
+  depth?: Depth;
+  /** Topics that were merged into this text, and the place where the questions of each begin. */
+  took?: Record<string, number>; model: string; at: number }
 /** A problem and its official solution as real text. */
 export interface TypesetRec {
   id: string

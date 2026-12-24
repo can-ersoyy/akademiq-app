@@ -40,7 +40,7 @@ function Own({ file: f, at, topics }: { file: FileRec; at?: number; /** All topi
   if (naming) return <li><form className="row" onSubmit={e => { e.preventDefault(); setNaming(false); renameNotebook(f, String(new FormData(e.currentTarget).get('title') ?? '')).catch(failed) }}>
     <input autoFocus name="title" aria-label="Title of the notebook" maxLength={120} defaultValue={titleOf(f)} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Escape') setNaming(false) }} /><button className="main">Save</button><button type="button" onClick={() => setNaming(false)}>Cancel</button></form></li>
   return <li><a className="nb-name" href={'#' + href(f)}><Icon name="file" /><b>{titleOf(f)}</b></a>
-    <span className="nb-about">{at ? `Changed ${new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}{f.topicId && <>{at ? ', written' : 'Written'} by AI<For file={f} topics={topics} /></>}</span>
+    <span className="nb-about">{at ? `Changed ${new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}{(f.topicId || f.topicIds) && <>{at ? ', written' : 'Written'} by AI<For file={f} topics={topics} /></>}</span>
     <span className="nb-own"><button className="text" onClick={() => setNaming(true)}>Rename</button><button className="text danger" onClick={() => { if (sure) deleteNotebook(f).catch(failed); else setSure(true) }} onBlur={() => setSure(false)}>{sure ? 'Really delete?' : 'Delete'}</button></span>
     {error && <p className="bad" role="alert">{error}</p>}</li>
 }
