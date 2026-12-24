@@ -2,7 +2,7 @@ import { languageName } from '../src/lib/languages'
 import { OWN_LANGUAGE, RULE, type Shape } from './shapes'
 import { formatPlotPromptSpec } from '../src/lib/visuals'
 import { DEPTHS } from '../src/lib/depth'
-import { librariesPrompt } from '../src/lib/libraries'
+import { colabPrompt, librariesPrompt } from '../src/lib/libraries'
 import type { Depth } from '../src/lib/types'
 
 export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'notebook' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
@@ -19,6 +19,8 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   kind?: 'plot' | 'diagram';
   /** What the student asks in the chat. */
   question?: string;
+  /** The notebook is for Google Colab, not for the Python in the page. */
+  colab?: boolean;
   /** How the chat helps: direct, guided or socratic. */
   style?: string;
   /** The tutor may note something about the student. */
@@ -421,7 +423,7 @@ WHY: the reason
   if (a.mode === 'notebook') return `You write a Python notebook for one topic of a self-study course for a university student: "${a.title}". ${SAFE}
 The material says what the topic is about. It can also contain the chapter that the student has read, one PART OF THE TOPIC that the notebook is only about, a WISH OF THE STUDENT, which you follow as far as it concerns the content, and the titles of notebooks that already exist, which you do not repeat.
 
-${librariesPrompt()}
+${a.colab ? colabPrompt() : librariesPrompt()}
 
 How to write it:
 - 10 to 20 cells. Text cells and code cells take turns: a text says what comes next and why, the code shows it, and the next text says what to see in the result.

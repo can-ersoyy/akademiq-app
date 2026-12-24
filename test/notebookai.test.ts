@@ -5,6 +5,7 @@ import type { CourseRec, LessonRec, Topic } from '../src/lib/types'
 import { readNotebook } from '../src/lib/notebook'
 import { importsOf, LIBRARIES, librariesPrompt, NOT_HERE, PLAIN, unsupported } from '../src/lib/libraries'
 import { piecesOf, structured, WRITING, type Ask } from '../worker/prompts'
+import { signInUrl } from '../src/lib/colab'
 import { MODES } from '../worker/ai'
 import { readLoose } from '../worker/json'
 import { shapeOf } from '../worker/shapes'
@@ -79,6 +80,10 @@ describe('the task', () => {
 
 const course = { id: 'c', title: 'C', lang: 'en', info: 'I like plots' } as CourseRec, topic: Topic = { id: 't', title: 'Descent', summary: 'Can minimise.', sources: [], problems: [] }
 const lesson = { id: 'c/t', courseId: 'c', sections: [{ kind: 'idea', text: 'Go down.' }, { kind: 'explanation', text: 'Intro\n### Step size\nSmall.\n```plot\n{}\n```\n### Momentum\nHeavy.' }], cards: [], images: [], model: 'm', at: 1 } as LessonRec
+test('Google is only asked for the files that akademiq makes itself', () => {
+  const u = new URL(signInUrl('id.apps', 'https://akademiq.app', 's1')), q = Object.fromEntries(u.searchParams)
+  expect(u.host).toBe('accounts.google.com'); expect(q).toEqual({ client_id: 'id.apps', redirect_uri: 'https://akademiq.app/colab', response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', state: 's1' })
+})
 describe('writing one', () => {
   beforeEach(() => { ai.mockReset(); askLocal.mockReset() })
   test('the material has the part, the wish and the chapter', () => {
@@ -103,6 +108,13 @@ describe('writing one', () => {
     await makeNotebook(course, topic, {}, 'cloud'); expect(ai.mock.calls[1][0].context).toMatch(/do not exist here: torch\./)
     ai.mockReset(); ai.mockResolvedValue({ text: answer('import torch'), model: 'm', cut: false })
     await expect(makeNotebook(course, topic, {}, 'cloud')).rejects.toThrow('packages'); expect(ai).toHaveBeenCalledTimes(2); expect(await db.list('file', 'c')).toHaveLength(1)
+  })
+  test('for Colab it may use PyTorch and install packages, and says so in the file', async () => {
+    db.openAccount('ai-notebooks-colab')
+    ai.mockResolvedValue({ text: answer('%pip install -q cvxopt\nimport torch, cvxopt'), model: 'm', cut: false })
+    const f = await makeNotebook(course, topic, { colab: true }, 'cloud'), nb = readNotebook(await (await db.getBlob(f.sha))!.text())!
+    expect(ai).toHaveBeenCalledTimes(1); expect(ai.mock.calls[0][0].colab).toBe(true); expect(nb.colab).toBe(true); expect(nb.cells[1].text).toBe('%pip install -q cvxopt\nimport torch, cvxopt')
+    for (const p of [JSON.stringify(piecesOf(ask({ colab: true }), [])), structured(ask({ colab: true }), shapeOf(ask())!)]) { expect(p).toContain('PyTorch for neural networks'); expect(p).not.toContain('Never import torch') }
   })
   test('the AI on the device gets a short task, and nothing is saved without code', async () => {
     db.openAccount('ai-notebooks-3')

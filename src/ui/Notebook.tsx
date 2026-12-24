@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import DOMPurify from 'dompurify'
 import * as db from '../lib/db'
+import { COLAB, direct, openInColab } from '../lib/colab'
 import { addBlock, addOut, blocksOf, cellsFor, fileAt, filesFor, joinCells, markdown, moveBlock, readNotebook, removeBlock, restoreBlock, withBlocks, writeBlock, type Block, type Cells, type Control, type Out } from '../lib/notebook'
 import { isOwnNotebook, renameNotebook, titleOf } from '../lib/notebooks'
 import type { Ask, Tell } from '../lib/notebook.worker'
@@ -120,7 +121,7 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
   const nb = useMemo(() => readNotebook(text), [text]), own = isOwnNotebook(file), { id, courseId, sha } = file
   const files = useLive(async () => (await db.list('file', courseId)).filter(f => !f.deleted), ['file'], [courseId])
   const saved = useLive(async () => ({ rec: await db.get('notebook', id) }), ['notebook'], [id])
-  const [mine, setMine] = useState<Cells>({}), [code, setCode] = useState(true), [open, setOpen] = useState(''), [writing, setWriting] = useState(''), [gone, setGone] = useState<Block | null>(null), page = useRef<HTMLDivElement>(null)
+  const [mine, setMine] = useState<Cells>({}), [code, setCode] = useState(true), [open, setOpen] = useState(''), [writing, setWriting] = useState(''), [gone, setGone] = useState<Block | null>(null), [blocked, setBlocked] = useState(false), page = useRef<HTMLDivElement>(null)
   const python = usePython(file, files)
   const late = useRef<Cells>({}), timer = useRef(0), focus = useRef('')
   const keep = useCallback(() => {
@@ -144,7 +145,7 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
   const move = (b: Block, by: 1 | -1) => change(moveBlock(blocks, cells, b.key, by))
   const remove = (b: Block) => { setOpen(''); setWriting(w => (w === b.key ? '' : w)); setGone(b); change(removeBlock(cells, b)) }
   const done = (b: Block) => { keep(); setWriting(''); focus.current = find(b.key, '.nb-more') }
-  const codes = blocks.filter(b => b.code && b.text.trim()), heavy = codes.some(b => /^[ \t]*(?:import|from)[ \t]+(?:torch|torchvision|pytorch_lightning|lightning|tensorflow|keras|jax|cvxopt)\b/m.test(b.text)), working = Object.values(python.runs).some(r => r.is === 'now' || r.is === 'wait')
+  const codes = blocks.filter(b => b.code && b.text.trim()), heavy = nb.colab || codes.some(b => /^[ \t]*(?:import|from)[ \t]+(?:torch|torchvision|pytorch_lightning|lightning|tensorflow|keras|jax|cvxopt)\b/m.test(b.text)), working = Object.values(python.runs).some(r => r.is === 'now' || r.is === 'wait')
   const run = (list: Block[]) => { keep(); python.run(list.map(b => ({ i: b.key, code: b.text }))) }
   const above = (i: number) => blocks.slice(0, i).filter(b => codes.includes(b))
   const onward = (b: Block, i: number) => { run([b]); const next = blocks.slice(i + 1).find(x => x.code); if (next) page.current?.querySelector<HTMLElement>(find(next.key, 'textarea'))?.focus() }
@@ -153,15 +154,22 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
   const save = () => {
     const url = URL.createObjectURL(new Blob([withBlocks(text, blocks)], { type: file.mime })), a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
+  const toColab = () => {
+    keep(); setBlocked(false)
+    if (direct) void openInColab(file.name, withBlocks(text, blocks)).then(ok => setBlocked(!ok), () => setBlocked(true))
+    else { save(); window.open(COLAB, '_blank', 'noreferrer') }
+  }
+  const colab = <button title={direct ? 'Saves a copy in your Google Drive and opens it in Colab' : 'Saves the file and opens Colab, where you upload it'} onClick={toColab}>Open in Colab</button>
   const plus = (index: number, where = '') => <><button aria-label={`Add text${where}`} onClick={() => add(index, 'text')}><Icon name="plus" size={16} />Text</button>{nb.python && <button aria-label={`Add code${where}`} onClick={() => add(index, 'code')}><Icon name="plus" size={16} />Code</button>}</>
   return <div className="read notebook-page" ref={page}>
     {own && <input key={file.name} className="nb-title" aria-label="Title of the notebook" maxLength={120} defaultValue={titleOf(file)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }} onBlur={e => { const t = e.target.value.trim(); if (!t) e.target.value = titleOf(file); else if (t !== titleOf(file)) void renameNotebook(file, t) }} />}
     <div className="nb-bar">{nb.python && codes.length > 0 && (working ? <button onClick={() => python.halt('Stopped. Variables are gone, so run the cells again from the top.')}><Icon name="pause" size={18} />Stop</button> : <button className="main" onClick={() => run(codes)}><Icon name="play" size={18} />Run all</button>)}
       {python.on && !working && <button onClick={() => { python.halt(); python.clear() }}>Restart</button>}
-      <button aria-pressed={!code} onClick={() => setCode(!code)}>{code ? 'Hide code' : 'Show code'}</button><button onClick={save}>Save file</button>
+      <button aria-pressed={!code} onClick={() => setCode(!code)}>{code ? 'Hide code' : 'Show code'}</button><button onClick={save}>Save file</button>{nb.python && !heavy && colab}
       <span className="nb-state" role="status">{python.state ? <>{python.state}{/^Loading/.test(python.state) && <i className="nb-dots" aria-hidden />}</> : gone && `${gone.code ? 'Code' : 'Text'} deleted.`}</span>
       {gone && <button onClick={() => { change(restoreBlock(cells, gone)); focus.current = find(gone.key, '.nb-more'); setGone(null) }}>Undo delete</button>}</div>
-    {nb.python && heavy && <p className="note"><span>This notebook uses packages that do not run in the browser, such as PyTorch or cvxopt. You can read it here. To run all of it, save the file and upload it in Colab.</span><a className="button" href="https://colab.research.google.com/" target="_blank" rel="noreferrer">Open Colab</a></p>}
+    {blocked && <p className="bad" role="alert">Colab could not be opened. Allow akademiq to open new windows, or use “Save file” and upload it in Colab.</p>}
+    {nb.python && heavy && <p className="note"><span>This notebook uses packages that do not run in the browser, such as PyTorch or cvxopt. You can read and change it here, and run it in Google Colab. {direct ? 'A copy is saved in your Google Drive and opens there.' : `The button saves “${file.name}” and opens Colab: choose “Upload” there and pick that file.`}</span>{colab}</p>}
     {nb.python ? !python.on && !python.state && <p className="fine">The code runs in this page. The first time, Python and its packages are loaded: about 10 to 50 MB, which then stay on this device. Once it runs, suggestions while you write know your variables.</p> : <p className="fine">Only notebooks in Python can be run here.</p>}
     {nb.model && <p className="fine">Written by AI ({modelName(nb.model)}). It can contain mistakes.</p>}
     <div className="notebook">{blocks.map((b, i) => {

@@ -14,7 +14,7 @@ export const AI_ERRORS: Record<string, string> = {
   signin: 'Sign in to use the AI check. Everything else works without an account.',
   empty: 'There is nothing to check yet. Write your solution first.',
   nokey: 'The AI is not set up yet: the server has no Gemini or OpenRouter key.',
-  packages: 'AI only used Python packages that do not run here, so nothing was saved. Try again, or say in your wish to use numpy only.',
+  packages: 'AI only used Python packages that do not run here, so nothing was saved. Try again, or choose Google Colab as the place where it runs.',
   refused: 'The AI models refused this request. Try again, or choose another model in the admin panel.',
   setup: 'The AI models are not set up correctly right now. The admin panel shows the reason.',
   daily: 'You have used up today’s AI requests. The limit resets tomorrow.',
