@@ -15,7 +15,7 @@ let places = read(), path = hash(), now: Stand = { k: '', n: 0, from: '' }, stop
 /** The tabs of a course are one page, and so are the parts of the analytics. */
 export function pageOf(route: string): string {
   const [, a, id, b] = route.split('/')
-  return a === 'c' && !['p', 'a', 't', 'f', 'x', 'split', 'chapters'].includes(b ?? '') ? `/c/${id}` : a === 'analytics' ? '/analytics' : route
+  return a === 'c' && !['p', 'a', 't', 'f', 'x', 'split', 'chapters', 'quiz'].includes(b ?? '') ? `/c/${id}` : a === 'analytics' ? '/analytics' : route
 }
 const stand = () => (history.state as { akademiq?: Stand } | null)?.akademiq
 

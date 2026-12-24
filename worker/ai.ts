@@ -1,7 +1,9 @@
 import type { User } from './auth'
 import { HttpError, json, readBytes, readText } from './http'
 import { clean } from '../src/lib/answers'
-import { piecesOf, WRITING, type Ask, type Mode } from './prompts'
+import { piecesOf, structured, WRITING, type Ask, type Mode } from './prompts'
+import { readLoose } from './json'
+import { shapeOf, wrapped, type Shape } from './shapes'
 export { clean, readJson } from '../src/lib/answers'
 export { WRITING } from './prompts'
 import { readSettings, learnCap, type Level, type Settings } from './settings'
@@ -10,7 +12,7 @@ import { readSettings, learnCap, type Level, type Settings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'simplify', 'extras', 'draw', 'translate', 'chat', 'watch']
+export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'split', 'explain', 'simplify', 'extras', 'draw', 'translate', 'chat', 'watch']
 type Part = { text: string } | { image: Uint8Array }
 export interface Clip { id: string; from: number; to: number }
 /** Only a checked id and whole seconds go into the address. */
@@ -85,14 +87,14 @@ export const aboutVideo = (e: unknown) => (e instanceof Failed && e.kind === 'se
 /** Thinking levels that a model did not accept, as long as this instance lives. */
 const refusedLevels = new Set<string>()
 
-export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait: number, think?: Level, deep = false, clip?: Clip): Promise<Answer> {
+export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait: number, think?: Level, deep = false, clip?: Clip, shape?: Shape): Promise<Answer> {
   const at = id.indexOf(':'), provider = id.slice(0, at), model = id.slice(at + 1)
   if (provider === 'gemini') {
     if (!env.GEMINI_API_KEY) throw new Failed('no Gemini key set', 'setup')
     // Boards and slides change slowly but have to be readable: few pictures, in high resolution. Both are left out if a model does not take them.
     const film = (fine: boolean) => (clip ? JSON.stringify({ fileData: { fileUri: `https://www.youtube.com/watch?v=${clip.id}`, mimeType: 'video/*' }, videoMetadata: { startOffset: `${clip.from}s`, endOffset: `${clip.to}s`, ...(fine ? { fps: 0.25 } : {}) } }) + ',' : '')
     const request = (level?: Level, fine = true) => send(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': env.GEMINI_API_KEY! },
-      new Blob(['{"contents":[{"role":"user","parts":[', film(fine), jpeg(p, t => JSON.stringify({ text: t }), '{"inlineData":{"mimeType":"image/jpeg","data":"', '"}}'), `]}],"generationConfig":${JSON.stringify({ ...(asJson ? { responseMimeType: 'application/json' } : {}), ...(clip && fine ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) })}}`]), wait)
+      new Blob(['{"contents":[{"role":"user","parts":[', film(fine), jpeg(p, t => JSON.stringify({ text: t }), '{"inlineData":{"mimeType":"image/jpeg","data":"', '"}}'), `]}],"generationConfig":${JSON.stringify({ ...(shape ? { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: shape.schema } } } : asJson ? { responseMimeType: 'application/json' } : {}), ...(clip && fine ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) })}}`]), wait)
     const ask = (level?: Level) => (clip ? request(level).catch(e => { if (!(e instanceof Failed) || e.kind !== 'no' || !e.message.startsWith('400')) throw e; return request(level, false) }).catch(e => { throw aboutVideo(e) }) : request(level))
     const level = think && !refusedLevels.has(`${model} ${think}`) ? think : undefined
     // Not every model knows every level. Then the same request goes out without it.
@@ -102,6 +104,7 @@ export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait
     if (!text) throw new Failed(`empty answer${why ? ` (${why})` : ''}`, /RECITATION|SAFETY|PROHIBITED|BLOCKLIST|SPII|LANGUAGE/.test(why ?? '') || d.promptFeedback?.blockReason ? 'no' : 'other')
     return { text, model, cut: !!why && why !== 'STOP', why: why === 'STOP' ? undefined : why, tin: d.usageMetadata?.promptTokenCount ?? 0, tout: (d.usageMetadata?.candidatesTokenCount ?? 0) + (d.usageMetadata?.thoughtsTokenCount ?? 0) }
   }
+  const format = shape ? `,"response_format":${JSON.stringify(wrapped(shape))}` : ''
   type Chat = { model?: string; error?: { message?: string }; response?: string; choices?: { finish_reason?: string | null; message?: { content?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } }
   const read = (d: Chat): Answer => {
     const c = d.choices?.[0], text = c?.message?.content ?? d.response, why = c?.finish_reason ?? undefined
@@ -115,13 +118,13 @@ export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait
     const messages = [{ role: 'user', content: p.map(x => ('text' in x ? { type: 'text', text: x.text } : { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + dec.decode(x.image) } })) }]
     const ask = (more: object) => env.AI!.run(name, { messages, ...more }, { signal: AbortSignal.timeout(wait) }).catch((e: unknown) => { throw workersError(e) })
     // Its thinking is on by default and counts as output, so it is only used where it is worth it.
-    const d = await ask({ max_completion_tokens: 16_000, chat_template_kwargs: { enable_thinking: think ? think === 'medium' || think === 'high' : deep } }).catch(e => { if (e instanceof Failed && e.kind === 'no') return ask({}); throw e })
+    const d = await ask({ max_completion_tokens: 16_000, ...(shape ? { response_format: { type: 'json_schema', json_schema: shape.schema } } : {}), chat_template_kwargs: { enable_thinking: think ? think === 'medium' || think === 'high' : deep } }).catch(e => { if (e instanceof Failed && e.kind === 'no' && !shape) return ask({}); throw e })
     return { ...read(d as Chat), model }
   }
   if (provider === 'anthropic') {
     if (!env.ANTHROPIC_API_KEY) throw new Failed('no key', 'setup')
     const parts = jpeg(p, t => JSON.stringify({ type: 'text', text: t }), '{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"', '"}}')
-    const d = JSON.parse(await send('https://api.anthropic.com/v1/messages', { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, new Blob([`{"model":${JSON.stringify(model)},"max_tokens":16000,"messages":[{"role":"user","content":[`, parts, ']}]}']), wait)) as { model?: string; stop_reason?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } }
+    const d = JSON.parse(await send('https://api.anthropic.com/v1/messages', { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, new Blob([`{"model":${JSON.stringify(model)},"max_tokens":16000,"messages":[{"role":"user","content":[`, parts, `]}]${shape ? `,"output_config":${JSON.stringify({ format: { type: 'json_schema', schema: shape.schema } })}` : ''}}`]), wait)) as { model?: string; stop_reason?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } }
     const text = (d.content ?? []).filter(c => c.type === 'text').map(c => c.text ?? '').join(''), why = d.stop_reason ?? ''
     if (why === 'refusal' || !text) throw new Failed(`empty answer (${why})`, why === 'refusal' ? 'no' : 'other')
     return { text, model: d.model ?? model, cut: why === 'max_tokens', why: why === 'max_tokens' ? 'MAX_TOKENS' : undefined, tin: d.usage?.input_tokens ?? 0, tout: d.usage?.output_tokens ?? 0 }
@@ -129,12 +132,42 @@ export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait
   if (provider === 'openai') {
     if (!env.OPENAI_API_KEY) throw new Failed('no key', 'setup')
     const parts = jpeg(p, t => JSON.stringify({ type: 'text', text: t }), '{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,', '"}}')
-    return read(JSON.parse(await send('https://api.openai.com/v1/chat/completions', { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, new Blob([`{"model":${JSON.stringify(model)},"messages":[{"role":"user","content":[`, parts, ']}]}']), wait)) as Chat)
+    return read(JSON.parse(await send('https://api.openai.com/v1/chat/completions', { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, new Blob([`{"model":${JSON.stringify(model)},"messages":[{"role":"user","content":[`, parts, `]}]${format}}`]), wait)) as Chat)
   }
   if (provider !== 'openrouter') throw new Failed('unknown provider', 'setup')
   if (!env.OPENROUTER_API_KEY) throw new Failed('no OpenRouter key set', 'setup')
   const parts = jpeg(p, t => JSON.stringify({ type: 'text', text: t }), '{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,', '"}}')
-  return read(JSON.parse(await send('https://openrouter.ai/api/v1/chat/completions', { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'X-Title': 'akademiq' }, new Blob([`{"model":${JSON.stringify(model)},"messages":[{"role":"user","content":[`, parts, ']}]}']), wait)) as Chat)
+  return read(JSON.parse(await send('https://openrouter.ai/api/v1/chat/completions', { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'X-Title': 'akademiq' }, new Blob([`{"model":${JSON.stringify(model)},"messages":[{"role":"user","content":[`, parts, `]}]${format}}`]), wait)) as Chat)
+}
+
+/** Models that did not accept a schema, or did not keep to it, as long as this instance lives. They get the task in words. */
+const noSchema = new Set<string>()
+/**
+ * Asks a model for one task. The answer comes as fields of a schema and is checked here. Only its content goes on, in
+ * the form in which courses are stored. A model that cannot do this is asked once more in words, as before.
+ */
+export async function answerOf(env: Env, id: string, a: Ask, images: Uint8Array[], wait: number, think?: Level, deep = false): Promise<Answer> {
+  const shape = shapeOf(a), clip = a.mode === 'watch' ? a.video as Clip | undefined : undefined, key = `${id} ${shape?.name}`, t0 = Date.now()
+  if (shape && !noSchema.has(key)) {
+    // Gemini and the paid APIs enforce the schema. Others may only see it as advice, so there it is part of the task too.
+    const loose = /^(?:openrouter|workersai):/.test(id), words = structured(a, shape) + (loose ? `\nThe schema:\n${JSON.stringify(shape.schema)}` : '')
+    try {
+      const r = await run(env, id, piecesOf(a, images, undefined, words), false, wait, think, deep, clip, shape), got = readLoose(r.text)
+      // Some answer in the old form all the same. That can still be read.
+      if (!got) { if (/^\W*={2,}|^\W*[A-Z]+\s*\d*\s*\||^NONE\b/m.test(r.text)) return r; throw new Failed('the answer was not in the schema', 'other') }
+      const whole = got.whole && !r.cut, text = got.value && typeof got.value === 'object' && !Array.isArray(got.value) ? shape.write(got.value as Record<string, unknown>, whole).trim() : ''
+      if (!text) throw new Failed('the answer was empty', 'other')
+      return { ...r, text, cut: !whole, why: whole ? undefined : r.why ?? 'MAX_TOKENS' }
+    } catch (e) {
+      const schema = e instanceof Failed && ((e.kind === 'no' && /^(?:400|422|5\d{3}|\D)/.test(e.message)) || /^the answer was/.test(e.message))
+      if (!schema) throw e
+      noSchema.add(key)
+      console.warn(JSON.stringify({ event: 'no schema', key, error: e.message.slice(0, 200) }))
+      // A long answer that was no use has already taken its time. The next model may do better.
+      if (Date.now() - t0 > wait / 3) throw new Failed(e.message, 'other')
+    }
+  }
+  return run(env, id, piecesOf(a, images), a.mode === 'check', wait, think, deep, clip)
 }
 
 /** Splits the body into its first line and the images, without copying them. */
@@ -172,7 +205,7 @@ async function withOwnKey(req: Request, a: Ask, images: Uint8Array[], ctx: Execu
   const env = ownEnv(req, id.slice(0, id.indexOf(':')))
   const work = async (): Promise<object> => {
     try {
-      const r = await run(env, id, piecesOf(a, images), a.mode === 'check', WRITING.has(a.mode) ? 420_000 : 150_000, undefined, false, a.mode === 'watch' ? a.video : undefined)
+      const r = await answerOf(env, id, a, images, WRITING.has(a.mode) ? 420_000 : 150_000)
       return a.mode === 'check' ? { ...clean(r.text, a.exam ? Number(a.points) : 5, a.labels), model: r.model } : { text: r.text.slice(0, 400_000), model: r.model, cut: r.cut, why: r.why }
     } catch (e) { return ownError(e) }
   }
@@ -265,8 +298,6 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if (!used) return json({ error: 'daily', retryAt: Date.parse(new Date(now + 86_400_000).toISOString().slice(0, 10)) + 60_000 }, 429)
   const count = (n: number) => `${writing ? 'writes' : 'checks'};${n};${most === Infinity ? '' : most}`
 
-  const p: Part[] = piecesOf(a, images)
-
   const work = async (): Promise<object> => {
     const until = Date.now() + (writing ? 420_000 : 150_000), log: D1PreparedStatement[] = []
     const note = (m: string, ok: boolean, text: string, t0: number, r?: Answer) => log.push(env.DB.prepare('INSERT INTO ai_log (at, user_id, mode, model, ok, note, tokens_in, tokens_out, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(Date.now(), user.id, a.mode, m, ok ? 1 : 0, text.slice(0, 400), r?.tin ?? 0, r?.tout ?? 0, Date.now() - t0))
@@ -277,7 +308,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
       if (Date.now() > until) break
       const t0 = Date.now()
       try {
-        const r = await run(env, m, p, a.mode === 'check', writing ? 240_000 : 80_000, set.thinking?.[a.mode], ['check', 'solve', 'practice'].includes(a.mode), a.mode === 'watch' ? a.video : undefined)
+        const r = await answerOf(env, m, a, images, writing ? 240_000 : 80_000, set.thinking?.[a.mode], ['check', 'solve', 'practice', 'quiz'].includes(a.mode))
         if (a.mode !== 'check' && r.cut && !/^(MAX_TOKENS|length)$/.test(r.why ?? '')) {
           // A filter stopped it in the middle. Another model may get to the end. Until then this is kept.
           note(m, false, `stopped in the middle (${r.why})`, t0, r)

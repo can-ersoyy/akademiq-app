@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import * as db from '../lib/db'
-import { addOut, colours, fileAt, filesFor, markdown, readNotebook, withTexts, type Control, type Out } from '../lib/notebook'
+import { addOut, fileAt, filesFor, markdown, readNotebook, withTexts, type Control, type Out } from '../lib/notebook'
 import type { Ask, Tell } from '../lib/notebook.worker'
 import { openFile, syncSoon } from '../lib/sync'
 import type { FileRec } from '../lib/types'
 import { Icon, Rich } from './bits'
+import { CodeField } from './CodeField'
 import { useLive } from './hooks'
 import './notebook.css'
 
@@ -28,9 +29,10 @@ function usePython(file: FileRec, files: FileRec[] | undefined) {
   const worker = useRef<Worker | null>(null), sent = useRef(new Set<string>()), count = useRef(0), waiting = useRef(new Map<string, Record<string, unknown> | null>())
   const queue = useRef<{ i: number; code: string }[]>([]), busy = useRef(false), at = useRef(0), life = useRef(0)
   const all = useRef(files); all.current = files
+  const asked = useRef(new Map<number, (answer: string) => void>()), asks = useRef(0)
 
   const halt = useCallback((say = '') => {
-    life.current++; worker.current?.terminate(); worker.current = null; sent.current.clear(); waiting.current.clear(); queue.current = []; busy.current = false; count.current = 0
+    life.current++; worker.current?.terminate(); worker.current = null; sent.current.clear(); waiting.current.clear(); for (const f of asked.current.values()) f('null'); asked.current.clear(); queue.current = []; busy.current = false; count.current = 0
     setOn(false); setState(say); setRuns({})
   }, [])
   useEffect(() => () => { life.current++; worker.current?.terminate() }, [])
@@ -71,6 +73,7 @@ function usePython(file: FileRec, files: FileRec[] | undefined) {
       if ('state' in m) setState(m.state)
       else if ('broken' in m) { console.warn('akademiq notebook', m.broken); halt('Python could not be loaded. Connect to the internet once and try again.') }
       else if ('out' in m) { const o = JSON.parse(m.out) as Raw; setOuts(x => ({ ...x, [m.id]: take(x[m.id] ?? [], o) })) }
+      else if ('help' in m) { asked.current.get(m.help)?.(m.answer); asked.current.delete(m.help) }
       else if ('called' in m) { const v = waiting.current.get(m.called); waiting.current.delete(m.called); if (v) send(m.called, v) }
       else {
         busy.current = false; setRuns(r => ({ ...r, [m.id]: { n: r[m.id]?.n ?? 0, is: m.done ? 'good' : 'bad' } }))
@@ -96,14 +99,23 @@ function usePython(file: FileRec, files: FileRec[] | undefined) {
     setRuns(r => ({ ...r, ...Object.fromEntries(jobs.filter(j => !(busy.current && at.current === j.i)).map(j => [j.i, { n: r[j.i]?.n ?? 0, is: 'wait' as const }])) }))
     void next()
   }
-  return { state, on, outs, runs, run, send, halt, clear: () => setOuts({}) }
+  /** Asks Python about code that is being written. Without Python, or while it works, there is no answer. */
+  const help = useCallback(async <T,>(what: Extract<Ask, { do: 'help' }>['what'], code: string, before: string, at: number): Promise<T | null> => {
+    const w = worker.current
+    if (!w || busy.current) return null
+    const ask = ++asks.current, lines = code.slice(0, at).split('\n')
+    // Python counts whole letters, a browser counts the halves of some rare ones.
+    const answer = await new Promise<string>(r => { asked.current.set(ask, r); w.postMessage({ do: 'help', ask, what, code, before, line: lines.length, column: [...lines.at(-1)!].length } satisfies Ask) })
+    return JSON.parse(answer) as T | null
+  }, [])
+  return { help, state, on, outs, runs, run, send, halt, clear: () => setOuts({}) }
 }
 
 export default function Notebook({ file, text }: { file: FileRec; text: string }) {
   const nb = useMemo(() => readNotebook(text), [text])
   const files = useLive(async () => (await db.list('file', file.courseId)).filter(f => !f.deleted), ['file'], [file.courseId])
   const saved = useLive(() => db.get('notebook', file.id), ['notebook'], [file.id])
-  const [mine, setMine] = useState<Record<number, string | null>>({}), [code, setCode] = useState(true), page = useRef<HTMLDivElement>(null)
+  const [mine, setMine] = useState<Record<number, string | null>>({}), [code, setCode] = useState(true), [open, setOpen] = useState(-1), page = useRef<HTMLDivElement>(null)
   const python = usePython(file, files)
   const late = useRef(new Map<number, string | null>()), timer = useRef(0)
   const keep = useCallback(() => {
@@ -121,6 +133,8 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
   const codes = nb.cells.flatMap((c, i) => (c.code && textOf(i).trim() ? [i] : [])), working = Object.values(python.runs).some(r => r.is === 'now' || r.is === 'wait')
   const run = (list: number[]) => { keep(); python.run(list.map(i => ({ i, code: textOf(i) }))) }
   const onward = (i: number) => { run([i]); page.current?.querySelector<HTMLElement>(`[data-cell="${codes[codes.indexOf(i) + 1]}"] textarea`)?.focus() }
+  /** What stands above a cell and was not run yet. Suggestions read it as text. */
+  const above = (i: number) => codes.filter(k => k < i && python.runs[k]?.is !== 'good').map(textOf).join('\n')
   const save = () => {
     const now = withTexts(text, new Map(nb.cells.flatMap((_, i) => { const t = own(i); return t === null ? [] : [[i, t] as [number, string]] })))
     const url = URL.createObjectURL(new Blob([now], { type: file.mime })), a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000)
@@ -131,32 +145,18 @@ export default function Notebook({ file, text }: { file: FileRec; text: string }
       <button aria-pressed={!code} onClick={() => setCode(!code)}>{code ? 'Hide code' : 'Show code'}</button><button onClick={save}>Save file</button>
       <span className="nb-state" role="status">{python.state && <>{python.state}{/^Loading/.test(python.state) && <i className="nb-dots" aria-hidden />}</>}</span></div>
     {nb.python && heavy && <p className="note"><span>This notebook uses packages that do not run in the browser, such as PyTorch or cvxopt. You can read it here. To run all of it, save the file and upload it in Colab.</span><a className="button" href="https://colab.research.google.com/" target="_blank" rel="noreferrer">Open Colab</a></p>}
-    {nb.python ? !python.on && !python.state && <p className="fine">The code runs in this page. The first time, Python and its packages are loaded: about 10 to 50 MB, which then stay on this device.</p> : <p className="fine">Only notebooks in Python can be run here.</p>}
+    {nb.python ? !python.on && !python.state && <p className="fine">The code runs in this page. The first time, Python and its packages are loaded: about 10 to 50 MB, which then stay on this device. Once it runs, suggestions while you write know your variables.</p> : <p className="fine">Only notebooks in Python can be run here.</p>}
     <div className="notebook">{nb.cells.map((c, i) => {
       if (!c.code) return <Prose key={i} text={c.text} pictures={c.pictures} file={file} files={files} />
       const r = python.runs[i], list = python.outs[i] ?? (own(i) === null ? c.outputs : [])
       return <section key={i} className={'nb-cell' + (r ? ' is-' + r.is : '')} data-cell={i}>
         {code && <div className="nb-code">{nb.python && <button className="icon nb-run" aria-label={r?.is === 'now' ? 'Running' : r?.is === 'wait' ? 'Waiting to run' : 'Run this cell'} title="Run (Shift and Enter)" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => run([i])}>{r?.is === 'now' || r?.is === 'wait' ? <i className="nb-dots" /> : <Icon name="play" size={18} />}</button>}
-          <Editor value={textOf(i)} fixed={!nb.python} onChange={t => edit(i, t)} onRun={() => run([i])} onNext={() => onward(i)} /></div>}
+          <CodeField value={textOf(i)} fixed={!nb.python} live={python.on} words={() => codes.map(textOf)} help={(what, t, at) => python.help(what, t, what === 'mistake' ? '' : above(i), at)} onChange={t => edit(i, t)} onRun={() => run([i])} onNext={() => onward(i)} />
+          {nb.python && <button className="icon nb-more" aria-label="More for this cell" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}><Icon name="more" size={18} /></button>}</div>}
+        {code && open === i && <div className="nb-acts">{codes.some(k => k < i) && <button disabled={working} onClick={() => { setOpen(-1); run(codes.filter(k => k < i)) }}><Icon name="up" size={16} />Run all above</button>}<button disabled={working} onClick={() => { setOpen(-1); run(codes.filter(k => k >= i)) }}><Icon name="down" size={16} />Run this and below</button></div>}
         {code && own(i) !== null && <button className="text nb-back" onClick={() => edit(i, null)}>Back to the original code</button>}
         <Outs list={list} onMove={python.send} /></section>
     })}</div></div>
-}
-
-/** Code that can be changed. The coloured text lies under the field and gives it its size. */
-function Editor({ value, fixed, onChange, onRun, onNext }: { value: string; fixed: boolean; onChange: (s: string) => void; onRun: () => void; onNext: () => void }) {
-  const pieces = useMemo(() => colours(value), [value]), out = useRef(false)
-  const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget, { selectionStart: a, selectionEnd: b } = el
-    const put = (s: string) => { e.preventDefault(); if (!document.execCommand('insertText', false, s)) { el.setRangeText(s, a, b, 'end'); onChange(el.value) } }
-    if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey)) { e.preventDefault(); if (e.shiftKey) onNext(); else onRun() }
-    else if (e.key === 'Escape') out.current = true
-    // After Escape, Tab moves on as everywhere else, so nobody without a mouse is caught in here.
-    else if (e.key === 'Tab' && !e.shiftKey && !out.current) put('    ')
-    else if (e.key === 'Enter') { const line = value.slice(value.lastIndexOf('\n', a - 1) + 1, a); put('\n' + (/^[ \t]*/.exec(line)?.[0] ?? '') + (/:\s*(#.*)?$/.test(line) ? '    ' : '')) }
-  }
-  return <div className="nb-edit"><div className="nb-size"><pre aria-hidden={!fixed}>{pieces.map((p, i) => (p.kind ? <span key={i} className={'c-' + p.kind}>{p.text}</span> : p.text))}{'\n'}</pre>
-    {!fixed && <textarea aria-label="Code" value={value} wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" onFocus={() => { out.current = false }} onChange={e => onChange(e.target.value)} onKeyDown={key} />}</div></div>
 }
 
 function Prose({ text, pictures, file, files }: { text: string; pictures: Record<string, string>; file: FileRec; files?: FileRec[] }) {

@@ -1,5 +1,5 @@
 import { mergeDaily } from './mergeDaily'
-import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind, NotebookRec } from './types'
+import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind, NotebookRec, QuizRec } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
 export function mergeInk(a: InkRec, b: InkRec): InkRec {
@@ -44,6 +44,7 @@ export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: an
   if (kind === 'daily') return { data: mergeDaily(mine, theirs), dirty: true }
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
+  if (kind === 'quiz') { const a = mine as QuizRec, b = theirs as QuizRec; return { data: { ...b, deleted: a.deleted || b.deleted, tries: [...new Map([...b.tries, ...a.tries].map(t => [t.id, t])).values()].sort((x, y) => x.at - y.at).slice(-50) }, dirty: true } }
   if (kind === 'notebook') {
     // Each cell keeps its latest text, wherever it was written.
     const a = mine as NotebookRec, b = theirs as NotebookRec

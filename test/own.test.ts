@@ -33,9 +33,10 @@ const chat = (text: string, why = 'stop') => Response.json({ choices: [{ finish_
 
 describe('own keys', () => {
   it('each provider gets its own form, with the picture and the key', async () => {
-    up = u => (u.includes('anthropic') ? Response.json({ model: 'c', stop_reason: 'end_turn', content: [{ type: 'thinking' }, { type: 'text', text: 'hello' }] }) : u.includes('google') ? Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'hello' }] } }] }) : chat('hello'))
+    const SAID = '=== PART ===\nhello'
+    up = u => (u.includes('anthropic') ? Response.json({ model: 'c', stop_reason: 'end_turn', content: [{ type: 'thinking' }, { type: 'text', text: SAID }] }) : u.includes('google') ? Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: SAID }] } }] }) : chat(SAID))
     for (const [id, host, head] of [['openai:gpt-9', 'api.openai.com', 'Authorization'], ['openrouter:x/y:free', 'openrouter.ai', 'Authorization'], ['anthropic:claude-x', 'api.anthropic.com', 'x-api-key'], ['gemini:gemini-9', 'generativelanguage.googleapis.com', 'x-goog-api-key']]) {
-      use(id); sent = []; expect((await backend.ai(lesson, ['QUJD'])).text).toBe('hello')
+      use(id); sent = []; expect((await backend.ai(lesson, ['QUJD'])).text).toBe(SAID)
       expect(sent).toHaveLength(1); expect(new URL(sent[0].url).host).toBe(host); expect(sent[0].headers[head]).toContain(KEY); expect(JSON.stringify(sent[0].body)).toContain('QUJD'); expect(JSON.stringify(sent[0].body)).not.toContain(KEY)
     }
   })

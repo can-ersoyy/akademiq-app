@@ -644,7 +644,7 @@ async function writeLong(course: CourseRec, topic: Topic, files: FileRec[], dept
     if (parts.length < least) {
       // Small models often stop after the first part.
       await still(course.id)
-      const second = await plan(`\n\nA first plan had only ${parts.length} parts. That is not enough: write at least ${least} lines that begin with PART.`), better = readParts(second.text, pages.length)
+      const second = await plan(`\n\nA first plan had only ${parts.length} parts. That is not enough: write at least ${least} parts.`), better = readParts(second.text, pages.length)
       if (better.length > parts.length) { r = second; parts = better }
       parts = enoughParts(parts, least, pages.length, pages.map(p => p.head), course.lang, topic.title)
     }

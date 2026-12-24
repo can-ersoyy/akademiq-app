@@ -9,7 +9,7 @@ import type { Kind, Kinds } from './types'
  * guessed, and comes back the same way. Without handwriting and results — the friend begins at the start.
  */
 
-const KEEP = new Set<Kind>(['course', 'file', 'plan', 'lesson', 'typeset', 'term', 'translation', 'aisolution', 'hint'])
+const KEEP = new Set<Kind>(['course', 'file', 'plan', 'lesson', 'typeset', 'term', 'translation', 'aisolution', 'hint', 'quiz'])
 const unbase64 = async (s: string, mime: string) => new Blob([Uint8Array.from(atob(s), c => c.charCodeAt(0))], { type: mime })
 const base64 = async (blob: Blob) => { const b = new Uint8Array(await blob.arrayBuffer()), out: string[] = []; for (let i = 0; i < b.length; i += 0x8000) out.push(String.fromCharCode(...b.subarray(i, i + 0x8000))); return btoa(out.join('')) }
 
@@ -20,6 +20,8 @@ export async function makeShare(courseId: string): Promise<string> {
   const mine = (r: { kind: string; courseId: string; id: string }) => r.courseId === courseId || (r.kind === 'course' && r.id === courseId)
   const rows = (await db.allRows()).filter(r => mine(r) && KEEP.has(r.kind) && !(r.kind === 'file' && (r.data as { category?: string }).category === 'note'))
   if (!rows.some(r => r.kind === 'course')) throw new Error('nocourse')
+  // The questions are part of the course, the results are not.
+  rows.forEach((r, i) => { if (r.kind === 'quiz') rows[i] = { ...r, data: { ...r.data, tries: [] } } })
   const files: Bundle['files'] = []
   for (const sha of new Set(rows.filter(r => r.kind === 'file' && !(r.data as { deleted?: boolean }).deleted).map(r => (r.data as { sha?: string }).sha ?? ''))) {
     if (!sha) continue

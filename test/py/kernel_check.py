@@ -1,4 +1,4 @@
-"""Checks the notebook kernel in ordinary Python: python3 test/py/kernel_check.py (needs numpy, pandas, matplotlib, scikit-learn, sympy)."""
+"""Checks the notebook kernel in ordinary Python: python3 test/py/kernel_check.py (needs numpy, pandas, matplotlib, scikit-learn, sympy, jedi)."""
 import asyncio, json, os, sys, tempfile
 src = os.path.join(os.path.dirname(__file__), '../../src/lib/kernel.py')
 K = {'__name__': 'kernel'}
@@ -41,6 +41,17 @@ with tempfile.TemporaryDirectory() as t:
     open('nn_utils.py', 'w').write('import numpy\nA=1'); check('helper', 'import nn_utils\nnn_utils.A', ['text']); os.chdir('/')
 j = lambda c: json.loads(K['imports'](c))
 assert j('import torch, seabornx\n!pip install -q beartype torch') == {'missing': ['seabornx'], 'packages': ['beartype'], 'no': 'PyTorch'}, j('import torch, seabornx\n!pip install -q beartype torch')
+run('import pandas as pd, numpy as np\ntable = pd.DataFrame({"a": [1]})')
+def names(code, before='', line=None):
+    lines = code.split('\n'); line = line or len(lines); r = json.loads(K['suggest'](code, before, line, len(lines[line - 1]))); return [i['text'] for i in r['items']], r['typed']
+n, t = names('table.gro'); assert n[0] == 'groupby' and t == 3, (n, t)
+n, _ = names('np.linalg.'); assert 'norm' in n and not any(x.startswith('_') for x in n), n
+n, _ = names('later.up', 'later = "text"\n%matplotlib inline'); assert n == ['upper'], n
+n, _ = names('x = 1\ntab'); assert 'table' in n, n
+r = json.loads(K['signature']('np.linspace(0, ', '', 1, 15)); assert r['name'] == 'linspace' and r['at'] == 1 and r['about'], r
+assert K['signature']('x', '', 1, 1) == 'null'
+assert json.loads(K['mistake']('a = 1\nif a\n  b'))['line'] == 2 and K['mistake']('%matplotlib inline\nx = 1') == 'null' and K['mistake']('%%timeit\nx') == 'null'
+print('ok   help while writing')
 if len(sys.argv) > 1:
     for p in sys.argv[1:]:
         nb = json.load(open(p)); print(p); K['go_to'](os.path.dirname(os.path.abspath(p)))

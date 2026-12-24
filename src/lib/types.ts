@@ -287,6 +287,12 @@ export interface DailyRec { id: string; courseId: string; day: string; problems:
 /** What the person changed in the cells of a notebook. The id is that of the file, and `sha` the version it belongs to. */
 export interface NotebookRec { id: string; courseId: string; sha: string; cells: Record<string, { text: string | null; at: number }>; at: number }
 
+/** `right` are the numbers of the options (of "true": 0 is true, 1 is false), `answer` the result or the words that count. */
+export interface QuizQuestion { type: 'one' | 'many' | 'true' | 'number' | 'word'; q: string; options?: string[]; right?: number[]; answer?: string[]; why: string }
+/** One time a quiz was taken. `limit` is in seconds, 0 without a clock. */
+export interface QuizTry { id: string; at: number; seconds: number; limit: number; right: number; of: number; wrong: number[] }
+export interface QuizRec { id: string; courseId: string; topicId: string; title: string; questions: QuizQuestion[]; tries: QuizTry[]; model: string; at: number; deleted?: boolean }
+
 export interface Kinds {
   plan: PlanRec
   lesson: LessonRec
@@ -309,5 +315,6 @@ export interface Kinds {
   review: ReviewRec
   daily: DailyRec
   notebook: NotebookRec
+  quiz: QuizRec
 }
 export type Kind = keyof Kinds

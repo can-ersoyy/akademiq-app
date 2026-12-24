@@ -381,7 +381,7 @@ describe('long topics', () => {
   }, 30000)
   it('a model that plans only one part still gives a long topic', async () => {
     await start({ web: false }); up = all((_, b) => (JSON.stringify(b).includes('You plan one chapter') ? gem('PART | Everything | all of it | #1-#2 | x') : gem(reply(b)))); await W.writeTopic('c', 't1', { depth: 'deep' }); await idle()
-    expect(asked.map(step)).toEqual(['plan', 'plan', ...Array(6).fill('part'), 'rest']); expect(asked[1].context).toContain('at least 6 lines'); expect((await D.get('lesson', 'c/t1'))!.sections.find(x => x.kind === 'explanation')!.text.match(/^### /gm)).toHaveLength(6)
+    expect(asked.map(step)).toEqual(['plan', 'plan', ...Array(6).fill('part'), 'rest']); expect(asked[1].context).toContain('at least 6 parts'); expect((await D.get('lesson', 'c/t1'))!.sections.find(x => x.kind === 'explanation')!.text.match(/^### /gm)).toHaveLength(6)
   }, 30000)
   it('a part that is too short is continued once, and a longer text never gets shorter', async () => {
     await start({ web: false }); const few = 'A short part with few words. '.repeat(20)

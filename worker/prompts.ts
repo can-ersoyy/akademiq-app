@@ -1,9 +1,10 @@
 import { languageName } from '../src/lib/languages'
+import { OWN_LANGUAGE, RULE, type Shape } from './shapes'
 import { formatPlotPromptSpec } from '../src/lib/visuals'
 import { DEPTHS } from '../src/lib/depth'
 import type { Depth } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper' | 'video';
@@ -41,10 +42,10 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   own?: string }
 
 /** Tasks that write a course. Everything else is something that a person waits for. */
-export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'extras', 'translate', 'watch'])
+export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'split', 'extras', 'translate', 'watch'])
 /** Everything that is sent for a task, in order. `room` is how much of the material fits, if the model takes less than usual. */
-export function piecesOf<T>(a: Ask, images: T[], room = WRITING.has(a.mode) ? 160_000 : a.mode === 'chat' ? 90_000 : 20_000): ({ text: string } | { image: T })[] {
-  const p: ({ text: string } | { image: T })[] = [{ text: prompt(a) }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
+export function piecesOf<T>(a: Ask, images: T[], room = WRITING.has(a.mode) ? 160_000 : a.mode === 'chat' ? 90_000 : 20_000, words = prompt(a)): ({ text: string } | { image: T })[] {
+  const p: ({ text: string } | { image: T })[] = [{ text: words }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
   if (a.context) p.push({ text: `MATERIAL:\n"""\n${String(a.context).slice(0, room)}\n"""` })
   if (a.mode === 'hint' && Array.isArray(a.earlier) && a.earlier.length) p.push({ text: `MATERIAL: hints the student already has, oldest first:\n${a.earlier.slice(-6).map((h, i) => `${i + 1}. ${String(h).slice(0, 800)}`).join('\n')}` })
   images.forEach((image, i) => p.push({ text: `IMAGE ${i + 1}: ${String(a.labels[i]).slice(0, 80)}` }, { image }))
@@ -129,6 +130,18 @@ After a statement that comes from a source, cite it like this: [S1]. Never cite 
 : 'Base it on the lecture pages below, with the same notation and terms as the lecturer. Explain what the slides only hint at'}: why something works, how the steps follow, when to use it.`} If you add something important that is not in the material, begin that paragraph with "${a.lang === 'de' ? 'Ergänzung:' : 'Extra:'}".`
 const CITED = `The material also has SOURCES marked S1, S2 and so on, from open encyclopedias, textbooks and websites. Use them to go deeper than the pages: background, reasons, further examples, applications. Some may not fit: ignore those. The notation of the pages comes first.
 After a statement that comes from a source, cite it like this: [S1]. Never cite a source for something it does not say. Write in your own words, never copy sentences.`
+
+/** The same task for an answer in fields: what the marks and forms of the text said is said by the schema now. */
+export function structured(a: Ask, shape: Shape): string {
+  const rule = BLOCKS.slice(BLOCKS.lastIndexOf('```') + 3).trim()
+  let p = prompt(a).replace(EXTRAS, '').replace(BLOCKS, () => rule).replace(FIGURE, '')
+  if (/Use exactly these section markers/.test(p)) p = p.replace('Use exactly these section markers, each on its own line:', 'What goes into each section:').replace(/ in this form, without anything else:\nQ: question\nA: short answer/, '').replace(/ Then write === END ===\./, '').replace(', each complete and with its marker, in this order:', ', each complete:').replace(/^=== END ===$/m, '').replace(/^=== ([A-Z]+) ===$/gm, (_, s: string) => `- ${s.toLowerCase()}:`)
+  else { const at = Math.max(p.lastIndexOf('\n\nAnswer in exactly'), p.lastIndexOf('\n\nAnswer with')); if (at > 0) p = p.slice(0, at) }
+  return `${p.replace(/\n{3,}/g, '\n\n').trim()}
+
+YOUR ANSWER is one JSON object in the given schema, and nothing else. ${RULE} Inside of JSON every backslash is written twice, so LaTeX looks like "$\\\\frac{a}{b}$".
+${shape.ask}${OWN_LANGUAGE.has(a.mode) ? '' : `\nWrite all titles and texts in ${languageName(a.lang)}.`}`
+}
 
 const SECTIONS = ['IDEA', 'EXPLANATION', 'FORMULAS', 'EXAMPLE', 'MISTAKES', 'CARDS']
 
@@ -356,6 +369,53 @@ If there is a syllabus, cover exactly what it names, all of it and nothing else,
 Answer with these lines only, titles and summaries in ${language}:
 COURSE | short name of the course
 TOPIC | title | one sentence that says what the student can do afterwards | English search phrase of 1 to 5 words that finds the best encyclopedia article for this topic`
+
+  if (a.mode === 'quiz') return `You write a quiz for one topic of a self-study course for a university student: "${a.title}". ${SAFE}
+The material contains the chapter that the student has read, how many questions to write, which types and how hard they are, and questions that already exist. A program grades the answers, so every answer has to be clear without doubt.
+
+Types:
+- ONE: one of 4 options is right. MANY: 2 or more of 4 to 6 options are right. TRUE: a statement that is true or false. NUMBER: the answer is one number. WORD: the answer is a term of 1 to 3 words.
+
+Rules:
+- Ask for understanding: what follows, what changes if, which step is wrong, which method fits, small calculations. Seldom ask for a bare definition.
+- Wrong options are mistakes that students really make, about as long and as exact as the right one. Never use "all of the above" or "none of the above". Spread the right answers over the letters. About half of the statements are false.
+- Work out every answer and check it a second time. Leave out a question if more than what you mark could be right.
+- NUMBER: say in the question which unit and how it is rounded. The answer has digits only, or a formula of numbers such as 3*pi/4, without a unit. WORD: give other ways to write the same term, also in English, separated by |.
+- Do not refer to figures, files, to the chapter or to other questions. No repetition of existing questions.
+- WHY says in 1 to 3 sentences why the answer is right, and for options which mistake leads to the tempting wrong one. Never name options by their letters there, because the student sees them in another order.
+- Write in ${language}, in Markdown. ${MATHS}
+
+Answer in exactly this form, with the capital words in English:
+=== QUESTION 1 ===
+TYPE: ONE
+text of the question
+A) option
+B) option
+C) option
+D) option
+ANSWER: C
+WHY: the reason
+=== QUESTION 2 ===
+TYPE: MANY
+...
+ANSWER: A, D
+WHY: the reason
+=== QUESTION 3 ===
+TYPE: TRUE
+the statement
+ANSWER: false
+WHY: the reason
+=== QUESTION 4 ===
+TYPE: NUMBER
+the question
+ANSWER: 2.5
+WHY: the reason
+=== QUESTION 5 ===
+TYPE: WORD
+the question
+ANSWER: term | other way to write it
+WHY: the reason
+=== END ===`
 
   if (a.mode === 'practice') return `You write practice problems for one topic of a self-study course for a university student: "${a.title}". ${SAFE}
 The material contains the chapter that the student has read, how many problems to write and how hard they are, and problems that already exist.

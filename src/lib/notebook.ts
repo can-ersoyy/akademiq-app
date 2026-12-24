@@ -117,3 +117,30 @@ export function colours(code: string): { kind: '' | 'note' | 'str' | 'word' | 'n
   if (at < code.length) out.push({ kind: '', text: code.slice(at) })
   return out
 }
+
+export interface Item { text: string; kind: string }
+export interface Suggestions { items: Item[]; /** How many letters of it are written already. */ typed: number }
+export interface Signature { name: string; params: string[]; at: number | null; about: string }
+export interface Mistake { line: number; text: string }
+
+const BUILTINS = 'abs all any bool dict dir enumerate filter float format help input int isinstance len list map max min next object open pow print range repr reversed round set sorted str sum super tuple type zip Exception ValueError TypeError KeyError IndexError'.split(' ')
+const WHOLE = /^[a-z]{0,2}(?:"""[\s\S]*"""|'''[\s\S]*'''|"(?!"")(?:\\.|[^"\\])*"|'(?!'')(?:\\.|[^'\\])*')$/i
+/** Where help makes sense: not in a comment or a text. */
+export function inCode(code: string, at: number): boolean {
+  const last = colours(code.slice(0, at)).at(-1)
+  return last?.kind !== 'note' && (last?.kind !== 'str' || WHOLE.test(last.text))
+}
+export const wordAt = (code: string, at: number) => /[A-Za-z_]\w*$/.exec(code.slice(0, at))?.[0] ?? ''
+/** Suggestions without Python: its own words and the names in this notebook. */
+export function simple(code: string, at: number, all: string[]): Suggestions | null {
+  const word = wordAt(code, at)
+  if (word.length < 2 || code[at - word.length - 1] === '.') return null
+  const count = new Map<string, number>()
+  for (const c of all) for (const p of colours(c)) if (p.kind === '' || p.kind === 'name') for (const m of p.text.matchAll(/[A-Za-z_]\w{2,}/g)) count.set(m[0], (count.get(m[0]) ?? 0) + 1)
+  // The word that is being written is in the text itself.
+  if ((count.get(word) ?? 0) <= 1) count.delete(word)
+  const names = [...count.keys()].sort((a, b) => a.localeCompare(b)).map(text => ({ text, kind: 'name' }))
+  const own = [...WORDS.split(' ').map(text => ({ text, kind: 'keyword' })), ...BUILTINS.map(text => ({ text, kind: 'function' }))]
+  const items = [...new Map([...own, ...names].map(i => [i.text, i])).values()].filter(i => i.text.startsWith(word))
+  return items.length ? { items: items.slice(0, 30), typed: word.length } : null
+}

@@ -4,8 +4,8 @@ import kernel from './kernel.py?raw'
 
 // Python itself comes from akademiq, its packages from the public server of the Pyodide project.
 declare const __PYODIDE__: string
-export type Ask = { do: 'run'; id: number; code: string; /** Code of helpers, for the packages that they need. */ also?: string } | { do: 'files'; files: { path: string; data: ArrayBuffer }[] } | { do: 'start'; folder: string } | { do: 'call'; key: string; values: Record<string, unknown> }
-export type Tell = { state: string } | { id: number; out: string } | { id: number; done: boolean } | { called: string } | { broken: string }
+export type Ask = { do: 'run'; id: number; code: string; /** Code of helpers, for the packages that they need. */ also?: string } | { do: 'files'; files: { path: string; data: ArrayBuffer }[] } | { do: 'start'; folder: string } | { do: 'help'; ask: number; what: 'suggest' | 'signature' | 'mistake'; code: string; before: string; line: number; column: number } | { do: 'call'; key: string; values: Record<string, unknown> }
+export type Tell = { state: string } | { id: number; out: string } | { id: number; done: boolean } | { called: string } | { help: number; answer: string } | { broken: string }
 const say = (m: Tell) => (self as unknown as Worker).postMessage(m)
 
 /** Packages in plain Python that Pyodide does not bring along. */
@@ -48,11 +48,25 @@ async function prepare(id: number, code: string) {
   say({ state: '' })
 }
 
+let jedi: Promise<boolean> | null = null
+/** Suggestions need a package of their own. It is only loaded once someone writes. */
+const helper = () => (jedi ??= (say({ state: 'Loading suggestions' }), py.loadPackage('jedi', { messageCallback: () => {}, errorCallback: () => {} }).then(() => { py.runPython('import jedi; jedi.Interpreter("import sys; sys.", [{}]).complete(1, 16)'); return true }).catch(e => { console.warn('akademiq notebook', e); return false }).finally(() => say({ state: '' }))))
+/** The newest question of each kind. Older ones are not worth an answer any more. */
+const newest: Record<string, number> = {}
+
 let line = Promise.resolve()
 self.onmessage = ({ data: m }: MessageEvent<Ask>) => {
+  if (m.do === 'help') newest[m.what] = m.ask
   line = line.then(async () => {
     if (m.do === 'start') { try { await start(m.folder) } catch (e) { say({ broken: (e as Error).message }) } return }
     if (!py) return
+    if (m.do === 'help') {
+      let answer = 'null'
+      if (newest[m.what] === m.ask) try {
+        if (m.what === 'mistake' || (await helper())) answer = kernelFn(m.what)(m.code, m.before, m.line, m.column)
+      } catch (e) { console.debug('akademiq notebook', String(e)) }
+      say({ help: m.ask, answer }); return
+    }
     if (m.do === 'files') for (const f of m.files) { const path = '/course/' + f.path; py.FS.mkdirTree(path.slice(0, path.lastIndexOf('/'))); py.FS.writeFile(path, new Uint8Array(f.data)) }
     else if (m.do === 'call') { now = owner.get(m.key) ?? 0; try { kernelFn('call')(m.key, py.toPy(m.values)) } catch (e) { console.warn('akademiq notebook', e) } say({ called: m.key }) }
     else {

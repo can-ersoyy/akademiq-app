@@ -11,7 +11,7 @@ import { syncSoon } from './sync'
 import type { CheckRec, CourseRec, FileRec, Topic, TypesetRec } from './types'
 
 export type Hardness = 'easy' | 'mixed' | 'hard'
-const HOW: Record<Hardness, string> = { easy: 'easy, to get used to the topic', mixed: 'from easy to exam level, in rising order', hard: 'at the level of the hardest problems of a university exam' }
+export const HOW: Record<Hardness, string> = { easy: 'easy, to get used to the topic', mixed: 'from easy to exam level, in rising order', hard: 'at the level of the hardest problems of a university exam' }
 
 /** The set that the writer makes by itself has a fixed name, so two devices never make it twice. */
 export const firstSet = (topic: Topic, courseId: string) => `q${courseId}-${topic.id}`

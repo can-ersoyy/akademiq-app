@@ -22,7 +22,7 @@ export type Spot = { kind: 'course' } | { kind: 'topic'; topicId: string } | { k
 /** The place in the course that an address stands for. null: no chat here. */
 export function spotOf(route: string): { courseId: string; spot: Spot } | null {
   const [, a, courseId, b, c, d] = route.split('/').map(s => { try { return decodeURIComponent(s) } catch { return s } })
-  if (a !== 'c' || !courseId || b === 'split' || b === 'chapters' || b === 'link') return null
+  if (a !== 'c' || !courseId || b === 'split' || b === 'quiz' || b === 'chapters' || b === 'link') return null
   return { courseId, spot: b === 't' && c ? { kind: 'topic', topicId: c } : b === 'p' && c ? { kind: 'problem', fileId: c, markerId: d ?? '' } : b === 'f' && c ? { kind: 'file', fileId: c } : b === 'a' && c ? { kind: 'exam', attemptId: c, markerId: d } : { kind: 'course' } }
 }
 /** Nobody helps during an exam. Afterwards it can be talked about. */

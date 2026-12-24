@@ -9,7 +9,7 @@ const IN_MATHS = new Set(['ne', 'neq', 'ni', 'nu'])
 const T = /^(?:to|top|tau|tan|tanh|tag|text[a-z]*|tfrac|tbinom|theta|thickapprox|thicksim|therefore|tilde|times|tiny|triangle[a-z]*|twoheadrightarrow|tt)$/
 const ENV = /\\begin\{(?:[a-zA-Z]*matrix|cases|aligned|align|alignat|array|gather|gathered|split|smallmatrix)\*?\}/g, END = /\\end\{(?:[a-zA-Z]*matrix|cases|aligned|align|alignat|array|gather|gathered|split|smallmatrix)\*?\}/g
 
-function mend(body: string): string {
+export function mend(body: string): string {
   // Some lone backslash that JSON cannot have meant: then "\\" can be a line break of a matrix too.
   const poor = /(?<!\\)(?:\\\\)*\\(?:[^"\\/bfnrtu\n]|[bf][a-zA-Z]|u(?![0-9a-fA-F]{4}))/.test(body)
   let out = '', inside = false, maths = false, start = 0

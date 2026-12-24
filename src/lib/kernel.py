@@ -353,6 +353,39 @@ async def run(code):
     finally: sys.stdout, sys.stderr = old
     return ok
 
+
+# Help while writing
+
+def script(code, before):
+    """Jedi with the real variables. Cells that were not run yet are read as text. Returns it with the number of lines in front."""
+    import jedi
+    head = before + '\n' if before else ''
+    return jedi.Interpreter(head + code, [NS]), head.count('\n')
+
+def suggest(code, before, line, column):
+    s, up = script(code, before)
+    found = s.complete(line + up, column)
+    typed = len(found[0].name) - len(found[0].complete) if found and found[0].complete is not None else 0
+    hidden = re.search(r'(^|\W)_\w*$', code.split('\n')[line - 1][:column])
+    out = [{'text': c.name_with_symbols, 'kind': c.type} for c in found if hidden or not c.name.startswith('_')]
+    return json.dumps({'items': out[:60], 'typed': typed})
+
+def signature(code, before, line, column):
+    s, up = script(code, before)
+    all_ = s.get_signatures(line + up, column)
+    if not all_: return 'null'
+    f = all_[0]
+    about = f.docstring(raw=True).strip().split('\n\n')[0]
+    return json.dumps({'name': f.name, 'params': [p.to_string() for p in f.params][:40], 'at': f.index, 'about': ' '.join(about.split())[:260]})
+
+def mistake(code, *_):
+    """The first place that is not Python."""
+    if re.match(r'\s*%%', code): return 'null'
+    try: ast.parse(plain(code)[0]); return 'null'
+    except SyntaxError as e: return json.dumps({'line': e.lineno or 1, 'text': e.msg})
+    except ValueError: return 'null'
+
+
 stand_ins()
 NS['__bench'] = bench
 builtins.open = io.open = open_file

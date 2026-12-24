@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { colours, fileAt, filesFor, markdown, readNotebook, withTexts } from '../src/lib/notebook'
+import { colours, inCode, simple, fileAt, filesFor, markdown, readNotebook, withTexts } from '../src/lib/notebook'
 import { merge } from '../src/lib/merge'
 import type { FileRec } from '../src/lib/types'
 
@@ -37,4 +37,16 @@ test('two devices keep the latest text of each cell', () => {
   const rec = (cells: object, at: number, sha = 's') => ({ id: 'f', courseId: 'c', sha, cells, at })
   expect(merge('notebook', rec({ 1: { text: 'a', at: 5 }, 2: { text: 'm', at: 1 } }, 5), rec({ 2: { text: 't', at: 3 } }, 3)).data.cells).toEqual({ 1: { text: 'a', at: 5 }, 2: { text: 't', at: 3 } })
   expect(merge('notebook', rec({}, 1, 'old'), rec({}, 2)).data.sha).toBe('s')
+})
+describe('suggestions without Python', () => {
+  const at = (code: string, all = [code]) => simple(code, code.length, all)?.items.map(i => i.text)
+  test('names of the notebook and words of Python', () => {
+    expect(at('wei', ['weights = 1', 'wei'])).toEqual(['weights'])
+    expect(at('ret')).toEqual(['return'])
+    expect(at('unknown_name')).toBeUndefined(); expect(at('np.wei', ['weights', 'np.wei'])).toBeUndefined()
+  })
+  test('none in texts and comments', () => {
+    const c = (s: string) => inCode(s, s.length)
+    expect([c('x = 1'), c('# wei'), c('"wei'), c("f'''a\nb"), c('"done"'), c('x["a"].co'), c('""')]).toEqual([true, false, false, false, true, true, true])
+  })
 })

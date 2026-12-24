@@ -22,6 +22,7 @@ import { Search } from './Search'
 import { FormulaSheet } from './FormulaSheet'
 import { StorageNote } from './Saved'
 import { Settings } from './Settings'
+import { QuizPage } from './Quiz'
 import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
 import { TopicPage } from './Topics'
@@ -103,6 +104,7 @@ export function App() {
     else if (b === 't') page = <TopicPage key={key + c} courseId={id} topicId={c} />
     else if (b === 'f') page = <Viewer key={key + c} courseId={id} fileId={c} />
     else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
+    else if (b === 'quiz' && c) page = <QuizPage key={key + c} courseId={id} quizId={c} />
     else if (b === 'search') page = <Search key={key + id} courseId={id} />
     else if (b === 'sheet') page = <FormulaSheet key={key + id} courseId={id} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
