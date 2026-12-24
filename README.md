@@ -54,6 +54,7 @@
 | AI practice problems | `src/lib/practice.ts` |
 | Notebooks: Python in the page | `src/lib/notebook.ts`, `notebook.worker.ts`, `kernel.py`, `src/ui/Notebook.tsx` |
 | Notebooks written by AI for a topic, and which Python packages run here | `src/lib/notebookai.ts`, `libraries.ts`, `src/ui/MakeNotebook.tsx`, mode `notebook` in `worker/` |
+| Opening a notebook in Google Colab | `src/lib/colab.ts`, `public/colab.html`, `public/colab.js`. Needs `VITE_GOOGLE_CLIENT_ID` as a variable of the build: an OAuth client of the type “Web application” in the Google Cloud console, with `https://akademiq.app/colab` as redirect URI and the Drive API turned on. The id is public. Without it, the file is saved and Colab opens empty |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |
 | Analytics and study time | `src/ui/Analytics.tsx`, `src/lib/stats.ts`, `clock.ts` |
 | Keeping the screen on while AI works | `src/lib/awake.ts` |

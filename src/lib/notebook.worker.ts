@@ -29,7 +29,7 @@ const note = (id: string, text: string) => say({ id, out: JSON.stringify({ kind:
 /** Gets the packages that a cell needs. */
 async function prepare(id: string, code: string) {
   const need = JSON.parse(kernelFn('imports')(code)) as { missing: string[]; packages: string[]; no: string }
-  if (need.no) note(id, `${need.no} does not run in the browser. Use “Save file” and open the notebook in Colab or Jupyter for this cell.`)
+  if (need.no) note(id, `${need.no} does not run in the browser. Use “Open in Colab” above to run it there.`)
   const names = [...new Set([...need.missing, ...need.packages.map(p => p.split(/[=<>[]/)[0])])]
   if (!names.length) return
   const known = py.lockfile.packages as unknown as Record<string, { imports: string[] }>

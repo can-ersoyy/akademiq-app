@@ -45,3 +45,11 @@ Everything else is missing and makes the notebook fail. Never import ${NOT_HERE.
 - No input(), no n_jobs, no animations, no classes of ipywidgets other than interact.
 - Use only functions that still exist in these versions: np.trapezoid, never np.trapz; pd.concat, never DataFrame.append.
 - One processor and little memory: every cell finishes within a few seconds.`
+
+/** Where the browser is not enough: Google Colab has PyTorch and the like, and can install more. */
+export const colabPrompt = () => `The student opens this notebook in Google Colab. PyTorch, torchvision, TensorFlow, Keras, JAX, transformers, numpy, scipy, sympy, pandas, matplotlib and scikit-learn are already there. Choose what a course on this topic would use, and PyTorch for neural networks unless the material says otherwise.
+- If something else is needed, install it in the first code cell with a line such as %pip install -q cvxopt. Never install what is already there.
+- Everything has to run on a free computer without a graphics card, and use one if there is one: device = "cuda" if torch.cuda.is_available() else "cpu". Small models, few epochs: every cell finishes within about two minutes.
+- Make the data in the code with a fixed seed, or use a small public data set that the library itself downloads, such as torchvision.datasets.MNIST. Never read files of the student, never mount Google Drive, never ask for a key, a token or an account.
+- No input(). For sliders only "from ipywidgets import interact".
+- Use only functions that exist in the current versions of the libraries.`
