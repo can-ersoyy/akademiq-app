@@ -27,6 +27,7 @@
 |---|---|
 | Import: unpack, sort, match solutions, split into problems | `src/lib/importer.ts`, `classify.ts`, `split.ts` (on the device, no AI) |
 | AI course writing: topics, lessons, typeset problems | `src/lib/writer.ts`, `parse.ts`, prompts in `worker/prompts.ts` |
+| Choosing what AI writes: single topics, sheets, practice or tips | `src/ui/Generate.tsx`, scopes in `writer.ts` |
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
 | Screens | `src/ui/` |
 | Page for new visitors, also at `#/welcome` | `src/ui/Landing.tsx`, `src/landing.css` |

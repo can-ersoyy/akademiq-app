@@ -32,10 +32,39 @@ type Unit = { id: string; label: string; run: () => Promise<unknown>; /** Cannot
 export interface Progress { planned: boolean; topics: number; topicsDone: number; problems: number; problemsDone: number; failed: number; /** Parts that did not work and come again later. */ waiting: number; /** Topics that get practice problems, and those that have them. */ sets: number; setsDone: number; /** Topics that get tips and visuals later on, and those that have them. */ extras: number; extrasDone: number }
 
 const PAGES = 16
-let first: string | null = null
+/** What the person asked for last. It comes before everything else. */
+let first: { courseId: string; problem?: string; sheet?: string; topic?: string } | null = null
 let wake: (() => void) | null = null
+/** Counts what the person asked for. A wait that would begin after that is skipped, so no tap gets lost. */
+let pokes = 0, seen = 0
 let loop: Promise<void> | null = null
 let more = false
+/** Other windows of the app. Only one of them writes, so it has to hear what is asked for in the others. */
+const windows = typeof BroadcastChannel === 'function' ? new BroadcastChannel('akademiq-writer') : null
+if (windows) { windows.onmessage = () => { calm(); pokes++; wake?.(); set({}); go() }; (windows as { unref?: () => void }).unref?.() }
+/** Something was started, stopped or chosen: shows it at once and ends every wait. */
+function poke() { pokes++; wake?.(); set({}); windows?.postMessage(0) }
+
+/*
+ * What is to be written. Without a scope it is everything. `true` means all of one kind, also what is added later.
+ * It is kept on the device beside `write`, stays while a course is paused, and ends when everything in it is there.
+ */
+export const PARTS = ['topics', 'exercises', 'exams', 'practice', 'extras'] as const
+export type PartKind = (typeof PARTS)[number]
+export type Scope = Partial<Record<PartKind, true | string[]>>
+export const inScope = (scope: Scope | null, kind: PartKind, id: string) => { const v = scope?.[kind]; return !scope || v === true || !!v?.includes(id) }
+const some = (v: true | string[] | undefined) => v === true || !!v?.length
+export const scopeOf = async (courseId: string) => (await db.meta<Scope | null>(`scope:${courseId}`)) ?? null
+export function joinScopes(a: Scope, b: Scope): Scope {
+  const out: Scope = {}
+  for (const k of PARTS) { const x = a[k], y = b[k]; if (x === true || y === true) out[k] = true; else if (some(x) || some(y)) out[k] = [...new Set([...(x ?? []), ...(y ?? [])])] }
+  return out
+}
+/** Writes only these parts. While the course is being written they join what is already in line, and come first. */
+export async function writeParts(courseId: string, parts: Scope, replace = false) {
+  const now = await scopeOf(courseId), on = await isOn(courseId)
+  await begin(courseId, replace || !on ? parts : now && joinScopes(now, parts))
+}
 
 export const isOn = async (courseId: string) => (await db.meta<boolean>(`write:${courseId}`)) === true
 /** Starts a course that AI has not touched yet, unless the person said no or another device is on it. */
@@ -45,7 +74,17 @@ export async function autoStart(courseId: string) {
   if (!c || c.deleted || c.archived || c.ai === false || !(await db.list('file', courseId)).length || (await db.get('plan', courseId)) || (await db.list('typeset', courseId)).length) return
   await startWriting(courseId)
 }
-export async function startWriting(courseId: string) { await db.setMeta(`write:${courseId}`, true); await db.setMeta(`fails:${courseId}`, {}); await db.setMeta(`later:${courseId}`, {}); calm(); wake?.(); go() }
+/** Writes everything that is missing. */
+export const startWriting = (courseId: string) => begin(courseId, null)
+/** Goes on after a pause, with the same parts as before. */
+export const resumeWriting = async (courseId: string) => begin(courseId, await scopeOf(courseId))
+async function begin(courseId: string, scope: Scope | null) {
+  // The scope is there before the switch is on, so the writer never starts with the wrong parts.
+  await db.setMeta(`scope:${courseId}`, scope); await db.setMeta(`fails:${courseId}`, {}); await db.setMeta(`later:${courseId}`, {}); await db.setMeta(`write:${courseId}`, true)
+  front = courseId; calm(); poke(); go()
+}
+/** The course that the person started last goes first. */
+let front = ''
 
 /*
  * Parts that did not work for a reason that may pass, such as an overloaded model, go on a list and come again later, each
@@ -69,7 +108,9 @@ function untilOf(courseId: string, id: string, later: Later): number {
   const t = Math.max(later[id]?.until ?? 0, resting.get(taskOf(id))?.until ?? 0, dropped.get(`${courseId} ${id}`)?.until ?? 0)
   return t > Date.now() ? t : 0
 }
-if (typeof addEventListener === 'function') addEventListener('online', () => { if (dropped.size) { dropped.clear(); wake?.() } })
+if (typeof addEventListener === 'function') addEventListener('online', () => { if (dropped.size) { dropped.clear(); pokes++; wake?.() } })
+// Timers stand still while a phone or tablet sleeps. If the wait is over by the clock, it goes on at once.
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.until && state.until <= Date.now()) wake?.() })
 /** Separates sheets into problems that were not recognised at import, and lets a finished course take them in. */
 export async function separateMissing(courseId: string) {
   const course = await db.get('course', courseId), todo = (await db.list('file', courseId)).filter(f => unsplit(f) && f.splitTried !== f.sha)
@@ -80,42 +121,60 @@ export async function separateMissing(courseId: string) {
   if (found && finished && ai) await startWriting(courseId)
 }
 /** Leaves the rest of a course to the cloud, or gives it to the AI on this device. */
-export async function writeBy(courseId: string, by: 'cloud' | 'device') { await db.update('course', courseId, c => { const { by: _, ...rest } = c!; return by === 'device' ? { ...rest, by } : rest }); await startWriting(courseId) }
-export async function stopWriting(courseId: string) { await db.setMeta(`write:${courseId}`, false); if (state.courseId === courseId) set({ note: 'Pausing after this step' }); wake?.() }
+export async function writeBy(courseId: string, by: 'cloud' | 'device') { await db.update('course', courseId, c => { const { by: _, ...rest } = c!; return by === 'device' ? { ...rest, by } : rest }); await resumeWriting(courseId) }
+/** Pauses at once. A request that is already with the AI still finishes in the background, and its text is saved. */
+export async function stopWriting(courseId: string) { await db.setMeta(`write:${courseId}`, false); if (first?.courseId === courseId) first = null; poke() }
 /** Moves the sheet of a problem to the front of the line. */
-export async function writeNow(p: Problem) { first = p.key; await startWriting(p.file.courseId) }
+export async function writeNow(p: Problem) { first = { courseId: p.file.courseId, problem: p.key }; await writeParts(p.file.courseId, { [kindOf(p.file)]: [p.file.id] }) }
+/** Typesets one sheet, or writes one topic, before anything else. */
+export async function writeSheet(f: FileRec) { first = { courseId: f.courseId, sheet: f.id }; await writeParts(f.courseId, { [kindOf(f)]: [f.id] }) }
+export async function writeTopic(courseId: string, topicId: string) { first = { courseId, topic: topicId }; await writeParts(courseId, { topics: [topicId] }) }
+/** True while the text of this problem is still to come. */
+export async function onItsWay(p: Problem): Promise<boolean> {
+  const f = p.file
+  if (!(await isOn(f.courseId)) || !inScope(await scopeOf(f.courseId), kindOf(f), f.id)) return false
+  const fails = await failsOf(f.courseId), c = chunksOf(f, (await shelf(f.courseId)).solutionOf(f)).find(c => c.problems.some(x => x.key === p.key))
+  return !c || Math.max(fails[`${c.id}/${p.marker.id}`] ?? 0, c.problems.length === 1 ? fails[c.id] ?? 0 : 0) < 3
+}
+const kindOf = (f: FileRec): PartKind => (f.category === 'exam' ? 'exams' : 'exercises')
 
 /** Same, but only while the course is being written anyway. Says if the text is on its way. */
 export async function preferNow(p: Problem): Promise<boolean> {
   await autoStart(p.file.courseId)
-  if (!(await isOn(p.file.courseId)) || (await db.get('typeset', p.key))) return false
-  first = p.key; go()
+  if (!(await isOn(p.file.courseId)) || (await db.get('typeset', p.key)) || !inScope(await scopeOf(p.file.courseId), kindOf(p.file), p.file.id)) return false
+  first = { courseId: p.file.courseId, problem: p.key }; go()
   return true
 }
 
-/** Continues wherever this device was writing. Call it when the app starts. */
+/** Continues wherever this device was writing. Call it when the app starts. While another window writes, this one waits to take over. */
 export function go() {
   // Called while the loop is just ending: without a note, what was asked for would wait until the next call.
   if (loop) { more = true; return }
   more = false
-  loop = (navigator.locks ? navigator.locks.request('akademiq-writer', { ifAvailable: true }, async l => { if (l) await work() }) : work()).catch(e => console.warn('akademiq writer', e)).finally(() => { loop = null; set({ courseId: null, label: '', until: 0, unit: undefined }); if (more) go() })
+  loop = (navigator.locks ? navigator.locks.request('akademiq-writer', work) : work()).catch(e => console.warn('akademiq writer', e)).finally(() => { loop = null; set({ courseId: null, label: '', until: 0, unit: undefined }); if (more) go() })
 }
 
 async function work() {
   const account = db.account()
   for (;;) {
     if (!backend.signedIn() || db.account() !== account) return
-    let next: { course: CourseRec; unit: Unit } | null = null, soonest = Infinity, asleep = 0, sleeper: string | null = null
-    for (const course of await db.list('course')) {
+    seen = pokes
+    let next: { course: CourseRec; unit: Unit } | null = null, soonest = Infinity, asleep = 0, sleeper: string | null = null, again = false
+    for (const course of (await db.list('course')).sort((a, b) => Number(b.id === front) - Number(a.id === front))) {
       if (course.deleted || !(await isOn(course.id)) || (await importing(course.id))) continue
       // After a crash the model is turned off, so this also keeps a course from closing the app again and again.
       if (course.by === 'device' && !hasLocal()) { await db.setMeta(`write:${course.id}`, false); set({ note: 'nomodel' }); return }
       const later = await laterOf(course.id), unit = await nextUnit(course, id => !!untilOf(course.id, id, later))
       if (unit) { next = { course, unit }; break }
       const rest = await nextUnit(course)
-      if (!rest) { await db.setMeta(`write:${course.id}`, false); await db.setMeta(`later:${course.id}`, {}); continue }
+      if (!rest) {
+        // Something new may have been chosen while this was looking.
+        if (pokes !== seen) { again = true; break }
+        await db.setMeta(`write:${course.id}`, false); await db.setMeta(`later:${course.id}`, {}); await db.setMeta(`scope:${course.id}`, null); set({}); continue
+      }
       soonest = Math.min(soonest, untilOf(course.id, rest.id, later), ...Object.values(later).map(l => l.until).filter(t => t > Date.now())); asleep += waitingIn(later); sleeper ??= course.id
     }
+    if (again) continue
     if (!next) {
       const t = await translateNext(account)
       if (t === false) return
@@ -138,6 +197,10 @@ async function work() {
     }
   }
 }
+/** The person paused before the request went out. */
+class Stopped extends Error {}
+/** Reading and drawing the pages takes a while. Whoever pauses meanwhile should not lose a request. */
+async function still(courseId: string) { if (!(await isOn(courseId))) throw new Stopped() }
 const waitingIn = (later: Later) => Object.values(later).filter(l => l.until > Date.now()).length
 async function worked(courseId: string, id: string) {
   // After a time without internet, nobody has to wait any longer.
@@ -156,6 +219,7 @@ async function count(courseId: string, id: string, all = false) {
 /** Waits, puts the part on the list or counts, whatever fits the problem. false: the work has to stop. */
 async function failed(e: unknown, courseId: string, unit: { id: string; last?: boolean }, account: string, giveUp: () => Promise<unknown>): Promise<boolean> {
   if (db.account() !== account) return false
+  if (e instanceof Stopped) return true
   const api = e instanceof ApiError ? e : null, why = api?.message ?? ''
   if (['nokey', 'blocked', 'signin'].includes(why)) { await giveUp(); set({ note: why }); return false }
   if (why === 'daily') { await pause(Math.max(15_000, (api!.retryAt || Date.now() + MIN) - Date.now()), 'Today’s limit is reached'); return true }
@@ -204,9 +268,10 @@ async function translateNext(account: string): Promise<boolean | number | null> 
   }
   return soonest
 }
-export async function startTranslating(courseId: string, lang: Lang, by: By) { await queue(courseId, lang, by); wake?.(); go() }
-export async function pauseTranslating(courseId: string, lang: Lang) { await queue(courseId, lang, null); wake?.() }
+export async function startTranslating(courseId: string, lang: Lang, by: By) { await queue(courseId, lang, by); poke(); go() }
+export async function pauseTranslating(courseId: string, lang: Lang) { await queue(courseId, lang, null); poke() }
 async function pause(ms: number, note: string) {
+  if (pokes !== seen) return
   set({ until: Date.now() + ms, note })
   await new Promise<void>(r => { const t = setTimeout(r, Math.min(ms, 2 ** 31 - 1)); wake = () => { clearTimeout(t); r() } })
   wake = null
@@ -231,7 +296,8 @@ const wanted = (again: Again, topicId: string, l: LessonRec | undefined) => !!l 
 export async function writeAgain(courseId: string, topicId: string, cloud = false) {
   const l = await db.get('lesson', `${courseId}/${topicId}`)
   if (l) await setAgain(courseId, topicId, { at: l.at })
-  if (cloud) await writeBy(courseId, 'cloud'); else await startWriting(courseId)
+  if (cloud) await db.update('course', courseId, c => { const { by: _, ...rest } = c!; return rest })
+  await writeTopic(courseId, topicId)
 }
 export async function keepText(courseId: string, topicId: string) { await setAgain(courseId, topicId, null); set({}) }
 /** Earlier versions hid the text of a topic before a new one was written. Brings it back. */
@@ -253,52 +319,66 @@ export async function topicIds(courseId: string): Promise<Set<string>> {
 
 /** `blocked` says which parts have to wait. Without it, the answer says if there is anything left at all. */
 async function nextUnit(course: CourseRec, blocked: (id: string) => boolean = () => false): Promise<Unit | null> {
-  const s = await shelf(course.id), fails = await failsOf(course.id), again = await againOf(course.id)
-  const left = (id: string) => (fails[id] ?? 0) < 3, ok = (id: string) => left(id) && !blocked(id)
+  const s = await shelf(course.id), fails = await failsOf(course.id), again = await againOf(course.id), scope = await scopeOf(course.id), plan = await db.get('plan', course.id)
+  const left = (id: string) => (fails[id] ?? 0) < 3, ok = (id: string) => left(id) && !blocked(id), has = (kind: PartKind, id: string) => inScope(scope, kind, id)
+  const lessons = new Map((await db.list('lesson', course.id)).map(l => [l.id, l])), fresh = (t: Topic) => isFresh(t, lessons.get(`${course.id}/${t.id}`))
+  const lessonOf = (t: Topic): Unit => ({ id: `${course.id}/${t.id}`, label: `Writing “${t.title}”`, run: () => writeLesson(course, t, s.files) })
+  const wish = first?.courseId === course.id ? first : null
+  if (wish?.topic) {
+    const t = plan?.topics.find(t => t.id === wish.topic && has('topics', t.id) && !fresh(t) && ok(`${course.id}/${t.id}`))
+    if (t) return lessonOf(t)
+    if (first === wish) first = null
+  }
+  // Topics know the problems that belong to them, so they are needed for everything but typesetting.
+  const planned = !scope || some(scope.topics) || some(scope.practice) || some(scope.extras), wants = (f: FileRec | undefined): boolean => !scope || (!!f && has(kindOf(f), f.id))
   // First things first: a sheet whose problems were not recognised would be typeset as one.
-  const raw = s.files.find(f => unsplit(f) && f.splitTried !== f.sha && ok(`split:${f.id}`))
+  const raws = s.files.filter(f => unsplit(f) && f.splitTried !== f.sha && (wants(f.category === 'solution' ? s.files.find(x => x.id === f.forId) : f) || (!plan && planned)))
+  const raw = raws.find(f => f.id === wish?.sheet && ok(`split:${f.id}`)) ?? raws.find(f => ok(`split:${f.id}`))
   if (raw) return { id: `split:${raw.id}`, label: `Finding the problems in ${pretty(raw.name)}`, run: async () => { await separate(raw.id, true) } }
   const typeset = new Map((await db.list('typeset', course.id)).map(t => [t.id, t]))
   // The newest exams come first: their names or order usually say how new they are.
   const year = (f: FileRec) => Number(/(?:20)?(\d{2})(?!.*\d{2})/.exec(f.name)?.[1] ?? 0)
-  const waits = new Set(s.files.filter(f => unsplit(f) && f.splitTried !== f.sha && left(`split:${f.id}`)).map(f => f.id))
+  const waits = new Set(raws.filter(f => left(`split:${f.id}`)).map(f => f.id))
   const sheets = [...s.sheets, ...[...s.exams].sort((a, b) => year(b) - year(a))]
-  const open = sheets.filter(f => !waits.has(f.id)).flatMap(f => chunksOf(f, s.solutionOf(f)).flatMap(c => (c.problems.length > 1 && fails[c.id] ? c.problems.map(p => ({ ...c, id: `${c.id}/${p.marker.id}`, problems: [p] })) : [c])).map(c => ({ ...c, left: c.problems.filter(p => !current(typeset.get(p.key), p, s.solutionOf(f))) }))).filter(c => c.left.length && left(c.id)), chunks = open.filter(c => ok(c.id))
+  const open = sheets.filter(f => wants(f) && !waits.has(f.id)).flatMap(f => chunksOf(f, s.solutionOf(f)).flatMap(c => (c.problems.length > 1 && fails[c.id] ? c.problems.map(p => ({ ...c, id: `${c.id}/${p.marker.id}`, problems: [p] })) : [c])).map(c => ({ ...c, left: c.problems.filter(p => !current(typeset.get(p.key), p, s.solutionOf(f))) }))).filter(c => c.left.length && left(c.id)), chunks = open.filter(c => ok(c.id))
   const typesetUnit = (c: (typeof open)[number]): Unit => ({ id: c.id, last: c.problems.length === 1, label: `Typesetting ${pretty(c.file.name)}`, run: () => typesetChunk(course, c.file, s.solutionOf(c.file), c.left) })
-  if (first) { const c = open.find(x => x.left.some(p => p.key === first)); first = null; if (c) return typesetUnit(c) }
+  if (wish?.problem || wish?.sheet) {
+    const c = wish.problem ? open.find(x => x.left.some(p => p.key === wish.problem)) : chunks.find(x => x.file.id === wish.sheet)
+    // A sheet can take more than one request, a problem only one.
+    if ((!c || wish.problem) && first === wish) first = null
+    if (c) return typesetUnit(c)
+  }
 
-  const plan = await db.get('plan', course.id)
-  if (!plan && ok('plan')) return { id: 'plan', label: 'Planning the topics', run: () => makePlan(course, s.lectures, sheets, undefined, (fails.plan ?? 0) >= 2) }
-  if (plan) {
+  if (!plan && planned && ok('plan')) return { id: 'plan', label: 'Planning the topics', run: () => makePlan(course, s.lectures, sheets, undefined, (fails.plan ?? 0) >= 2) }
+  if (plan && (!scope || scope.topics === true)) {
     const added = newFiles(plan, [...s.lectures, ...sheets])
     const id = `extend:${added.map(f => f.id).join()}`
     if (added.length && ok(id)) return { id, label: 'Adding the new files to the topics', run: () => makePlan(course, s.lectures.filter(f => added.includes(f)), sheets.filter(f => added.includes(f)), plan, (fails[id] ?? 0) >= 2) }
   }
-  const lessons = new Map((await db.list('lesson', course.id)).map(l => [l.id, l]))
-  const fresh = (t: Topic) => { const l = lessons.get(`${course.id}/${t.id}`); return !!l && !l.missing?.length && (!l.from || l.from === pagesKey(t)) }
   // Somebody asked for this one and is waiting for it.
-  const redo = plan?.topics.find(t => wanted(again, t.id, lessons.get(`${course.id}/${t.id}`)) && ok(`again:${course.id}/${t.id}`))
+  const redo = plan?.topics.find(t => has('topics', t.id) && wanted(again, t.id, lessons.get(`${course.id}/${t.id}`)) && ok(`again:${course.id}/${t.id}`))
   if (redo) return { id: `again:${course.id}/${redo.id}`, last: true, label: `Writing “${redo.title}” again`, run: () => writeLesson(course, redo, s.files, true) }
-  const topic = plan?.topics.find(t => !fresh(t) && ok(`${course.id}/${t.id}`))
-  const lessonUnit = topic && { id: `${course.id}/${topic.id}`, label: `Writing “${topic.title}”`, run: () => writeLesson(course, topic, s.files) }
-  if (course.practice && plan) {
+  const topic = plan?.topics.find(t => has('topics', t.id) && !fresh(t) && ok(`${course.id}/${t.id}`))
+  if ((scope ? some(scope.practice) : course.practice) && plan) {
     const have = new Set((await db.list('file', course.id)).map(f => f.id))
-    const t = plan.topics.find(t => fresh(t) && !have.has(firstSet(t, course.id)) && ok(`practice:${course.id}/${t.id}`))
+    // Practice problems are made from the topic. If its text is not wanted, the summary has to do.
+    const t = plan.topics.find(t => has('practice', t.id) && (fresh(t) || (!!scope && !has('topics', t.id))) && !have.has(firstSet(t, course.id)) && ok(`practice:${course.id}/${t.id}`))
     if (t) return { id: `practice:${course.id}/${t.id}`, label: `Making practice problems for “${t.title}”`, run: () => writePractice(course, t) }
   }
-  if (course.extras && plan) {
-    const t = plan.topics.find(t => fresh(t) && !lessons.get(`${course.id}/${t.id}`)!.extras && ok(`extras:${course.id}/${t.id}`))
+  if ((scope ? some(scope.extras) : course.extras) && plan) {
+    const t = plan.topics.find(t => has('extras', t.id) && fresh(t) && !lessons.get(`${course.id}/${t.id}`)!.extras && ok(`extras:${course.id}/${t.id}`))
     if (t) return { id: `extras:${course.id}/${t.id}`, label: `Adding tips and visuals to “${t.title}”`, run: () => addExtras(course, t) }
   }
   // Topics and the problems that belong to them grow together.
   if (topic && plan) {
     const before = new Set(plan.topics.slice(0, plan.topics.indexOf(topic)).flatMap(t => t.problems))
     const near = chunks.find(c => c.file.category === 'exercise' && c.left.some(p => before.has(p.key)))
-    return near ? typesetUnit(near) : lessonUnit!
+    return near ? typesetUnit(near) : lessonOf(topic)
   }
   return chunks.length ? typesetUnit(chunks[0]) : null
 }
 
+const isFresh = (t: Topic, l: LessonRec | undefined) => !!l && !l.missing?.length && (!l.from || l.from === pagesKey(t))
 const pagesKey = (t: Topic) => t.sources.map(s => `${s.fileId}:${s.from}-${s.to}`).join()
 /** Files added after the topics were planned. */
 function newFiles(plan: PlanRec, files: FileRec[]): FileRec[] {
@@ -339,6 +419,30 @@ export async function progressOf(courseId: string): Promise<Progress & { added: 
   const have = new Set((await db.list('file', courseId)).map(f => f.id)), course = await db.get('course', courseId), sets = course?.practice && plan ? plan.topics : []
   const late = course?.extras && plan ? plan.topics.flatMap(t => lessons.get(`${courseId}/${t.id}`) ?? []) : []
   return { waiting: waitingIn(await laterOf(courseId)), extras: late.length, extrasDone: late.filter(l => l.extras).length, sets: sets.length, setsDone: sets.filter(t => have.has(firstSet(t, courseId))).length, planned: !!plan, topics: plan?.topics.length ?? 0, topicsDone: plan?.topics.filter(done).length ?? 0, added: plan ? newFiles(plan, [...s.lectures, ...s.sheets, ...s.exams]).length : 0, problems: problems.length, problemsDone: problems.filter(Boolean).length, failed: Object.entries(fails).filter(([k, n]) => n >= 3 && !k.startsWith('t:') && !k.startsWith('again:')).length }
+}
+
+/** One topic or sheet, for the person to choose. */
+export interface Part { id: string; name: string; done: number; total: number; /** Being written, in line, given up for now, or none of these. */ state: 'now' | 'line' | 'failed' | ''; /** AI requests that are still needed, about. */ requests: number }
+export interface Parts { on: boolean; scope: Scope | null; planned: boolean; list: Record<PartKind, Part[]> }
+/** Everything that AI can write for a course, with what is already there. */
+export async function partsOf(courseId: string): Promise<Parts> {
+  const [s, plan, texts, lessonList, again, fails, scope, on, course, all] = await Promise.all([shelf(courseId), db.get('plan', courseId), db.list('typeset', courseId), db.list('lesson', courseId), againOf(courseId), failsOf(courseId), scopeOf(courseId), isOn(courseId), db.get('course', courseId), db.list('file', courseId)])
+  const typeset = new Map(texts.map(t => [t.id, t])), lessons = new Map(lessonList.map(l => [l.id, l])), have = new Set(all.map(f => f.id)), u = state.courseId === courseId ? state.unit ?? '' : ''
+  const part = (kind: PartKind, id: string, name: string, done: number, total: number, now: boolean, failed: boolean, requests: number): Part => {
+    const mine = scope ? inScope(scope, kind, id) : kind === 'practice' ? !!course?.practice : kind === 'extras' ? !!course?.extras : true
+    return { id, name, done, total, requests: done < total ? requests : 0, state: now ? 'now' : done >= total ? '' : failed ? 'failed' : on && mine ? 'line' : '' }
+  }
+  const sheets = (kind: 'exercises' | 'exams', files: FileRec[]) => files.filter(f => !isPractice(f)).map(f => {
+    const sol = s.solutionOf(f), missing = (p: Problem) => !current(typeset.get(p.key), p, sol), ps = problemsOf(f), chunks = chunksOf(f, sol).filter(c => c.problems.some(missing))
+    return part(kind, f.id, pretty(f.name), ps.filter(p => !missing(p)).length, ps.length, u.startsWith(`${f.id}#`) || u === `split:${f.id}`, Object.entries(fails).some(([k, n]) => n >= 3 && (k.startsWith(`${f.id}#`))), chunks.length + (unsplit(f) && f.splitTried !== f.sha ? 1 : 0))
+  })
+  const topics = plan?.topics ?? [], one = (kind: PartKind, t: Topic, done: boolean, ids: string[]) => part(kind, t.id, t.title, done ? 1 : 0, 1, ids.includes(u), (fails[ids[0]] ?? 0) >= 3, 1)
+  return { on, scope, planned: !!plan, list: {
+    topics: topics.map(t => { const id = `${courseId}/${t.id}`, l = lessons.get(id); return one('topics', t, isFresh(t, l) && !wanted(again, t.id, l), [id, `again:${id}`]) }),
+    exercises: sheets('exercises', s.sheets), exams: sheets('exams', s.exams),
+    practice: topics.map(t => one('practice', t, have.has(firstSet(t, courseId)), [`practice:${courseId}/${t.id}`])),
+    extras: topics.flatMap(t => { const l = lessons.get(`${courseId}/${t.id}`); return l ? [one('extras', t, !!l.extras, [`extras:${courseId}/${t.id}`])] : [] }),
+  } }
 }
 
 // The steps ---------------------------------------------------------------
@@ -387,6 +491,7 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
   lines.push('', 'PROBLEMS:')
   let sheet = ''
   problems.forEach((p, i) => { if (p.file.id !== sheet) { sheet = p.file.id; lines.push(`From "${pretty(p.file.name)}" (${p.file.folder}):`) } lines.push(`P${i + 1}: ${p.marker.label} ${p.marker.title}`) })
+  await still(course.id)
   const r = await backend.ai({ mode: 'plan', lang: course.lang, title: course.title, context: lines.join('\n'), labels: [] }, [])
   const topics = readPlan(r.text, files, problems.map(p => p.key), old?.topics, await topicIds(course.id))
   if (!topics.length || (old && !/^[\s*>#`-]*TOPIC[\s*]*\|/im.test(r.text))) throw new Error('no topics')
@@ -429,7 +534,7 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
     const done = chapter, finished = done?.sections.filter(s => !done.missing.includes(s.kind)) ?? [], only = done && finished.length ? done.missing.map(p => p.toUpperCase()) : undefined
     const more = only ? `\n\nALREADY WRITTEN:\n${finished.map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n').replace(/ \[\d+(?:, \d+)*\]/g, base === 'web' ? '' : '$&').slice(0, 40_000)}` : ''
     // What the first request brought is kept, also if the second one does not get through.
-    const r = await backend.ai({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only }, shots).catch(async e => { if (!again) await keep(); throw e })
+    const r = await still(course.id).then(() => backend.ai({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only }, shots)).catch(async e => { if (!again) await keep(); throw e })
     const next = joinLesson(done && { ...done }, r.text, !!r.cut)
     if (!next) { if (done) break; throw new Error('unreadable lesson') }
     // Only what is new has citations that still need their numbers.
@@ -518,6 +623,7 @@ async function typesetChunk(course: CourseRec, file: FileRec, solution: FileRec 
   for (const i of images) shots.push(await shoot(i, 1300, 0.72))
   const next = (p: Problem) => file.markers[p.index + 1], head = (m: { label: string; title: string }) => `"${`${m.label} ${m.title}`.trim()}"`
   const context = problems.map((p, i) => `PROBLEM ${CODE + i} is ${p.index < 0 ? 'the whole sheet' : `only the one that is printed as ${head(p.marker)}`}, on sheet page ${regionPages(file, p.index).join(', ')}${p.index >= 0 && next(p) && !next(p).skip ? `. It ends where ${head(next(p))} begins` : ''}.`).join('\n')
+  await still(course.id)
   const r = await backend.ai({ mode: 'typeset', lang: course.lang, title: pretty(file.name), context, hasSolution: images.length > inSheet, labels }, shots)
   const done = readTypeset(r.text, r.cut)
   if (!done.size) throw new Error('nothing transcribed')

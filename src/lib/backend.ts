@@ -34,6 +34,26 @@ async function stretch(email: string, password: string): Promise<string> {
   return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * Notices a connection that is dead without saying so, for example after the tablet slept. While the AI works, the server
+ * sends a space every 8 seconds. If those came and then stop, nothing will come any more. It counts ticks instead of
+ * looking at the clock, because ticks stand still while the device sleeps.
+ */
+const TICK = 5000, SILENT = 9, LONGEST = 156
+export function watched(tick = TICK) {
+  const stop = new AbortController()
+  let quiet = 0, all = 0, beats = 0
+  const timer = setInterval(() => { if (++all > LONGEST || (++quiet >= SILENT && beats > 1)) stop.abort() }, tick)
+  return {
+    signal: stop.signal, end: () => clearInterval(timer),
+    async read(res: Response): Promise<string> {
+      if (!res.body) return res.text()
+      const reader = res.body.getReader(), dec = new TextDecoder(), dead = new Promise<never>((_, no) => stop.signal.addEventListener('abort', () => no(new TypeError('The connection broke'))))
+      dead.catch(() => {})
+      for (let out = ''; ;) { const { done, value } = await Promise.race([reader.read(), dead]).catch(e => { void reader.cancel().catch(() => {}); throw e }); if (done) return out + dec.decode(); quiet = 0; beats++; out += dec.decode(value, { stream: true }) }
+    },
+  }
+}
 
 export const backend = {
   signedIn: () => !!token,
@@ -65,13 +85,16 @@ export const backend = {
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
     if (!token) throw new ApiError('signin', 401)
-    const res = await call('ai', { method: 'POST', body: [JSON.stringify({ v: 3, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
+    const line = watched()
+    try {
+    const res = await call('ai', { signal: line.signal, method: 'POST', body: [JSON.stringify({ v: 3, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
     hearQuota(res.headers.get('X-AI-Used'))
-    const r = await res.json() as any
+    const r = JSON.parse(await line.read(res)) as any
     // A request without an answer was not counted after all.
     if (r.used) hearQuota(r.used)
     if (r.error) throw new ApiError(r.why === 'setup' ? r.why : r.error, 502, r.retryAt, r.why)
     return r
+    } catch (e) { throw line.signal.aborted ? new TypeError('The connection broke') : e } finally { line.end() }
   },
   /** Open sources about a topic. */
   async sources(q: string, lang: 'de' | 'en'): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}`)).json() },

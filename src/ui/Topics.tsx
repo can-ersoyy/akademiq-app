@@ -3,7 +3,8 @@ import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec } from '../lib/types'
-import { addExtras, bringBack, isOn, keepText, onWriter, progressOf, startWriting, stopWriting, topicState, writeAgain, writeBy, writerState } from '../lib/writer'
+import { addExtras, bringBack, inScope, keepText, PARTS, partsOf, progressOf, resumeWriting, stopWriting, topicState, writeAgain, writeBy, writeParts, writeTopic } from '../lib/writer'
+import { Generate, MakePart, UNITS, useParts, useWriter } from './Generate'
 import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, writePracticeLocal, type Hardness } from '../lib/practice'
 import { route, type By } from '../lib/local'
@@ -20,37 +21,46 @@ import { go, useLive } from './hooks'
 import { back } from './nav'
 import { link, topicProblems } from './steps'
 
-export const useWriter = () => useSyncExternalStore(onWriter, writerState)
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-/** Shows how far the AI is with writing the course, and starts or pauses it. */
-export function WriterPanel({ course }: { course: CourseRec }) {
-  const w = useWriter(), here = useSyncExternalStore(onLocal, localState), device = course.by === 'device'
-  const p = useLive(async () => ({ ...(await progressOf(course.id)), on: await isOn(course.id) }), ['plan', 'lesson', 'typeset', 'file'], [course.id, w.label, w.note, w.until])
-  if (!p) return null
-  const all = p.topics + p.problems + p.sets + p.extras, done = p.topicsDone + p.problemsDone + p.setsDone + p.extrasDone
-  if (p.planned && done === all && (!p.added || (p.failed && !p.on))) return null
-  const mine = w.courseId === course.id
-  const started = p.planned || p.problemsDone > 0
-  const error = !p.on && AI_ERRORS[w.note]
+/** Shows how far the AI is with writing the course. Starts, pauses, and lets the person choose the parts. */
+export function WriterPanel({ course, tab = '' }: { course: CourseRec; tab?: string }) {
+  const w = useWriter(), here = useSyncExternalStore(onLocal, localState), device = course.by === 'device', [choose, setChoose] = useState(false)
+  const d = useLive(async () => ({ p: await progressOf(course.id), parts: await partsOf(course.id) }), ['plan', 'lesson', 'typeset', 'file', 'course'], [course.id, w])
+  if (!d) return null
+  const { p, parts } = d, { on, scope } = parts, dialog = choose && <Generate course={course} tab={tab} onClose={() => setChoose(false)} />
+  const total = p.topics + p.problems + p.sets + p.extras, ready = p.topicsDone + p.problemsDone + p.setsDone + p.extrasDone
+  if (!on && !scope && p.planned && ready === total && (!p.added || p.failed)) return dialog || null
+  // With a choice, only what was chosen counts.
+  const kinds = PARTS.map(k => ({ k, list: parts.list[k].filter(x => (scope ? inScope(scope, k, x.id) : k === 'practice' ? !!course.practice : k === 'extras' ? !!course.extras : true)) }))
+    .map(({ k, list }) => ({ k, done: list.reduce((n, x) => n + x.done, 0), all: list.reduce((n, x) => n + x.total, 0) })).filter(x => x.all)
+  const all = kinds.reduce((n, x) => n + x.all, 0), done = kinds.reduce((n, x) => n + x.done, 0)
+  const mine = w.courseId === course.id, started = p.planned || p.problemsDone > 0, error = !on && AI_ERRORS[w.note]
   return <section className="writer">
-    <div><h2>{p.on ? device ? 'The AI on this device is writing' : 'AI is writing this course' : started ? 'This course is not finished yet' : 'Turn this into a full course'}</h2>
-      {p.on ? <p className="clip">{mine ? w.until ? `${w.note}. Continues at ${new Date(w.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : w.note || w.label : 'Waiting for its turn'}</p>
-        : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `AI could not write ${p.failed} ${p.failed === 1 ? 'part' : 'parts'}, so you see the original pages there. ` : ''}The rest can be written now.</p>
+    <div><h2>{on ? scope ? 'AI is writing what you chose' : device ? 'The AI on this device is writing' : 'AI is writing this course' : scope ? 'Paused' : started ? 'This course is not finished yet' : 'Turn this into a full course'}</h2>
+      {on ? <p className="clip">{mine ? w.until ? `${w.note}. Continues at ${clock(w.until)}.` : w.note || w.label || 'Starting' : w.unit ? 'Starts after the step that is running in another course' : 'Waiting for its turn'}</p>
+        : mine && w.unit ? <p>Paused. The step that was running still finishes and is saved: {w.label}.</p>
+        : scope ? <p>Continue with what you chose, or choose something else.</p>
+        : started ? <p>{p.added ? 'There are new files that are not part of the topics yet. ' : ''}{p.failed ? `AI could not write ${p.failed} ${p.failed === 1 ? 'part' : 'parts'}, so you see the original pages there. ` : ''}Write everything that is missing, or only some of it.</p>
         : <p>AI explains every topic from your lectures and typesets all problems and solutions as clean text. Your files are sent to the free AI models for this.</p>}
       {error && <p className="bad">{error}</p>}
-      {(started || p.on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{p.planned ? `${p.topicsDone} of ${p.topics} topics, ` : ''}{p.problems || !p.sets ? `${p.problemsDone} of ${p.problems} problems` : ''}{p.sets ? `${p.problems ? ', ' : ''}${p.setsDone} of ${p.sets} practice sets` : ''}{p.extras ? `, tips and visuals in ${p.extrasDone} of ${p.extras}` : ''}.{p.waiting > 0 && ` ${p.waiting} ${p.waiting === 1 ? 'part is' : 'parts are'} waiting for another try.`}{p.on && ' You can study meanwhile. It goes on while akademiq is open' + (device ? ' and the screen is on.' : '.')}</p></>}
+      {(started || on) && <><div className="meter"><i style={{ width: `${all ? (100 * done) / all : 0}%` }} /></div><p className="fine">{kinds.map(x => `${x.done} of ${x.all} ${UNITS[x.k]}`).join(', ')}{kinds.length > 0 && '.'}{p.waiting > 0 && ` ${p.waiting} ${p.waiting === 1 ? 'part is' : 'parts are'} waiting for another try.`}{on && ' You can study meanwhile. It goes on while akademiq is open' + (device ? ' and the screen is on.' : '.')}</p></>}
     </div>
-    {backend.signedIn() ? p.on ? <button onClick={() => void stopWriting(course.id)}>Pause</button> 
-      : device ? <div className="row">{here.size && <button className="main" onClick={() => void startWriting(course.id)}>Continue on this device</button>}<button onClick={() => void writeBy(course.id, 'cloud')}>Let the cloud AI write the rest</button></div>
-      : <button className="main" onClick={() => void startWriting(course.id)}>{started ? 'Continue' : 'Write the course with AI'}</button> : <p>Sign in to use this.</p>}
+    {backend.signedIn() ? <div className="row">{on ? <button onClick={() => void stopWriting(course.id)}>Pause</button>
+      : device ? <>{here.size && <button className="main" onClick={() => void resumeWriting(course.id)}>Continue on this device</button>}<button onClick={() => void writeBy(course.id, 'cloud')}>Let the cloud AI write the rest</button></>
+      : <button className="main" onClick={() => void resumeWriting(course.id)}>{scope ? 'Continue' : started ? 'Write everything' : 'Write the course with AI'}</button>}
+      <button onClick={() => setChoose(true)}>{on ? 'Change' : 'Choose parts'}</button></div> : <p>Sign in to use this.</p>}
+    {dialog}
   </section>
 }
 
 export function TopicList({ course, plan, files, done, lessons }: { course: CourseRec; plan: PlanRec; files: FileRec[]; done: Set<string>; lessons: Set<string> }) {
+  const parts = useParts(course.id), state = new Map(parts?.list.topics.map(t => [t.id, t]))
   const known = new Set(files.filter(f => f.category === 'exercise' || f.category === 'exam').flatMap(problemsOf).map(p => p.key))
   return <ol className="topics">{plan.topics.map((t, i) => {
     const ps = [...t.problems.filter(k => known.has(k)), ...files.filter(f => f.topicId === t.id && isPractice(f)).flatMap(problemsOf).map(p => p.key)], n = ps.filter(k => done.has(k)).length, ready = lessons.has(`${course.id}/${t.id}`)
-    return <li key={t.id}><a href={`#/c/${course.id}/t/${t.id}`} className={ready ? '' : 'waiting'}><span className="no">{i + 1}</span><span className="what"><b>{t.title}</b><span>{t.summary}</span></span><span className="how">{ready ? `${n} of ${ps.length} problems done` : 'Not written yet'}</span></a></li>
+    return <li key={t.id}><a href={`#/c/${course.id}/t/${t.id}`} className={ready ? '' : 'waiting'}><span className="no">{i + 1}</span><span className="what"><b>{t.title}</b><span>{t.summary}</span></span><span className="how">{ready ? `${n} of ${ps.length} problems done` : 'Not written yet'}</span></a>
+      {!ready && !course.archived && <MakePart part={state.get(t.id)} name={t.title} verb="Write" onMake={() => void writeTopic(course.id, t.id)} />}</li>
   })}</ol>
 }
 
@@ -73,7 +83,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
       {d.lesson && d.shown.lang && !d.tongue && <p className="note">This topic is not translated yet, so you see the original.</p>}
       <Rewriting course={d.course} topicId={topicId} />
-      {!d.lesson && <><p className="note">This topic is not written yet. The problems below are ready to use.</p><WriterPanel course={d.course} /></>}
+      {!d.lesson && <Unwritten course={d.course} topicId={topicId} problems={problems.length > 0} />}
       {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topicHere} />}
       {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2><Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
@@ -84,6 +94,12 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       {next && <a className="button main-link" href={`#/c/${courseId}/t/${next.id}`}>Next: {next.title}</a>}
     </article>
   </main>
+}
+/** A topic without a text yet. It can be written alone, without the rest of the course. */
+function Unwritten({ course, topicId, problems }: { course: CourseRec; topicId: string; problems: boolean }) {
+  const part = useParts(course.id)?.list.topics.find(t => t.id === topicId), w = useWriter()
+  return <p className="note" role="status"><span>{part?.state === 'now' ? `AI is writing this topic now. ${w.label}.` : part?.state === 'line' ? `This topic is in line.${w.until ? ` ${w.note}. Continues at ${clock(w.until)}.` : ''}` : part?.state === 'failed' ? 'AI could not write this topic. You can try again.' : 'This topic is not written yet.'}{problems && ' The problems below are ready to use.'}</span>
+    {backend.signedIn() && part?.state !== 'now' && <button className="main" onClick={() => void writeTopic(course.id, topicId)}>{part?.state === 'line' ? 'Write it next' : part?.state === 'failed' ? 'Try again' : 'Write this topic'}</button>}</p>
 }
 function MorePractice({ course, topic, first }: { course: CourseRec; topic: PlanRec['topics'][number]; first: boolean }) {
   const [how, setHow] = useState<Hardness>('mixed'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
@@ -108,7 +124,7 @@ function Extras({ course, topic }: { course: CourseRec; topic: PlanRec['topics']
 export function AllExtras({ course, plan }: { course: CourseRec; plan: PlanRec }) {
   const n = useLive(async () => (await db.list('lesson', course.id)).filter(l => !l.extras && plan.topics.some(t => l.id === `${course.id}/${t.id}`)).length, ['lesson'], [course.id, plan])
   if (!n || course.extras || !backend.signedIn()) return null
-  return <p className="extras"><button onClick={() => void db.update('course', course.id, c => ({ ...c!, extras: true })).then(() => startWriting(course.id))}><Icon name="bulb" size={18} />Add tips and visuals to {n === 1 ? '1 topic' : `${n} topics`}</button><span className="fine">Your texts stay as they are. Uses {n === 1 ? 'one AI request' : `${n} AI requests`}.</span></p>
+  return <p className="extras"><button onClick={() => void db.update('course', course.id, c => ({ ...c!, extras: true })).then(() => writeParts(course.id, { extras: true }))}><Icon name="bulb" size={18} />Add tips and visuals to {n === 1 ? '1 topic' : `${n} topics`}</button><span className="fine">Your texts stay as they are. Uses {n === 1 ? 'one AI request' : `${n} AI requests`}.</span></p>
 }
 function DropSet({ file }: { file: FileRec }) {
   const [sure, setSure] = useState(false)

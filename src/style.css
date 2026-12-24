@@ -206,3 +206,8 @@ body.print-export > *:not(.print-pages) { display:none !important } body.print-e
 [data-read="easier"] .lesson section { padding-block:.4rem }
 .sel-actions { position:absolute; top:.6rem; right:.6rem; display:flex; gap:.4rem; z-index:12 } .sel-actions button { padding:.3rem .8rem; font-size:.9rem; box-shadow:0 3px 12px rgb(var(--shade)/.25) }
 .exam-plan ul { display:grid; gap:.4rem } .exam-plan li { display:flex; gap:.8rem; align-items:baseline; flex-wrap:wrap } .exam-plan b { min-width:9.5rem; font-weight:600 } .exam-plan .chips { display:inline-flex; flex-wrap:wrap }
+.topics li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; background:var(--paper) } .topics li>a:only-child { grid-column:1/-1 } .topics .make { padding:.4rem 1.1rem .4rem 0 }
+.make { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.3rem .7rem } .sheets .make { grid-column:1/-1; justify-content:flex-start }
+.ai-parts { list-style:none; margin:0; padding:0; display:grid; gap:.5rem } .ai-parts li { border-bottom:1px solid var(--rule); padding-bottom:.4rem } .ai-parts details { padding-left:1.95rem } .ai-parts .tick { align-items:flex-start; padding:.35rem 0 } .tick-text { display:grid; min-width:0; overflow-wrap:anywhere }
+@media (max-width:640px) { .topics li { grid-template-columns:1fr } .topics .make { padding:0 1.1rem .8rem 3.9rem; justify-content:flex-start } }
+.writer>div.row { flex:0 1 auto } @media (max-width:640px) { .writer>div.row { flex:1 1 100% } }

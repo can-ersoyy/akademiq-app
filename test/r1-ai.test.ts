@@ -323,6 +323,63 @@ it('an answer of an older server is understood', async () => {
   } finally { globalThis.fetch = f }
 })
 
+describe('choosing what is written', () => {
+  const TYPED = [1, 2, 3].map(i => `=== PROBLEM ${700 + i} ===\n${['Calculate the gradient descent update for the quadratic function with learning rate', 'Determine eigenvalues eigenvectors symmetric matrix using characteristic polynomial decomposition', 'Compute entropy mutual information between discrete random variables given table'][i - 1]}`).join('\n') + '\n=== END ==='
+  const answer = (_: string, b: any) => gem(JSON.stringify(b).includes('Title: Sheet') || JSON.stringify(b).includes('Title: Exam') ? TYPED : LESSON)
+  const idle = async () => { await until(async () => !(await W.isOn('c'))); await quiet() }
+  const EXAM = { ...SHEET, id: 'e', name: 'Exam.pdf', category: 'exam' }
+  beforeAll(() => { fast = true })
+  beforeEach(() => { up = answer as any })
+  it('only the exercises: no topic, no exam, and no plan is asked for', async () => {
+    await quiet(); D.openAccount('w' + ++db); await D.put('course', { id: 'c', title: 'Course', lang: 'en', at: 1 } as any); await D.put('file', SHEET as any, EXAM as any)
+    await W.writeParts('c', { exercises: true }); await idle()
+    expect(asked.map(a => [a.mode, a.title])).toEqual([['typeset', 'Sheet']]); expect(await ids('typeset')).toEqual(['f/1', 'f/2', 'f/3']); expect(await D.get('plan', 'c')).toBeUndefined(); expect(await W.scopeOf('c')).toBeNull()
+  })
+  it('only the learning content, or one topic', async () => {
+    await setup([topic(1), topic(2), topic(3)], [SHEET]); await W.writeTopic('c', 't2'); await idle(); expect(await ids('lesson')).toEqual(['c/t2'])
+    await W.writeParts('c', { topics: true }); await idle(); expect(await ids('lesson')).toEqual(['c/t1', 'c/t2', 'c/t3']); expect(await ids('typeset')).toEqual([])
+    const p = await W.partsOf('c'); expect([p.list.topics.map(t => t.done), p.list.exercises[0].done, p.list.exercises[0].total, p.list.exercises[0].requests]).toEqual([[1, 1, 1], 0, 3, 1])
+  })
+  it('writing one topic again leaves the rest alone', async () => {
+    await setup([topic(1), topic(2)]); await D.put('lesson', { id: 'c/t1', courseId: 'c', sections: [{ kind: 'idea', text: 'old' }], cards: [], images: [], model: '', at: 1 })
+    await W.writeAgain('c', 't1'); await idle(); expect(await ids('lesson')).toEqual(['c/t1']); expect((await D.get('lesson', 'c/t1'))!.sections[0].text).toBe('i')
+  })
+  it('a choice survives a pause, and going on does not write more', async () => {
+    await setup([topic(1), topic(2), topic(3), topic(4)]); stopAt = 1; await W.writeParts('c', { topics: ['t2', 't3'] }); await idle(); stopAt = Infinity
+    // The request that was already on its way is saved.
+    expect(await ids('lesson')).toEqual(['c/t2']); expect(await W.scopeOf('c')).toEqual({ topics: ['t2', 't3'] })
+    await W.resumeWriting('c'); await idle(); expect(await ids('lesson')).toEqual(['c/t2', 'c/t3'])
+  })
+  it('what is asked for while it writes comes next', async () => {
+    await setup([topic(1), topic(2), topic(3), topic(4)]); let once = false
+    up = (async (u: string, b: any) => { if (!once) { once = true; await W.writeTopic('c', 't4') } return answer(u, b) }) as any
+    await W.startWriting('c'); await idle(); expect(asked.map(a => a.title)).toEqual(['Topic 1', 'Topic 4', 'Topic 2', 'Topic 3'])
+  })
+  it('pause and continue end a long wait at once, also at a bad moment', async () => {
+    await setup([topic(1)]); fast = false; let n = 0
+    try {
+      up = (() => { n++; return bad(500) }) as any
+      await W.startWriting('c'); await until(() => W.writerState().until > 0)
+      const told: number[] = [], off = W.onWriter(() => told.push(1)); await W.stopWriting('c'); expect(told.length).toBeGreaterThan(0); off(); await quiet(); expect(W.writerState().courseId).toBeNull()
+      // Continue arrives while the failing request is still running: the wait that would follow is skipped.
+      up = (async () => { if (n < 99) { n = 99; await W.stopWriting('c'); await W.resumeWriting('c'); return bad(500) } return gem(LESSON) }) as any
+      await env.DB.exec('DELETE FROM ai_rest'); n = 0
+      await W.startWriting('c'); await until(() => n === 99); await until(async () => W.writerState().until > 0 || (await ids('lesson')).length); await env.DB.exec('DELETE FROM ai_rest'); await W.resumeWriting('c'); await idle()
+      expect(await ids('lesson')).toEqual(['c/t1'])
+    } finally { fast = true }
+  }, 30000)
+})
+describe('a connection that is dead', () => {
+  const body = (f: (c: ReadableStreamDefaultController<Uint8Array>) => void) => new Response(new ReadableStream({ start: f })), enc = new TextEncoder()
+  it('is given up after the signs of life stop', async () => {
+    const l = B.watched(5), t = l.read(body(c => { for (let i = 0; i < 3; i++) ST(() => c.enqueue(enc.encode(' ')), i * 5) }))
+    await expect(t).rejects.toThrow(TypeError); l.end()
+  })
+  it('a slow answer without signs of life is still waited for', async () => {
+    const l = B.watched(2); expect(await l.read(body(c => { ST(() => { c.enqueue(enc.encode('{"ä":1}')); c.close() }, 120) }))).toBe('{"ä":1}'); l.end()
+  })
+})
+
 describe('what the keys have left', () => {
   const key = () => new Response(JSON.stringify({ data: { free_model_daily_requests: { used: 7, limit: 50, remaining: 43 } } }))
   it('openrouter says exactly what is left, and gemini is counted here', async () => {

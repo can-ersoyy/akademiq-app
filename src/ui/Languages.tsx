@@ -20,7 +20,7 @@ export function LanguageButton({ course, small }: { course: CourseRec; small?: b
 export function LanguageSheet({ course, onClose }: { course: CourseRec; onClose: () => void }) {
   const w = useSyncExternalStore(onWriter, writerState), here = useSyncExternalStore(onLocal, localState)
   // The course is read again here, because the page behind may hold an older one.
-  const s = useLive(async () => { const c = (await db.get('course', course.id)) ?? course; return { course: c, ...(await languagesOf(c)) } }, ['course', 'plan', 'lesson', 'typeset', 'file', 'translation'], [course.id, w.label, w.note, w.until])
+  const s = useLive(async () => { const c = (await db.get('course', course.id)) ?? course; return { course: c, ...(await languagesOf(c)) } }, ['course', 'plan', 'lesson', 'typeset', 'file', 'translation'], [course.id, w])
   const [add, setAdd] = useState<Lang | ''>(''), [by, setBy] = useState<By>('cloud'), [sure, setSure] = useState<Lang | ''>('')
   if (!s) return null
   const show = isLang(s.course.show) ? s.course.show : '', mine = w.courseId === course.id, who: By = here.size ? by : 'cloud'

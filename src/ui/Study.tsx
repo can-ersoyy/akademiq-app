@@ -28,10 +28,10 @@ import { isRtl } from '../lib/languages'
 import { SavedMark } from './Saved'
 import { Looks, ThemeButton } from './Theme'
 import { LanguageButton } from './Languages'
-import { useWriter } from './Topics'
+import { useWriter } from './Generate'
 import { areaOf } from '../lib/match'
 import { setLook, useLook } from '../lib/theme'
-import { preferNow, repairTexts, writeNow } from '../lib/writer'
+import { onItsWay, preferNow, repairTexts, writeNow } from '../lib/writer'
 import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
 
@@ -229,6 +229,8 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   useEffect(() => { left?.setOverlay(marked); right?.setOverlay(marked) }, [marked, left, right])
 
   const [wait, setWait] = useState(false)
+  // Paused, finished or given up: the button comes back instead of waiting for nothing.
+  useEffect(() => { if (!wait) return; let live = true; const t = setTimeout(() => void onItsWay(problem).then(on => { if (live && !on) setWait(false) }).catch(() => {}), 400); return () => { live = false; clearTimeout(t) } }, [wait, writer, problem])
   useEffect(() => { if (!practice && typeset === undefined && backend.signedIn() && course.ai !== false) { const t = setTimeout(() => void preferNow(problem).then(on => { if (on) setWait(true) }), 900); return () => clearTimeout(t) } }, [typeset, problem, course.ai])
   const resize = (d: number) => { const n = Math.round((size + d) * 10) / 10; setSize(n); localStorage.setItem('akademiq-text', String(n)) }
   const at = problems.indexOf(problem), done = progress?.status === 'done'

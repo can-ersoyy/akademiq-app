@@ -11,6 +11,7 @@ import { go, useLive } from './hooks'
 import { ankiFile, cards } from '../lib/anki'
 import { makeShare } from '../lib/share'
 import { inPoints, link } from './steps'
+import { MakeGroup, MakePart, useParts } from './Generate'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { ExamPlan } from './Plan'
 import { buildMock } from '../lib/mock'
@@ -20,7 +21,7 @@ import { Review } from './Review'
 import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
-import { autoStart, repairTexts, separateMissing } from '../lib/writer'
+import { autoStart, repairTexts, separateMissing, writeSheet } from '../lib/writer'
 
 const TABS = [['', 'Topics'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
@@ -55,13 +56,13 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {!!course.archived && <section className="note"><span>This course is in the archive.</span><button onClick={() => void archive(courseId, false)}>Bring back</button></section>}
       {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs" aria-label="Parts of the course">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
-      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && !course.archived && <WriterPanel course={course} />}
+      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && !course.archived && <WriterPanel course={course} tab={active} />}
       {active === 'review' && <Review courseId={courseId} />}
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
       {active === '' && plan && !course.archived && <ExamPlan course={course} plan={plan} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
-      {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <MockExam course={course} />}<SheetList files={files} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
+      {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <MockExam course={course} />}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'sort' && real.length > 0 && <Sorting files={real} />}
     </div>
@@ -79,8 +80,9 @@ function MockExam({ course }: { course: CourseRec }) {
     <div className="row"><button disabled={busy} onClick={make}>{busy ? 'Putting together' : 'Make a mock exam'}</button></div>{error && <p className="bad" role="alert">{error}</p>}</section>
 }
 
-function SheetList({ files, kind, progress, checks, exact, shown }: { exact: Map<string, number>; shown: Shown; files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {
+function SheetList({ files, kind, progress, checks, exact, shown, make }: { /** Sheets can be typeset one by one. */ make: boolean; exact: Map<string, number>; shown: Shown; files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {
   const sheets = files.filter(f => f.category === kind && !f.replacedBy)
+  const parts = useParts(files[0]?.courseId ?? ''), state = new Map([...(parts?.list.exercises ?? []), ...(parts?.list.exams ?? [])].map(p => [p.id, p]))
   const groups = useMemo(() => { const m = new Map<string, FileRec[]>(); for (const f of sheets) { const g = f.folder.split('/')[0] || 'Course'; m.set(g, [...(m.get(g) ?? []), f]) } return [...m] }, [sheets])
   return <>{groups.map(([group, list]) => <section key={group}>
     {groups.length > 1 && <h2>{group}</h2>}
@@ -97,6 +99,7 @@ function SheetList({ files, kind, progress, checks, exact, shown }: { exact: Map
         })}</div>
         {ps.length === 1 && ps[0].index < 0 && f.mime === 'application/pdf' && <a className="apart" href={`#/c/${f.courseId}/split/${f.id}`}>Separate the problems</a>}
         {kind === 'exam' && f.mime === 'application/pdf' && <ExamLink file={f} />}
+        {make && state.get(f.id) && <MakePart part={state.get(f.id)} name={shown.name(f)} verb="Typeset" onMake={() => void writeSheet(f)} />}
       </li>
     })}</ul>
   </section>)}</>
