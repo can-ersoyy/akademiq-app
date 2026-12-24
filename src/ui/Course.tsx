@@ -20,6 +20,7 @@ import { ExamPlan } from './Plan'
 import { buildMock } from '../lib/mock'
 import { aiError } from '../lib/check'
 import { ExamLink } from './Exam'
+import { Forensics, ForensicsLink } from './Forensics'
 import { Review } from './Review'
 import { Notebooks } from './Notebooks'
 import { archive } from '../lib/archive'
@@ -27,7 +28,7 @@ import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
 import { autoStart, repairTexts, separateMissing, writeSheet } from '../lib/writer'
 
-const TABS = [['', 'Topics'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['notebooks', 'Notebooks'], ['files', 'Source files'], ['sort', 'Sorting']] as const
+const TABS = [['', 'Topics'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['forensics', 'Exam forensics'], ['notebooks', 'Notebooks'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
 export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const data = useLive(async () => {
@@ -51,7 +52,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const { course, files, progress, checks, exact, plan, lessons, shown } = data
   const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
   const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
-  const has = (t: string) => t === '' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'notebooks' ? true : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
+  const has = (t: string) => t === '' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'notebooks' ? true : t === 'forensics' ? !!live.length || !!plan : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
   const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
     <header className="bar"><HomeButton /><button className="icon" aria-label="Find in the course" onClick={() => go(`/c/${courseId}/search`)}><Icon name="find" /></button><span className="grow" />{!course.archived && <a className="button" href={`#/c/${courseId}/link`}><Icon name="link" size={18} />Add link</a>}<button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
@@ -60,7 +61,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {!!course.archived && <section className="note"><span>This course is in the archive.</span><button onClick={() => void archive(courseId, false)}>Bring back</button></section>}
       {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs" aria-label="Parts of the course">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
-      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && active !== 'notebooks' && !course.archived && <WriterPanel course={course} tab={active} />}
+      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && active !== 'notebooks' && active !== 'forensics' && !course.archived && <WriterPanel course={course} tab={active} />}
       {active === 'review' && <Review courseId={courseId} />}
       {active === '' && plan && !course.archived && <AllLonger course={course} />}
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
@@ -68,7 +69,8 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {(active === '' || !plan) && !course.archived && <AddTopics course={course} plan={plan} />}
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
-      {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <MockExam course={course} />}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
+      {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <><ForensicsLink files={files} /><MockExam course={course} /></>}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
+      {active === 'forensics' && <Forensics course={course} files={files} plan={plan} shown={shown} onAdd={() => pick.current?.click()} />}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'notebooks' && <Notebooks courseId={courseId} shown={shown} />}
       {active === 'sort' && real.length > 0 && <Sorting files={real} />}

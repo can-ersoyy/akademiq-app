@@ -5,12 +5,12 @@ import { DEPTHS } from '../src/lib/depth'
 import { colabPrompt, librariesPrompt } from '../src/lib/libraries'
 import type { Depth } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'notebook' | 'split' | 'explain' | 'simplify' | 'rework' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
 /** What is to be done with a selected passage. own: what the student writes. */
 export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
-  base?: 'lecture' | 'web' | 'book' | 'paper' | 'video' | /** Outline only: new topics for a course that exists. */ 'more';
+  base?: 'lecture' | 'web' | 'book' | 'paper' | 'video' | /** Outline only: new topics for a course that exists. */ 'more' | /** Practice only: a whole exam in the style of the past ones. */ 'exam';
   /** A public YouTube video, and the seconds of it to watch. */
   video?: { id: string; from: number; to: number };
   /** The problem and an AI-written solution are in the material as text instead of images. */
@@ -53,7 +53,7 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   own?: string }
 
 /** Tasks that write a course. Everything else is something that a person waits for. */
-export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'notebook', 'split', 'extras', 'translate', 'watch'])
+export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'notebook', 'fingerprint', 'split', 'extras', 'translate', 'watch'])
 /** Everything that is sent for a task, in order. `room` is how much of the material fits, if the model takes less than usual. */
 export function piecesOf<T>(a: Ask, images: T[], room = WRITING.has(a.mode) ? 160_000 : a.mode === 'chat' ? 90_000 : 20_000, words = prompt(a)): ({ text: string } | { image: T })[] {
   const p: ({ text: string } | { image: T })[] = [{ text: words }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
@@ -488,6 +488,55 @@ Markdown
 Python
 === TEXT ===
 Markdown
+...
+=== END ===`
+
+  if (a.mode === 'fingerprint') return `You study the past exams of the university course "${a.title}" and describe how its professor sets exams, so that a student can prepare for the next one. ${SAFE}
+The material gives counted facts about the exams, the topics of the course with codes like T3, and the problems of each exam, the newest exam last. Long problems can be shortened.
+
+- Say only what the exams show. The counted facts are right: never contradict them. With one or two exams, call something a pattern only if it repeats within them.
+- Styles: how the points divide between proof (prove, derive), calculation (compute with given data), concept (explain, define, compare, true or false) and trick (edge cases, counterexamples, questions with a hidden catch). Together 100.
+- Habits, 3 to 7: how problems are built, how the parts lead to each other, how hard they get, what an answer always has to contain. One sentence each, specific enough that it would not fit every exam.
+- Traps, 0 to 6: where these problems lead to a mistake on purpose or by their nature, and how to avoid it.
+- Combos, 0 to 5: topics that meet within one problem, and how.
+- Phrases, 0 to 5: wordings or demands that come back in more than one problem, quoted exactly in the language of the exam.
+- Likely, 3 to 7: topics that the next exam probably has, because they come every time or are overdue. Give the reason from the exams. It is an estimate, so never promise anything.
+- Never judge the professor as a person, and name nobody.
+Write in ${language}. ${MATHS}
+
+Answer with these lines only, with the capital words in English:
+STYLE | proof | 20
+STYLE | calculation | 50
+STYLE | concept | 20
+STYLE | trick | 10
+HABIT | one sentence
+TRAP | title of 2 to 6 words | what goes wrong and how to avoid it
+COMBO | T1; T4 | how they are combined
+PHRASE | exact quote
+LIKELY | T3 | high or medium | the reason
+If the material lists no topics, write short names instead of the codes.`
+
+  if (a.mode === 'practice' && a.base === 'exam') return `You write a mock exam for the university course "${a.title}" that feels as if the professor of the course had set it. ${SAFE}
+The material contains THE PLAN OF THE EXAM, what is known about HOW THE PROFESSOR SETS EXAMS, what the topics are about, and problems from past exams.
+
+Rules:
+- Write one problem for each line of the plan, in its order, about its topics, in its style and with its points.
+- Match the past exams in the way problems are built and divided into parts, in length, wording, notation and difficulty. Build in the typical traps where they fit, without pointing to them in the problem.
+- Never copy a past problem, not even with other numbers: ask for something new that tests the same skill.
+- Give all data that a problem needs, and choose numbers that work out well. Do not refer to figures, files, past exams or the professor.
+- Say behind each part how many points it gives. Together they are the points of the problem.
+- Work out every solution completely and check it a second time by another way, for example by inserting the result. If a problem turns out to be flawed, replace it.
+- Solutions show all steps that a grader would want with their points, end with the result, and name the trap if there is one.
+- Write in ${language}, in Markdown. Start each part as its own paragraph: **a)** text. ${MATHS}
+
+Answer in exactly this form, for every problem:
+=== PROBLEM 1 ===
+TITLE: 2 to 6 words
+POINTS: number, as in the plan
+text of the problem
+=== SOLUTION 1 ===
+text of the solution
+=== PROBLEM 2 ===
 ...
 === END ===`
 

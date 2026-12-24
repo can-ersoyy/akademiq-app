@@ -46,6 +46,8 @@ export interface CourseRec {
   by?: 'device'
   /** The day of the exam, as YYYY-MM-DD. The plan for each day is made from it. */
   exam?: string
+  /** What AI found out about the past exams of the course, see forensics.ts. */
+  fingerprint?: Fingerprint
   /** What the person says about the course. The AI takes it into account. */
   info?: string
   /** How long its topics get. Missing: the usual length. */
@@ -57,6 +59,26 @@ export interface CourseRec {
   /** False if the person does not want AI to write this course. */
   ai?: boolean
   deleted?: boolean
+}
+
+/** What an exam asks for: proofs, calculations, understanding, or edge cases that are easy to get wrong. */
+export type ExamStyle = 'proof' | 'calculation' | 'concept' | 'trick'
+/** A topic of the course, or only a name if the course has no topic for it. */
+export interface TopicRef { id?: string; title: string }
+/** How the professor of a course sets exams, as AI read it from the past ones. */
+export interface Fingerprint {
+  /** Which versions of which exams it was made from. */
+  sig: string
+  exams: number
+  /** Shares in percent, together 100. Missing: the AI gave none. */
+  styles?: Record<ExamStyle, number>
+  habits: string[]
+  traps: { title: string; text: string }[]
+  combos: { topics: TopicRef[]; text: string }[]
+  phrases: string[]
+  likely: { topic: TopicRef; level: 'high' | 'medium'; why: string }[]
+  model: string
+  at: number
 }
 
 export interface FileRec {

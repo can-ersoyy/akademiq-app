@@ -27,18 +27,25 @@ export async function buildMock(course: CourseRec, count = 8): Promise<void> {
   const files = await db.list('file', course.id)
   const exams = files.filter(f => !f.deleted && !f.replacedBy && f.category === 'exam' && !isPractice(f)).sort((a, b) => b.order - a.order)
   const practice = files.filter(f => isPractice(f) && !f.deleted && !f.replacedBy).sort((a, b) => b.order - a.order)
-  const parts: (TypesetRec & { points: number | null; title: string })[] = []
+  const parts: MockPart[] = []
   for (const { file, marker } of pick(exams, practice, count)) {
     const p = problemsOf(file).find(x => x.marker.id === marker)!, t = await db.get('typeset', p.key)
     if (t && t.sha === file.sha && t.text) parts.push({ ...t, points: p.marker.points, title: p.marker.title })
   }
   if (!parts.length) throw new Error('notext')
+  await keepMock(course, parts, `Mock exam, ${new Date().toLocaleDateString([], { day: 'numeric', month: 'short' })}`)
+}
+
+export type MockPart = Pick<TypesetRec, 'solutionSha' | 'text' | 'solution' | 'result' | 'doubt' | 'model'> & { points: number | null; title: string }
+/** Saves problems as an exam of the course. `intro` is what a cover page would say. Returns the id of its file. */
+export async function keepMock(course: CourseRec, parts: MockPart[], name: string, intro?: string): Promise<string> {
   const id = `mock-${newId()}`, sha = `practice-${id}`, now = await db.list('file', course.id)
   await db.put('typeset', ...parts.map((p, i): TypesetRec => ({ id: `${id}/${i + 1}`, courseId: course.id, sha, solutionSha: p.solutionSha, text: p.text, solution: p.solution, result: p.result, images: [], doubt: p.doubt, model: p.model, at: Date.now() })))
   await db.put('file', {
-    id, courseId: course.id, path: `practice/${id}`, name: `Mock exam, ${new Date().toLocaleDateString([], { day: 'numeric', month: 'short' })}`, folder: course.lang === 'de' ? 'Probeprüfungen' : 'Mock exams', order: 1e6 + now.length, sha, size: 0, mime: PRACTICE,
-    category: 'exam', forId: null, sortedByHand: true, bands: [],
+    id, courseId: course.id, path: `practice/${id}`, name, folder: course.lang === 'de' ? 'Probeprüfungen' : 'Mock exams', order: 1e6 + now.length, sha, size: 0, mime: PRACTICE,
+    category: 'exam', forId: null, sortedByHand: true, bands: [], ...(intro ? { intro } : {}),
     markers: parts.map((p, i) => ({ id: `${i + 1}`, label: `${i + 1}`, title: p.title, points: p.points, page: 1, y: 0 })),
   })
   syncSoon()
+  return id
 }
