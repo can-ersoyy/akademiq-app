@@ -1,13 +1,13 @@
-import { HttpError, json } from './http'
+import { HttpError, json, readText } from './http'
 
 /*
  * Open sources for courses that start from a topic: Wikipedia articles and arXiv abstracts, and the
  * PDFs of arXiv papers. For a video, YouTube says its title and length.
- * Only these hosts are ever called, with an address built here.
+ * For these, only fixed hosts are called, with an address built here. `page` alone passes on a website that a person entered.
  */
-export interface WebSource { title: string; url: string; text: string; kind: 'wikipedia' | 'arxiv' }
+export interface WebSource { title: string; url: string; text: string; kind: 'wikipedia' | 'arxiv' | 'wikibooks' | 'wikiversity' }
 const AGENT = { 'User-Agent': 'akademiq/1.0 (https://akademiq.app; study app)' }
-const MAX_PDF = 40 * 1024 * 1024
+const MAX_PDF = 40 * 1024 * 1024, MAX_PAGE = 15 * 1024 * 1024
 const get = (url: string, ms = 12_000) => fetch(url, { headers: AGENT, signal: AbortSignal.timeout(ms), cf: { cacheTtl: 86_400, cacheEverything: true } })
 
 const plain = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
@@ -24,13 +24,14 @@ export function arxivId(s: string): string | null {
   return m ? m[1] + (m[2] ?? '') : null
 }
 
-async function wikipedia(q: string, lang: 'de' | 'en'): Promise<WebSource[]> {
-  const api = `https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&`
-  const found = await (await get(`${api}list=search&srlimit=2&srsearch=${encodeURIComponent(q)}`)).json<{ query?: { search?: { pageid: number }[] } }>()
+const WIKIS = { wikipedia: 'Wikipedia', wikibooks: 'Wikibooks', wikiversity: 'Wikiversity' }
+async function wiki(q: string, lang: 'de' | 'en', kind: keyof typeof WIKIS = 'wikipedia', most = 2): Promise<WebSource[]> {
+  const api = `https://${lang}.${kind}.org/w/api.php?format=json&formatversion=2&action=query&`
+  const found = await (await get(`${api}list=search&srlimit=${most}&srsearch=${encodeURIComponent(q)}`)).json<{ query?: { search?: { pageid: number }[] } }>()
   // Full texts are only given out one article at a time.
   return (await Promise.all((found.query?.search ?? []).map(async ({ pageid }) => {
     const p = (await (await get(`${api}prop=extracts%7Cinfo&inprop=url&explaintext=1&pageids=${pageid}`)).json<{ query?: { pages?: { title: string; extract?: string; fullurl?: string }[] } }>()).query?.pages?.[0]
-    return p?.extract && p.fullurl ? [{ title: `${p.title} (Wikipedia)`, url: p.fullurl, text: p.extract.slice(0, 16_000), kind: 'wikipedia' as const }] : []
+    return p?.extract && p.fullurl ? [{ title: `${p.title} (${WIKIS[kind]})`, url: p.fullurl, text: p.extract.slice(0, 40_000), kind }] : []
   }))).flat()
 }
 async function arxiv(q: string): Promise<WebSource[]> {
@@ -41,12 +42,36 @@ async function arxiv(q: string): Promise<WebSource[]> {
 }
 
 export async function sources(url: URL): Promise<Response> {
-  const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200), lang = url.searchParams.get('lang') === 'de' ? 'de' : 'en'
+  const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200), lang = url.searchParams.get('lang') === 'de' ? 'de' : 'en', wide = url.searchParams.get('wide') === '1'
   if (!q) throw new HttpError(400, 'request')
   // English articles are usually fuller. The German one comes along for German courses.
-  const all = await Promise.allSettled([wikipedia(q, 'en'), ...(lang === 'de' ? [wikipedia(q, 'de')] : []), arxiv(q)])
+  const all = await Promise.allSettled([wiki(q, 'en'), ...(lang === 'de' ? [wiki(q, 'de')] : []), ...(wide ? [wiki(q, 'en', 'wikibooks', 1), wiki(q, 'en', 'wikiversity', 1)] : []), arxiv(q)])
   for (const r of all) if (r.status === 'rejected') console.warn(JSON.stringify({ event: 'source', error: String(r.reason) }))
-  return json(all.flatMap(r => (r.status === 'fulfilled' ? r.value : [])))
+  return json(all.flatMap(r => (r.status === 'fulfilled' ? r.value : [])).map(s => (wide ? s : { ...s, text: s.text.slice(0, 16_000) })))
+}
+
+/** Only public names on the usual ports, never an address of numbers, a name inside a network, or this app itself. */
+export function publicUrl(s: unknown): URL | null {
+  try {
+    const u = new URL(String(s)), h = u.hostname.toLowerCase()
+    return /^https?:$/.test(u.protocol) && !u.port && !u.username && !u.password && h.length < 254 && /^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(h) && !/(?:^|\.)(?:localhost|local|internal|lan|home|corp|test|akademiq\.app)$/.test(h) ? u : null
+  } catch { return null }
+}
+/** Passes on a website that a signed-in person entered. The app takes the words out of it. It is never sent as a page, so nothing in it can run here. */
+export async function page(req: Request): Promise<Response> {
+  if (req.method !== 'POST') throw new HttpError(405, 'method')
+  let u: URL | null = null
+  try { u = publicUrl((JSON.parse(await readText(req, 4000)) as { url?: unknown }).url) } catch (e) { if (e instanceof HttpError) throw e }
+  // Every step of a redirect has to be public too.
+  for (let i = 0; i < 5; i++) {
+    if (!u) throw new HttpError(400, 'address')
+    const r: Response = await fetch(u.href, { headers: { ...AGENT, Accept: 'text/html,application/pdf,text/plain' }, redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch(() => { throw new HttpError(502, 'nopage') })
+    if ([301, 302, 303, 307, 308].includes(r.status)) { void r.body?.cancel(); u = publicUrl(new URL(r.headers.get('Location') ?? '', u).href); continue }
+    if (!r.ok || !r.body || !/html|text\/(?:plain|markdown)|pdf/i.test(r.headers.get('Content-Type') ?? '')) { void r.body?.cancel(); throw new HttpError(r.status === 404 ? 404 : 502, 'nopage') }
+    if (Number(r.headers.get('Content-Length') ?? 0) > MAX_PAGE) { void r.body.cancel(); throw new HttpError(413, 'size') }
+    return new Response(r.body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Security-Policy': "sandbox; default-src 'none'" } })
+  }
+  throw new HttpError(502, 'nopage')
 }
 
 export async function paper(url: URL, part: string | undefined): Promise<Response> {

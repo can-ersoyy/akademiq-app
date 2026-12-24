@@ -10,6 +10,7 @@ import { ACCEPT } from './Home'
 import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { go } from './hooks'
+import { PickDetail, saveDetail, usualDetail } from './Length'
 
 const TYPES: [Category, string][] = [['lecture', 'Lecture'], ['exercise', 'Exercise sheet'], ['exam', 'Past exam'], ['solution', 'Solution'], ['hint', 'Solution hints'], ['supplement', 'Handout'], ['other', 'Other']]
 const mb = (n: number) => (n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
@@ -18,7 +19,7 @@ const mb = (n: number) => (n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))}
 export function NewCourse({ onAccount }: { onAccount: () => void }) {
   const [name, setName] = useState(''), [info, setInfo] = useState(''), [lang, setLang] = useState<'' | 'de' | 'en'>('')
   const [files, setFiles] = useState<{ file: File; type: '' | Category }[]>([])
-  const [write, setWrite] = useState(true), [over, setOver] = useState(false), [error, setError] = useState('')
+  const [write, setWrite] = useState(true), [detail, setDetail] = useState(usualDetail), [over, setOver] = useState(false), [error, setError] = useState('')
   const [step, setStep] = useState<{ label: string; part: number } | null>(null)
   const [room, setRoom] = useState<Awaited<ReturnType<typeof backend.limits>> | null>(null)
   const pick = useRef<HTMLInputElement>(null), signedIn = backend.signedIn()
@@ -34,10 +35,11 @@ export function NewCourse({ onAccount }: { onAccount: () => void }) {
       const title = name.trim()
       const have = (await db.list('course')).filter(c => !c.deleted).length
       if (room && have >= room.limit.courses) { setError(`Your account has room for ${room.limit.courses} ${room.limit.courses === 1 ? 'course' : 'courses'}. Delete one first.`); return }
-      if (!files.length) { const id = await emptyCourse(title, info.trim(), lang || 'en'); syncSoon(200); go(`/c/${id}`, true); return }
+      if (!files.length) { const id = await emptyCourse(title, info.trim(), lang || 'en'); if (signedIn) await saveDetail(id, detail); syncSoon(200); go(`/c/${id}`, true); return }
       setStep({ label: 'Opening the files', part: 0 })
       const types = new Map(files.filter(f => f.type).map(f => [f.file.name.normalize('NFC').replace(/[/\\]/g, '_').replace(/\.[a-z0-9]+$/i, ''), f.type as Category]))
       const r = await awakeFor(() => importFiles(files.map(f => f.file), null, (label, part) => setStep({ label, part }), new Set(), title, write, { info: info.trim(), lang: lang || undefined, types }))
+      if (signedIn) await saveDetail(r.courseId, detail)
       if (write && signedIn) await startWriting(r.courseId)
       syncSoon(200)
       go(`/c/${r.courseId}${r.byName ? '/sort' : ''}`, true)
@@ -61,6 +63,7 @@ export function NewCourse({ onAccount }: { onAccount: () => void }) {
           {!files.length && <p className="fine">You can also add files later.</p>}
         </section>
         {signedIn ? <label className="tick"><input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} /><span>Write the course with AI: explain every topic and typeset all problems. The files are sent to the free AI models for this.</span></label> : <p>Sign in if you want AI to sort the files and write the course. <button type="button" className="text" onClick={onAccount}>Sign in</button></p>}
+        {signedIn && write && <PickDetail value={detail} onChange={setDetail} />}
         {full && <p className="note">Your account has room for {room!.limit.courses} {room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to create another.</p>}
         {error && <p className="bad" role="alert">{error}</p>}
         <button className="main" disabled={full || size > free}>Create course</button></>}

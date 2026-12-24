@@ -4,6 +4,7 @@ import type { CourseRec } from '../lib/types'
 import { onWriter, PARTS, partsOf, writeParts, writerState, type Part, type PartKind, type Parts, type Scope } from '../lib/writer'
 import { Sheet } from './bits'
 import { useLive } from './hooks'
+import { detailOf, PickDetail, saveDetail } from './Length'
 import { Left } from './Quota'
 
 export const useWriter = () => useSyncExternalStore(onWriter, writerState)
@@ -53,6 +54,7 @@ export function Generate({ course, tab, onClose }: { course: CourseRec; tab: str
       return <li key={k}><Tick on={now[k] === true || (n > 0 && n === list.length)} some={n > 0} onChange={on => all(k, on)}><b>{NAMES[k]}</b><span className="fine">{HELP[k]}. {list.length ? `${left} ${k === 'exercises' || k === 'exams' ? left === 1 ? 'problem' : 'problems' : left === 1 ? 'topic' : 'topics'} left.` : 'The topics are planned first.'}</span></Tick>
         {list.length > 1 && <details><summary>{n && n < list.length ? `${n} of ${list.length} chosen` : 'Choose single ones'}</summary>{list.map(p => <Tick key={p.id} on={isIn(k, p.id)} onChange={on => one(k, p.id, on)}><span>{p.name}</span>{(p.total > 1 || p.state) && <span className="fine">{p.total > 1 ? `${p.done} of ${p.total} problems ready` : ''}{p.state === 'failed' ? `${p.total > 1 ? '. ' : ''}Did not work before` : p.state === 'now' ? `${p.total > 1 ? '. ' : ''}Being written` : ''}</span>}</Tick>)}</details>}</li>
     })}</ul>}
+    {!!(now.topics) && !device && <PickDetail value={detailOf(course)} onChange={d => void saveDetail(course.id, d)} />}
     {kinds.length > 0 && <><button className="main" disabled={!any} onClick={start}>{parts.on ? 'Write only this from now on' : 'Write this'}</button>
       <p className="fine">{!any ? 'Choose at least one part.' : device ? 'The AI on this device writes the topics.' : <>Uses {plan ? 'a few' : `about ${count}`} AI {count === 1 && !plan ? 'request' : 'requests'}<Left kind="writes" before=", " />.</>}</p></>}
   </Sheet>

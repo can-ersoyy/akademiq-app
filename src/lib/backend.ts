@@ -121,7 +121,9 @@ export const backend = {
     } catch (e) { throw line.signal.aborted ? new TypeError('The connection broke') : e } finally { line.end(); done() }
   },
   /** Open sources about a topic. */
-  async sources(q: string, lang: 'de' | 'en'): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}`)).json() },
+  async sources(q: string, lang: 'de' | 'en', /** Also textbooks and courses, not only articles. */ wide = false): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}${wide ? '&wide=1' : ''}`)).json() },
+  /** A public website or PDF, as it is. */
+  async page(url: string): Promise<Blob> { return (await call('page', { method: 'POST', body: JSON.stringify({ url }), headers: { 'Content-Type': 'application/json' } })).blob() },
   async arxiv(id: string): Promise<{ title: string; blob: Blob }> {
     const [info, pdf] = await Promise.all([call(`arxiv?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ title: '' })), call(`arxiv/pdf?id=${encodeURIComponent(id)}`)])
     return { title: info.title, blob: new Blob([await pdf.arrayBuffer()], { type: 'application/pdf' }) }

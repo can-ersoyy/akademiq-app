@@ -82,7 +82,7 @@ export async function addSources(course: CourseRec, sources: { name: string; blo
   return files.length
 }
 
-export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; topics: DraftTopic[]; files: { name: string; blob: Blob; mime?: string; key?: string }[]; exercises?: Exercises }
+export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; topics: DraftTopic[]; files: { name: string; blob: Blob; mime?: string; key?: string }[]; exercises?: Exercises; depth?: CourseRec['depth']; web?: boolean; sites?: CourseRec['sites'] }
 export async function createCourse(s: NewCourseSpec): Promise<string> {
   const id = 'c' + (await shortId(crypto.randomUUID())), now = Date.now(), files: FileRec[] = []
   for (const [i, f] of s.files.entries()) files.push(await sourceFile(id, f, i, await sourceId(id, f.key?.startsWith('yt:') ? f.key : `${i}`), s.from === 'book' ? 'Book' : undefined))
@@ -91,7 +91,7 @@ export async function createCourse(s: NewCourseSpec): Promise<string> {
   if (extra.length) assign(topics, files[0], extra)
   if (files.length) await db.put('file', ...files, ...extra)
   await db.put('plan', { id, courseId: id, topics, known: [...files, ...extra].map(f => f.id), model: '', at: now })
-  await db.put('course', { id, title: s.title.trim() || 'New course', lang: s.lang, moodleKey: null, createdAt: now, importedAt: now, ai: true, from: s.from, practice: s.practice, ...(s.by ? { by: s.by } : {}), info: notes(s.level, s.notes ?? '') })
+  await db.put('course', { id, title: s.title.trim() || 'New course', lang: s.lang, moodleKey: null, createdAt: now, importedAt: now, ai: true, from: s.from, practice: s.practice, ...(s.depth ? { depth: s.depth } : {}), ...(s.web === false ? { web: false } : {}), ...(s.sites?.length ? { sites: s.sites } : {}), ...(s.by ? { by: s.by } : {}), info: notes(s.level, s.notes ?? '') })
   await startWriting(id)
   syncSoon(200)
   return id

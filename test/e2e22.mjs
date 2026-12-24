@@ -18,7 +18,7 @@ await p.goto(U); await p.waitForTimeout(800)
 await p.evaluate(async pdf => {
   const db = await new Promise(r => { const q = indexedDB.open('akademiq-u'); q.onsuccess = () => r(q.result) }), tx = db.transaction(['records', 'blobs', 'meta'], 'readwrite'), now = Date.now()
   const put = (kind, data) => tx.objectStore('records').put({ key: `${kind}:${data.id}`, kind, id: data.id, courseId: data.courseId ?? '', data, rev: 1, dirty: 0 })
-  put('course', { id: 'c1', title: 'Machine Learning', lang: 'en', moodleKey: null, createdAt: now, importedAt: now })
+  put('course', { id: 'c1', title: 'Machine Learning', lang: 'en', depth: 'short', moodleKey: null, createdAt: now, importedAt: now })
   const files = [['f1', 'Exercise 01 - Linear regression.pdf', 'exercise'], ['f2', 'Exercise 02 - kNN.pdf', 'exercise'], ['e1', 'Exam 2025.pdf', 'exam']]
   files.forEach(([id, name, category], order) => put('file', { id, courseId: 'c1', path: name, name, folder: '', order, sha: 'S', size: 1, mime: 'application/pdf', category, forId: null, bands: [{ top: .05, bottom: .95 }], markers: [1, 2, 3].map(n => ({ id: `${n}`, label: `${n}`, title: `Part ${n}`, points: 4, page: 1, y: n * .2 })) }))
   put('plan', { id: 'c1', courseId: 'c1', model: 'x', at: now, known: ['f1', 'f2', 'e1'], topics: ['Linear regression', 'Nearest neighbours', 'Decision trees', 'Support vector machines'].map((title, i) => ({ id: 't' + (i + 1), title, summary: 'What it is and when to use it.', sources: [], problems: i < 2 ? [`f${i + 1}/1`] : [] })) })

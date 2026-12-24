@@ -48,6 +48,12 @@ export interface CourseRec {
   exam?: string
   /** What the person says about the course. The AI takes it into account. */
   info?: string
+  /** How long its topics get. Missing: the usual length. */
+  depth?: Depth
+  /** False: AI does not look things up in open sources for topics that have lecture pages. */
+  web?: boolean
+  /** Websites that AI reads for this course. */
+  sites?: { url: string; title: string }[]
   /** False if the person does not want AI to write this course. */
   ai?: boolean
   deleted?: boolean
@@ -227,7 +233,10 @@ export interface Source { sha: string; page: number }
 
 export interface Topic { id: string; title: string; summary: string; sources: { fileId: string; from: number; to: number }[]; problems: string[];
   /** What to look up in open sources. */
-  look?: string }
+  look?: string;
+  /** Chosen for this topic alone: its length, and what the text should go into. */
+  depth?: Depth; wish?: string }
+export type Depth = 'short' | 'full' | 'deep'
 /** The table of contents that the AI made for a course. */
 export interface PlanRec { id: string; courseId: string; topics: Topic[];
   /** Files that were considered. Others are new and still have to find their topic. */
@@ -241,7 +250,9 @@ export interface LessonRec { id: string; courseId: string; sections: { kind: Sec
   /** Sections that are missing or end in the middle, because the AI stopped. It is asked for them again. */
   missing?: (SectionKind | 'cards')[];
   /** The lecture pages it was written from. */
-  from?: string; model: string; at: number }
+  from?: string;
+  /** How long it was meant to be. Missing in texts from before there was a choice: those are short. */
+  depth?: Depth; model: string; at: number }
 /** A problem and its official solution as real text. */
 export interface TypesetRec {
   id: string

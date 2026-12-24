@@ -41,6 +41,8 @@
 | Courses written on the device: small steps, from Wikipedia | `src/lib/small.ts` |
 | Courses in other languages | `src/lib/translate.ts`, `languages.ts`, `src/ui/Languages.tsx`. Kept beside the originals, which never change |
 | aka, the chat of a course | `src/lib/tutor.ts` (what it knows), `chat.ts`, `src/ui/Chat.tsx`, mode `chat` in `worker/prompts.ts` |
+| How long topics get, written part by part | `src/lib/depth.ts`, `writeLong` in `writer.ts`, `src/ui/Length.tsx` |
+| Websites and open textbooks as sources | `src/lib/web.ts`, `worker/sources.ts` |
 | Tips, plots and diagrams in topics | `src/lib/visuals.ts`, `src/ui/Visual.tsx` |
 | AI practice problems | `src/lib/practice.ts` |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |

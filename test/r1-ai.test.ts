@@ -5,6 +5,8 @@ import { getPlatformProxy } from 'wrangler'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { readJson } from '../worker/ai'
+import { partText, readParts } from '../src/lib/depth'
+import { publicUrl } from '../worker/sources'
 import { joinLesson, readPlan, readTypeset, sameNumbers } from '../src/lib/parse'
 
 /*
@@ -204,7 +206,7 @@ const SHEET = { id: 'f', courseId: 'c', path: 'p', name: 'Sheet.pdf', folder: ''
 let db = 0
 async function setup(topics: any[], files: any[] = []) {
   await quiet(); D.openAccount('w' + ++db)
-  await D.put('course', { id: 'c', title: 'Course', lang: 'en', at: 1 } as any)
+  await D.put('course', { id: 'c', title: 'Course', lang: 'en', depth: 'short', at: 1 } as any)
   if (files.length) await D.put('file', ...files)
   await D.put('plan', { id: 'c', courseId: 'c', topics, known: files.map(f => f.id), model: 'm', at: 1 } as any)
 }
@@ -331,6 +333,63 @@ it('an answer of an older server is understood', async () => {
   } finally { globalThis.fetch = f }
 })
 
+describe('long topics', () => {
+  beforeAll(() => { fast = true })
+  const LECTURE = { ...SHEET, id: 'l', name: 'Lecture.pdf', category: 'lecture', markers: [] }, long = { sources: [{ fileId: 'l', from: 1, to: 2 }] }
+  const PLAN = 'PART | First idea | what it is | #1 | first\nPART | Second idea | why | #2 | second\nPART | Third idea | limits | - | third', WORDS = 'This explains it in detail [S1]. '.repeat(20)
+  const REST = '=== IDEA ===\ni\n=== FORMULAS ===\nf\n=== EXAMPLE ===\ne\n=== MISTAKES ===\nm\n=== CARDS ===\nQ: a\nA: b\n=== END ==='
+  const step = (a: any) => a.stage ?? (a.only ? 'rest' : 'short'), idle = async () => { await until(async () => !(await W.isOn('c'))); await quiet() }
+  const reply = (b: any) => { const t = JSON.stringify(b); return t.includes('You plan one chapter') ? PLAN : t.includes('You write one part') ? `=== PART ===\n## 1. First idea\n${WORDS}\n\n# Deeper\n![x](fig:1:10,10,500,500)\n=== END ===` : REST }
+  const start = async (more = {}) => { await setup([topic(1, long)], [LECTURE]); await D.update('course', 'c', c => { const { depth: _, ...r } = c!; return { ...r, ...more } }) }
+  /** Wikipedia and the others: one article about whatever was asked. */
+  const web = async (u: string) => (/arxiv/.test(u) ? new Response('<feed></feed>') : /list=search/.test(u) ? Response.json({ query: { search: /wikipedia/.test(u) ? [{ pageid: 7 }] : [] } }) : Response.json({ query: { pages: [{ title: 'Article', fullurl: 'https://en.wikipedia.org/wiki/Article', extract: 'The first idea is described in this long paragraph of an article, which says what it is and why. '.repeat(3) }] } }))
+  const all = (f: (u: string, b: any) => any) => ((u: string, b: any) => (/wiki|arxiv/.test(u) ? web(u) : f(u, b))) as any
+  it('is planned, written in parts and finished, with sources and the right figures', async () => {
+    await start(); up = all((_, b) => gem(reply(b))); const seen: any[] = [], off = W.onWriter(() => void D.get('lesson', 'c/t1').then(l => l && seen.push(l.sections.length + ':' + !!l.missing)))
+    await go(); off()
+    expect(asked.map(step)).toEqual(['plan', 'part', 'part', 'part', 'rest']); expect(asked[0].depth).toBe('full')
+    const l = (await D.get('lesson', 'c/t1'))!, text = l.sections.find(s => s.kind === 'explanation')!.text
+    expect(l.sections.map(s => s.kind)).toEqual(['idea', 'explanation', 'formulas', 'example', 'mistakes']); expect(l).toMatchObject({ depth: 'full', cards: [{ q: 'a', a: 'b' }], web: [{ title: 'Article (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Article' }] }); expect(l.missing).toBeUndefined()
+    expect(text.match(/^###? .+$/gm)).toEqual(['### First idea', '### Second idea', '### Third idea']); expect(text).toContain('#### Deeper'); expect(text).toContain('in detail [1].')
+    // The second part saw page 2 as its first picture. The third had no page, so its figure points nowhere.
+    expect(text.match(/fig:\d+/g)).toEqual(['fig:1', 'fig:2', 'fig:0']); expect(l.images.map(i => i.page)).toEqual([1, 2])
+    expect(seen).toContain('1:true'); expect(asked[2].context).toContain('WRITTEN SO FAR'); expect(asked[4].context).toContain('### Third idea'); expect(await D.meta('draft:c/t1')).toBeNull(); expect((await W.progressOf('c')).topicsDone).toBe(1)
+  }, 30000)
+  it('goes on after a pause without doing anything twice', async () => {
+    await start({ web: false }); up = all((_, b) => gem(reply(b))); await go(2); expect((await W.topicState('c', 't1')).steps).toEqual([2, 5]); expect((await W.progressOf('c')).topicsDone).toBe(0)
+    stopAt = Infinity; await W.resumeWriting('c'); await idle(); expect(asked.map(step)).toEqual(['plan', 'part', 'part', 'part', 'rest']); expect(asked.some(a => a.web)).toBe(false); expect((await D.get('lesson', 'c/t1'))!.missing).toBeUndefined()
+  }, 30000)
+  it('writes without the sources if the models refuse with them', async () => {
+    await start(); up = all((u, b) => (JSON.stringify(b).includes('SOURCES:') ? (u.includes('openrouter') ? bad(404, 'No endpoints found that support image input') : gem('', 'RECITATION')) : gem(reply(b)))); await go(20)
+    expect((await D.get('lesson', 'c/t1'))!.missing).toBeUndefined(); expect(await fails()).toEqual({})
+  }, 30000)
+  it('replaces a short text only when the long one is complete, and trying again keeps the length', async () => {
+    await start(); await D.put('lesson', { id: 'c/t1', courseId: 'c', sections: [{ kind: 'explanation', text: 'SHORT' }], cards: [], images: [], from: 'l:1-2', model: 'm', at: 5 })
+    let broken = true; const texts: string[] = []
+    up = all(async (_, b) => { texts.push((await D.get('lesson', 'c/t1'))!.sections[0].text); return JSON.stringify(b).includes('You write one part') && broken ? gem('too little') : gem(reply(b)) })
+    await W.writeAgain('c', 't1', { by: 'cloud', depth: 'deep', wish: 'more proofs' }); await until(async () => (await W.topicState('c', 't1')).again === 'failed'); await quiet(); broken = false
+    await W.writeAgain('c', 't1'); await idle()
+    expect(new Set(texts)).toEqual(new Set(['SHORT'])); expect(asked.every(a => a.depth === 'deep' && a.context.includes('more proofs'))).toBe(true); expect(asked.filter(a => a.stage === 'plan')).toHaveLength(1)
+    expect(await D.get('lesson', 'c/t1')).toMatchObject({ depth: 'deep' }); await W.swapText('c', 't1'); expect((await D.get('lesson', 'c/t1'))!.sections[0].text).toBe('SHORT')
+  }, 30000)
+  it('a topic can have its own length, and many can be made longer at once', async () => {
+    await setup([topic(1), topic(2)]); up = all((_, b) => (JSON.stringify(b).includes('You write one chapter') && !JSON.stringify(b).includes('ALREADY WRITTEN IN PART') ? gem(LESSON) : gem(reply(b))))
+    await W.writeTopic('c', 't1', { depth: 'full', wish: '' }); await idle(); expect(asked.length).toBe(5); await go(); expect(asked.length).toBe(6)
+    asked = []; await W.writeAllAgain('c', ['t1', 't2'], { by: 'cloud', depth: 'full' }); await idle(); expect(asked.length).toBe(10); expect((await D.list('lesson', 'c')).map(l => l.depth)).toEqual(['full', 'full'])
+  }, 30000)
+  it('no page of a lecture gets lost', () => {
+    expect(readParts('PART | A | x | #1-#3 | a\n**PART** | B | y | #6-7, #99 | b\nSKIP | #4', 9).map(p => p.pages)).toEqual([[1, 2, 3, 5], [6, 7, 8, 9]]); expect(readParts('no', 3)).toEqual([])
+    expect(partText('x', 'T')).toBeNull(); expect(partText(`=== PART ===\n${'word '.repeat(80)}\n\`\`\`py\n# note\n\`\`\`\n## Sub\n$$a`, 'T')).toMatch(/^### T\n\n[\s\S]*\n# note\n[\s\S]*#### Sub$/)
+  })
+  it('only public websites are passed on, also after a redirect', async () => {
+    for (const u of ['http://127.0.0.1/', 'http://10.0.0.1/', 'http://[::1]/', 'http://localhost/', 'https://akademiq.app/api/admin', 'https://x.akademiq.app/', 'http://a.internal/', 'https://a.de:8080/', 'https://u:p@a.de/', 'file:///etc/passwd', 'ftp://a.de/', 'https://2130706433/', 'x']) expect(publicUrl(u)).toBeNull()
+    const get = (url: string, token = FRIEND) => call('page', token, { method: 'POST', body: JSON.stringify({ url }) })
+    up = u => (u.includes('/bad') ? new Response(null, { status: 302, headers: { Location: 'http://127.0.0.1/' } }) : u.includes('/go') ? new Response(null, { status: 302, headers: { Location: '/page' } }) : u.includes('/zip') ? new Response('x', { headers: { 'Content-Type': 'application/zip' } }) : new Response('<p>hi</p>', { headers: { 'Content-Type': 'text/html' } }))
+    const r = await get('https://notes.example.org/go'); expect([r.status, r.headers.get('Content-Type'), r.headers.get('Content-Disposition'), await r.text()]).toEqual([200, 'application/octet-stream', 'attachment', '<p>hi</p>'])
+    expect((await get('https://notes.example.org/bad')).status).toBe(400); expect((await get('https://notes.example.org/zip')).status).toBe(502); expect((await get('https://notes.example.org/', 'no')).status).toBe(401)
+  })
+})
+
 describe('choosing what is written', () => {
   const TYPED = [1, 2, 3].map(i => `=== PROBLEM ${700 + i} ===\n${['Calculate the gradient descent update for the quadratic function with learning rate', 'Determine eigenvalues eigenvectors symmetric matrix using characteristic polynomial decomposition', 'Compute entropy mutual information between discrete random variables given table'][i - 1]}`).join('\n') + '\n=== END ==='
   const answer = (_: string, b: any) => gem(JSON.stringify(b).includes('Title: Sheet') || JSON.stringify(b).includes('Title: Exam') ? TYPED : LESSON)
@@ -339,7 +398,7 @@ describe('choosing what is written', () => {
   beforeAll(() => { fast = true })
   beforeEach(() => { up = answer as any })
   it('only the exercises: no topic, no exam, and no plan is asked for', async () => {
-    await quiet(); D.openAccount('w' + ++db); await D.put('course', { id: 'c', title: 'Course', lang: 'en', at: 1 } as any); await D.put('file', SHEET as any, EXAM as any)
+    await quiet(); D.openAccount('w' + ++db); await D.put('course', { id: 'c', title: 'Course', lang: 'en', depth: 'short', at: 1 } as any); await D.put('file', SHEET as any, EXAM as any)
     await W.writeParts('c', { exercises: true }); await idle()
     expect(asked.map(a => [a.mode, a.title])).toEqual([['typeset', 'Sheet']]); expect(await ids('typeset')).toEqual(['f/1', 'f/2', 'f/3']); expect(await D.get('plan', 'c')).toBeUndefined(); expect(await W.scopeOf('c')).toBeNull()
   })

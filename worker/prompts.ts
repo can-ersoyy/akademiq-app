@@ -1,5 +1,7 @@
 import { languageName } from '../src/lib/languages'
 import { formatPlotPromptSpec } from '../src/lib/visuals'
+import { DEPTHS } from '../src/lib/depth'
+import type { Depth } from '../src/lib/types'
 
 export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
@@ -25,6 +27,14 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   earlier?: string[];
   /** Only these sections of a chapter are still missing. The others are in the material. */
   only?: string[];
+  /** How long a chapter gets. Missing: short, written in one go. */
+  depth?: Depth;
+  /** Long chapters: plan its parts, or write one of them. Without it, what `only` names is written. */
+  stage?: 'plan' | 'part';
+  /** How many lecture pages the material has. */
+  pages?: number;
+  /** The material has sources from the web beside the pages. */
+  web?: boolean;
   /** The person chose this model. Only those that the owner put on a list. */
   model?: string }
 
@@ -74,6 +84,16 @@ const STYLE: Record<string, string> = {
   Start from what the student said or wrote. Ask for a definition in own words, a reason, a special case, a counterexample, or what would follow. If something is wrong, do not say where: ask a question that lets the student notice it. If the student is stuck, ask a simpler question with a concrete example. If something is right, confirm it in a few words and ask the next question. When the student has found it, say so and ask to sum it up in one sentence.
   If the student insists on the answer, say in one friendly sentence that this can be changed to "Direct" or "Guided" below the chat, and ask the next question. How the app works and what to do next, you simply answer.`,
 }
+
+/** Where the content of a chapter comes from. */
+const BASIS = (a: Ask) => `${a.base === 'web' ? `The material contains sources marked S1, S2 and so on. They were found by a search, so some may not fit: ignore those. Rely on the fitting ones, and fill gaps with well-established textbook knowledge.
+After a statement that comes from a source, cite it like this: [S1]. Never cite a source for something it does not say. Do not state numbers, dates or names that you are not sure of. Write in your own words and match the level given in the material.`
+: `${a.base === 'book' ? 'Base it on the book pages below, with the same notation and terms as the book. Write in your own words: never copy whole sentences. Explain what the book passes over quickly'
+: a.base === 'paper' ? 'Base it on the pages of the research papers below, with their notation. Explain it so that a student can follow who is not from the field. Separate clearly what the authors show from what they only claim, and name limits and assumptions. Write in your own words. Explain what the paper takes for granted'
+: a.base === 'video' ? 'Base it on the notes of the video below, with the same notation and terms as the speaker. The times in the notes only say where something is in the video. Explain what the speaker passes over quickly'
+: 'Base it on the lecture pages below, with the same notation and terms as the lecturer. Explain what the slides only hint at'}: why something works, how the steps follow, when to use it.`} If you add something important that is not in the material, begin that paragraph with "${a.lang === 'de' ? 'Ergänzung:' : 'Extra:'}".`
+const CITED = `The material also has SOURCES marked S1, S2 and so on, from open encyclopedias, textbooks and websites. Use them to go deeper than the pages: background, reasons, further examples, applications. Some may not fit: ignore those. The notation of the pages comes first.
+After a statement that comes from a source, cite it like this: [S1]. Never cite a source for something it does not say. Write in your own words, never copy sentences.`
 
 const SECTIONS = ['IDEA', 'EXPLANATION', 'FORMULAS', 'EXAMPLE', 'MISTAKES', 'CARDS']
 
@@ -324,22 +344,57 @@ text of the solution
 ...
 === END ===`
 
+  const long = a.depth === 'full' || a.depth === 'deep' ? DEPTHS[a.depth] : null
+  const WISH = 'If the material has a WISH OF THE STUDENT, follow it as far as it concerns the content.'
+  if (a.mode === 'lesson' && long && a.stage === 'plan') return `You plan one chapter of a university self-study course: "${a.title}". ${SAFE}
+The chapter will be long and thorough, like a real lecture. It is written in several parts, one after the other, and you decide what each part covers. You do not write the text itself.
+${a.pages ? `The material lists the pages of the lecture with numbers like #7. The parts must cover everything on them that teaches something: go through the pages one by one and give each to the part where it belongs. A page can belong to two parts. Only pages for organisation, titles or repetition may be skipped.` : 'There are no lecture pages. Cover what a good university course would teach about this.'}
+
+- Divide the chapter into ${long.range} parts. Each has one clear subject that fills ${long.words} words, and needs only what came before it.
+- Say precisely what a part covers: the definitions, derivations, algorithms, cases and examples, by name, so that nothing is forgotten or explained twice.
+- Go beyond the ${a.pages ? 'slides' : 'basics'} where it helps to understand: the reason behind a definition, a derivation that is only hinted at, a comparison with alternatives, limits, an application.
+- Do not plan parts for a summary, a list of formulas, exercises or typical mistakes: these come on their own afterwards.
+- ${WISH}
+
+Answer with these lines only, titles in ${language}:
+PART | title of 2 to 7 words | what it covers, in 1 to 3 sentences | ${a.pages ? '#1-#4, #9' : '-'} | English search phrase of 1 to 5 words that finds the best encyclopedia or textbook article for this part${a.pages ? '\nSKIP | #1, #30' : ''}`
+
+  if (a.mode === 'lesson' && long && a.stage === 'part') return `You write one part of a long chapter of a university self-study course. The chapter is "${a.title}". ${SAFE}
+The material has the plan of the whole chapter, and says which part to write now. Write only this one, completely.
+
+${BASIS(a)}
+${a.web ? CITED : ''}
+How to write it:
+- ${long.words} words. Use the whole length: a student should understand the subject from this text alone, without the slides and without another book.
+- ${a.pages ? 'Go through the pages of this part one by one. Every definition, formula, algorithm, example, figure and remark on them that teaches something has to be explained, not only mentioned. Slides are short: write out what the lecturer would say about them.' : 'Explain every definition, method and result that the plan names, not only mention it.'}
+- For each idea: why it is needed, what it is, how it works, and what it looks like in a small concrete case with numbers.
+- Derive results step by step and give the reason for every step. Never write "it is easy to see" or "one can show". If a full proof is too long, give its idea and say so.
+- Say when a method works, when it fails, and what the alternatives are.
+- Connect to the parts before it, and use exactly their notation. Do not repeat what they explain. Do not write an introduction to the chapter or a summary at the end.
+- Text in connected paragraphs, clear and direct. Lists only for real lists. Use #### subheadings.
+- ${WISH}
+Write in ${language}, in Markdown. ${MATHS}
+${a.labels.length ? FIGURE + '\nUse the figures of the pages where they help, and explain in the text what they show.' : 'There are no images, so do not refer to figures.'}
+
+${EXTRAS}
+Use 0 to 2 tips and 0 to 2 visuals in this part.${a.labels.length ? ' If a figure on the pages already shows it, use that figure instead.' : ''}
+
+Answer in exactly this form:
+=== PART ===
+the text, without the title of the part
+=== END ===`
+
   if (a.mode === 'lesson' && Array.isArray(a.only)) {
     const only = SECTIONS.filter(s => a.only!.includes(s)), all = prompt({ ...a, only: undefined })
     // The same task, word for word, and then what is left of it.
     if (only.length && only.length < SECTIONS.length) return `${all}
 
-THIS TIME THE CHAPTER IS ALREADY WRITTEN IN PART. The finished sections are in the material under ALREADY WRITTEN. Do not repeat or change them. Write only these sections, with the same notation, each complete and with its marker, in this order: ${only.join(', ')}. Then write === END ===.`
+THIS TIME THE CHAPTER IS ALREADY WRITTEN IN PART. The finished sections are in the material under ALREADY WRITTEN. Do not repeat or change them. Write only these sections, with the same notation, each complete and with its marker, in this order: ${only.join(', ')}. Then write === END ===.${long && !only.includes('EXPLANATION') ? ' Base them on the finished explanation, which is complete, and cover all of it. ' + WISH : ''}`
     return all
   }
 
   if (a.mode === 'lesson') return `You write one chapter of a self-study course for a university student: "${a.title}". ${SAFE}
-${a.base === 'web' ? `The material contains sources marked S1, S2 and so on. They were found by a search, so some may not fit: ignore those. Rely on the fitting ones, and fill gaps with well-established textbook knowledge.
-After a statement that comes from a source, cite it like this: [S1]. Never cite a source for something it does not say. Do not state numbers, dates or names that you are not sure of. Write in your own words and match the level given in the material.`
-: `${a.base === 'book' ? 'Base it on the book pages below, with the same notation and terms as the book. Write in your own words: never copy whole sentences. Explain what the book passes over quickly'
-: a.base === 'paper' ? 'Base it on the pages of the research papers below, with their notation. Explain it so that a student can follow who is not from the field. Separate clearly what the authors show from what they only claim, and name limits and assumptions. Write in your own words. Explain what the paper takes for granted'
-: a.base === 'video' ? 'Base it on the notes of the video below, with the same notation and terms as the speaker. The times in the notes only say where something is in the video. Explain what the speaker passes over quickly'
-: 'Base it on the lecture pages below, with the same notation and terms as the lecturer. Explain what the slides only hint at'}: why something works, how the steps follow, when to use it.`} If you add something important that is not in the material, begin that paragraph with "${a.lang === 'de' ? 'Ergänzung:' : 'Extra:'}".
+${BASIS(a)}
 Write in ${language}, in Markdown, clear and direct, in short paragraphs. ${MATHS}
 ${a.labels.length ? FIGURE : 'There are no images, so do not refer to figures.'}
 
@@ -348,17 +403,17 @@ Use 1 to 4 tips and 0 to 3 visuals in the whole chapter, in the explanation, the
 
 Use exactly these section markers, each on its own line:
 === IDEA ===
-The core idea in 2 to 4 sentences, understandable without having seen the material.
+The core idea in ${long ? '4 to 7' : '2 to 4'} sentences, understandable without having seen the material.
 === EXPLANATION ===
 The main part, about 600 to 1200 words, with ### subheadings. ${a.labels.length ? 'Use figures from the pages where they help.' : ''}
 === FORMULAS ===
-The formulas to know, each as a bullet: **name**: formula, then what the symbols mean and when it applies.
+${long ? 'All formulas of the chapter that a student has to know, in their order' : 'The formulas to know'}, each as a bullet: **name**: formula, then what the symbols mean and when it applies.
 === EXAMPLE ===
-One typical exam-style example, solved step by step.
+${long ? `${a.depth === 'deep' ? 'Four' : 'Two'} worked examples in rising difficulty, the last one at the level of a hard exam question. For each: a #### heading, the full problem with all data, then the solution step by step with the reason for each step, then how to check the result. They must be different from the examples in the text and together cover the main methods of the chapter.` : 'One typical exam-style example, solved step by step.'}
 === MISTAKES ===
-3 to 6 typical mistakes as bullets, each with how to avoid it.
+${long ? (a.depth === 'deep' ? '8 to 12' : '5 to 8') : '3 to 6'} typical mistakes as bullets, each with how to avoid it${long ? ' and why it is wrong' : ''}.
 === CARDS ===
-6 to 12 self-test questions in this form, without anything else:
+${long ? (a.depth === 'deep' ? '20 to 30' : '12 to 18') : '6 to 12'} self-test questions in this form, without anything else:
 Q: question
 A: short answer
 === END ===`

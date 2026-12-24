@@ -4,9 +4,11 @@ import * as db from './db'
 import { isPractice, problemsOf, pretty, type Problem } from './course'
 import { pdfOf } from './pdf'
 import { readText } from './pdftext'
+import { DEPTHS, partText, readParts, renumber, USUAL, type PartPlan } from './depth'
+import { lookUp } from './web'
 import { cite, coverage, joinLesson, readPlan, readTypeset, sameNumbers, type LessonText } from './parse'
 import { areaOf, assign, CODE, misplaced } from './match'
-import { insertAfter, paragraphs } from './visuals'
+import { cleanVisuals, insertAfter, paragraphs } from './visuals'
 import { importing, separate, unsplit } from './separate'
 import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
@@ -17,7 +19,7 @@ import type { Lang } from './languages'
 import type { By } from './local'
 import { openFile, syncSoon } from './sync'
 import { isVideoNotes, parseVideo, videoDoc } from './video'
-import type { CourseRec, FileRec, LessonRec, PlanRec, Source, Topic, TypesetRec } from './types'
+import type { CourseRec, Depth, FileRec, LessonRec, PlanRec, Source, Topic, TypesetRec } from './types'
 
 /*
  * Writes a course with AI, one request at a time: first the table of contents, then topics and
@@ -137,7 +139,10 @@ export async function stopWriting(courseId: string) { await db.setMeta(`write:${
 export async function writeNow(p: Problem) { first = { courseId: p.file.courseId, problem: p.key }; await writeParts(p.file.courseId, { [kindOf(p.file)]: [p.file.id] }) }
 /** Typesets one sheet, or writes one topic, before anything else. */
 export async function writeSheet(f: FileRec) { first = { courseId: f.courseId, sheet: f.id }; await writeParts(f.courseId, { [kindOf(f)]: [f.id] }) }
-export async function writeTopic(courseId: string, topicId: string) { first = { courseId, topic: topicId }; await writeParts(courseId, { topics: [topicId] }) }
+/** With `more`, this topic gets its own length, and the text goes into what the person wished for. */
+export async function writeTopic(courseId: string, topicId: string, more?: { depth?: Depth; wish?: string }) {
+  if (more) await db.update('plan', courseId, p => ({ ...p!, topics: p!.topics.map(t => { if (t.id !== topicId) return t; const { depth: _d, wish: _w, ...rest } = t; return { ...rest, ...(more.depth ? { depth: more.depth } : {}), ...(more.wish ? { wish: more.wish } : {}) } }), at: Date.now() }))
+  first = { courseId, topic: topicId }; await writeParts(courseId, { topics: [topicId] }) }
 /** True while the text of this problem is still to come. */
 export async function onItsWay(p: Problem): Promise<boolean> {
   const f = p.file
@@ -299,7 +304,7 @@ async function shelf(courseId: string) {
 const current = (t: TypesetRec | undefined, p: Problem, solution: FileRec | null) => !!p.marker.was || (!!t && t.sha === p.file.sha && (!t.area || t.area === areaOf(p.file, p.index)) && t.solutionSha === (solution?.sha ?? '') && !t.half)
 
 /** Topics that the person wants written again. `at` names the text that is to be replaced, so a newer one ends the wish. */
-export interface How { by: By; /** Missing: the server chooses. */ model?: string }
+export interface How { by: By; /** Missing: the server chooses. */ model?: string; /** Missing: as chosen for the topic or course. */ depth?: Depth; /** What the new text should go into. */ wish?: string }
 type Again = Record<string, { at: number; failed?: boolean; how?: How }>
 const againOf = async (courseId: string) => (await db.meta<Again>(`again:${courseId}`)) ?? {}
 async function setAgain(courseId: string, topicId: string, a: Again[string] | null) { const { [topicId]: _, ...rest } = await againOf(courseId); await db.setMeta(`again:${courseId}`, a ? { ...rest, [topicId]: a } : rest) }
@@ -307,9 +312,16 @@ const wanted = (again: Again, topicId: string, l: LessonRec | undefined) => !!l 
 /** Has a topic written again. The old text stays until the new one is there. */
 export async function writeAgain(courseId: string, topicId: string, how?: How) {
   const l = await db.get('lesson', `${courseId}/${topicId}`)
-  if (l) await setAgain(courseId, topicId, { at: l.at, ...(how ? { how } : {}) })
+  // Whoever only tries again means the same length and wish as before. The model may have been the problem, so that is free again.
+  const was = (await againOf(courseId))[topicId]?.how, keep = !how && was && (was.depth || was.wish) ? { by: was.by, depth: was.depth, wish: was.wish } : how
+  if (l) await setAgain(courseId, topicId, { at: l.at, ...(keep ? { how: keep } : {}) })
   if (how?.by === 'cloud' && !hasLocal()) await db.update('course', courseId, c => { const { by: _, ...rest } = c!; return rest })
   await writeTopic(courseId, topicId)
+}
+/** Has several topics written again in another length, one after the other. */
+export async function writeAllAgain(courseId: string, topicIds: string[], how: How) {
+  for (const id of topicIds) { const l = await db.get('lesson', `${courseId}/${id}`); if (l) await setAgain(courseId, id, { at: l.at, how }) }
+  await writeParts(courseId, { topics: topicIds })
 }
 export async function keepText(courseId: string, topicId: string) { await setAgain(courseId, topicId, null); set({}) }
 /** Earlier versions hid the text of a topic before a new one was written. Brings it back. */
@@ -326,11 +338,12 @@ export async function swapText(courseId: string, topicId: string) {
   await db.setMeta(`earlier:${id}`, now); await db.put('lesson', { ...was, at: Date.now() })
   await setAgain(courseId, topicId, null); set({}); syncSoon()
 }
-export interface TopicState { /** A new text was asked for. */ again: '' | 'wanted' | 'failed'; on: boolean; now: boolean; /** The end of the text is missing. */ cut: boolean; /** The AI gave up on it for now. */ gaveUp: boolean; /** There is a hidden text of an earlier version. */ hidden: boolean }
+export interface TopicState { /** A new text was asked for. */ again: '' | 'wanted' | 'failed'; on: boolean; now: boolean; /** The end of the text is missing. */ cut: boolean; /** The AI gave up on it for now. */ gaveUp: boolean; /** Long topics: how many of its steps are done. */ steps?: [number, number]; /** There is a hidden text of an earlier version. */ hidden: boolean }
 export async function topicState(courseId: string, topicId: string): Promise<TopicState> {
   const id = `${courseId}/${topicId}`, l = await db.get('lesson', id), again = await againOf(courseId), mine = l && again[topicId]?.at === l.at ? again[topicId] : null
   const hidden = l ? undefined : (await db.listAll('lesson', courseId)).find(x => x.id === id)
-  return { again: !mine ? '' : mine.failed ? 'failed' : 'wanted', on: await isOn(courseId), now: state.unit === id || state.unit === `again:${id}`, cut: !!l?.missing?.length, gaveUp: ((await failsOf(courseId))[id] ?? 0) >= 3, hidden: !!hidden?.gone && !!hidden.sections?.some(s => s.text) }
+  const d = await draftOf(id), steps = d && (mine ? d.at === l!.at : !!l?.missing?.length || !l) ? stepsOf(d) : undefined
+  return { ...(steps ? { steps } : {}), again: !mine ? '' : mine.failed ? 'failed' : 'wanted', on: await isOn(courseId), now: state.unit === id || state.unit === `again:${id}`, cut: !!l?.missing?.length, gaveUp: ((await failsOf(courseId))[id] ?? 0) >= 3, hidden: !!hidden?.gone && !!hidden.sections?.some(s => s.text) }
 }
 /** Every name that a topic of this course ever had, also of topics that are gone. */
 export async function topicIds(courseId: string): Promise<Set<string>> {
@@ -457,7 +470,7 @@ export async function partsOf(courseId: string): Promise<Parts> {
     const sol = s.solutionOf(f), missing = (p: Problem) => !current(typeset.get(p.key), p, sol), ps = problemsOf(f), chunks = chunksOf(f, sol).filter(c => c.problems.some(missing))
     return part(kind, f.id, pretty(f.name), ps.filter(p => !missing(p)).length, ps.length, u.startsWith(`${f.id}#`) || u === `split:${f.id}`, Object.entries(fails).some(([k, n]) => n >= 3 && (k.startsWith(`${f.id}#`))), chunks.length + (unsplit(f) && f.splitTried !== f.sha ? 1 : 0))
   })
-  const topics = plan?.topics ?? [], one = (kind: PartKind, t: Topic, done: boolean, ids: string[]) => part(kind, t.id, t.title, done ? 1 : 0, 1, ids.includes(u), (fails[ids[0]] ?? 0) >= 3, 1)
+  const topics = plan?.topics ?? [], one = (kind: PartKind, t: Topic, done: boolean, ids: string[]) => part(kind, t.id, t.title, done ? 1 : 0, 1, ids.includes(u), (fails[ids[0]] ?? 0) >= 3, kind === 'topics' && course?.by !== 'device' ? DEPTHS[t.depth ?? course?.depth ?? USUAL].requests : 1)
   return { on, scope, planned: !!plan, list: {
     topics: topics.map(t => { const id = `${courseId}/${t.id}`, l = lessons.get(id); return one('topics', t, isFresh(t, l) && !wanted(again, t.id, l), [id, `again:${id}`]) }),
     exercises: sheets('exercises', s.sheets), exams: sheets('exams', s.exams),
@@ -535,6 +548,8 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
     if (again) await setAgain(course.id, topic.id, null)
   }
   if ((how?.by ?? course.by) === 'device') return save({ ...(await lessonHere(course, topic, label => set({ label }))), images: [], extras: true, from: pagesKey(topic) })
+  const depth = how?.depth ?? topic.depth ?? course.depth ?? USUAL, wish = how?.wish ?? topic.wish ?? ''
+  if (depth !== 'short') return writeLong(course, topic, files, depth, wish, again, old, save, how?.model)
   const pages: Source[] = [], text: string[] = []
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)
@@ -547,13 +562,13 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
   const images = pages.length <= MAX ? pages : Array.from({ length: MAX }, (_, i) => pages[Math.floor(i * step)])
   const shots: string[] = []
   for (const i of images) shots.push(await shoot(i, 1000, 0.6))
-  const problems = topic.problems.slice(0, 40).map(k => { const [fileId, id] = [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1)]; const f = files.find(x => x.id === fileId); return f?.markers.find(m => m.id === id)?.title }).filter(Boolean)
-  const context = [topic.summary, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), web.length ? `SOURCES:\n${web.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}`).join('\n\n')}` : topic.look ? 'No sources were found. Use well-established textbook knowledge only.' : text.length ? 'TEXT OF THE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
-  const base = topic.look && !text.length ? 'web' : text.length && !pages.length ? 'video' : course.from === 'link' ? 'paper' : course.from === 'book' || course.from === 'paper' ? course.from : 'lecture'
+  const problems = titlesOf(topic, files)
+  const context = [topic.summary, ...(wish ? [`WISH OF THE STUDENT: ${wish}`] : []), ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), web.length ? `SOURCES:\n${web.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}`).join('\n\n')}` : topic.look ? 'No sources were found. Use well-established textbook knowledge only.' : text.length ? 'TEXT OF THE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
+  const base = baseOf(course, topic, text.length > 0, pages.length > 0)
   // A chapter that broke off goes on where it stopped, if it was made from the same pages.
   const part = !again && old?.missing?.length && old.from === pagesKey(topic) ? old : null
   let chapter: LessonText | null = part && { sections: part.sections, cards: part.cards, missing: [...part.missing!] }, sources = part?.web ?? [], model = part?.model ?? '', better = false
-  const keep = async () => { if (!better || !chapter) return; const { missing, ...rest } = chapter; await save({ ...rest, ...(base === 'web' ? { web: sources } : {}), images, extras: true, ...(missing.length ? { missing } : {}), from: pagesKey(topic), model }) }
+  const keep = async () => { if (!better || !chapter) return; const { missing, ...rest } = chapter; await save({ ...rest, ...(base === 'web' ? { web: sources } : {}), images, extras: true, depth, ...(missing.length ? { missing } : {}), from: pagesKey(topic), model }) }
   for (let round = 0; round < 2 && (!chapter || chapter.missing.length); round++) {
     const done = chapter, finished = done?.sections.filter(s => !done.missing.includes(s.kind)) ?? [], only = done && finished.length ? done.missing.map(p => p.toUpperCase()) : undefined
     const more = only ? `\n\nALREADY WRITTEN:\n${finished.map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n').replace(/ \[\d+(?:, \d+)*\]/g, base === 'web' ? '' : '$&').slice(0, 40_000)}` : ''
@@ -571,6 +586,96 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
   const whole = !chapter?.missing.length
   if (whole || !again) await keep()
   if (!whole) throw new Error('unfinished lesson')
+}
+
+/** Titles of the problems that students solve after a topic. */
+const titlesOf = (topic: Topic, files: FileRec[]) => topic.problems.slice(0, 40).map(k => { const at = k.indexOf('/'); return files.find(x => x.id === k.slice(0, at))?.markers.find(m => m.id === k.slice(at + 1))?.title }).filter(Boolean)
+const baseOf = (course: CourseRec, topic: Topic, text: boolean, pages: boolean) => (topic.look && !text ? 'web' : text && !pages ? 'video' : course.from === 'link' ? 'paper' : course.from === 'book' || course.from === 'paper' ? course.from : 'lecture')
+
+/*
+ * Long topics take several requests: the plan of the parts, every part, and the rest. Each call of `writeLong` is one of them.
+ * What is done so far is kept on this device, so a pause, a crash or a busy model never costs more than one step.
+ */
+interface Draft { /** What it was made for. Anything else begins anew. */ key: string; at: number; parts: (PartPlan & { text?: string })[]; web: { title: string; url: string }[]; model: string; /** The sections at the end, if they broke off. */ rest?: LessonText }
+const draftOf = async (id: string) => (await db.meta<Draft | null>(`draft:${id}`)) ?? null
+const stepsOf = (d: Draft): [number, number] => [1 + d.parts.filter(p => p.text).length, d.parts.length + 2]
+const REST = ['idea', 'formulas', 'example', 'mistakes', 'cards'] as const
+
+async function writeLong(course: CourseRec, topic: Topic, files: FileRec[], depth: Exclude<Depth, 'short'>, wish: string, again: boolean, old: LessonRec | undefined, save: (l: Omit<LessonRec, 'id' | 'courseId' | 'at'>) => Promise<void>, model?: string) {
+  const id = `${course.id}/${topic.id}`, key = JSON.stringify([pagesKey(topic), depth, wish]), was = await draftOf(id)
+  // A text that is written again belongs to the one it replaces.
+  const d = was && was.key === key && (!again || was.at === old?.at) ? was : null
+  const say = (step: string) => set({ label: `Writing “${topic.title}”, ${step}` })
+  const keep = async (draft: Draft) => {
+    await db.setMeta(`draft:${id}`, draft)
+    // Every step that worked has its own chances to fail.
+    const { [id]: _a, [`again:${id}`]: _b, ...fails } = await failsOf(course.id); await db.setMeta(`fails:${course.id}`, fails)
+  }
+  const pages: { text: string; src?: Source }[] = []
+  for (const s of topic.sources) {
+    const f = files.find(x => x.id === s.fileId)
+    if (!f) continue
+    const doc = await lectureText(f, s.from, s.to), film = isVideoNotes(f)
+    for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) pages.push({ text: `[${film ? 'Video ' : ''}${pretty(f.name)}, ${film ? 'part' : 'page'} ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, 7000)}`, ...(film ? {} : { src: { sha: f.sha, page: p } }) })
+  }
+  const images = pages.flatMap(p => p.src ?? []), base = baseOf(course, topic, pages.length > 0, images.length > 0)
+  const head = [topic.summary, ...(wish ? [`WISH OF THE STUDENT: ${wish}`] : []), ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : [])]
+  const ask = { mode: 'lesson', base, lang: course.lang, title: topic.title, depth, model }
+  /** Draws some pages, evenly spread if there are too many. Returns their numbers too. */
+  const draw = async (all: number[], most: number, width: number) => {
+    const some = all.filter(n => pages[n - 1]?.src), on = some.length <= most ? some : Array.from({ length: most }, (_, i) => some[Math.floor((i * some.length) / most)]), shots: string[] = []
+    for (const n of on) shots.push(await shoot(pages[n - 1].src!, width, 0.65))
+    return { shots, labels: on.map(n => `page #${n}`), at: on.map(n => images.indexOf(pages[n - 1].src!)) }
+  }
+
+  if (!d) {
+    say('planning its parts')
+    // Slides with little text say more as pictures. Otherwise the text is enough to divide them.
+    const thin = pages.flatMap((p, i) => (p.src && p.text.length < 160 ? [i + 1] : [])), pics = thin.length > pages.length / 3 ? await draw(pages.map((_, i) => i + 1), 32, 800) : { shots: [], labels: [] }
+    const room = Math.floor(100_000 / Math.max(1, pages.length)), context = [...head, ...(pages.length ? ['PAGES OF THE LECTURE:', ...pages.map((p, i) => `#${i + 1} ${p.text.slice(0, room)}`)] : []), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...titlesOf(topic, files)].join('\n')
+    await still(course.id)
+    const r = await backend.ai({ ...ask, stage: 'plan', pages: pages.length || undefined, context, labels: pics.labels }, pics.shots), parts = readParts(r.text, pages.length)
+    if (!parts.length) throw new Error('no parts')
+    return keep({ key, at: old?.at ?? 0, parts, web: [], model: r.model })
+  }
+
+  const n = d.parts.findIndex(p => !p.text), done = d.parts.flatMap(p => p.text ?? [])
+  if (n >= 0) {
+    const part = d.parts[n]
+    say(`part ${n + 1} of ${d.parts.length}: ${part.title}`)
+    const web = await lookUp(course, part.look || (pages.length ? '' : topic.look ?? topic.title), `${part.title} ${part.about} ${part.look}`)
+    const pics = await draw(part.pages, 16, 1200)
+    const plan = d.parts.map((p, i) => `${i + 1}. ${p.title}: ${p.about}${i < n ? ' (written)' : i === n ? ' <- WRITE THIS PART NOW' : ' (comes later)'}`)
+    const own = part.pages.length ? ['TEXT OF THE PAGES OF THIS PART:', ...part.pages.map(p => `#${p} ${pages[p - 1]?.text ?? ''}`)].join('\n').slice(0, 70_000) : ''
+    const before = done.join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(/ \[\d+(?:, \d+)*\](?!\()/g, d.web.length ? '' : '$&').slice(-24_000)
+    const request = (found: typeof web) => backend.ai({ ...ask, stage: 'part', pages: part.pages.length || undefined, web: found.length > 0 && base !== 'web', labels: pics.labels,
+      context: [...head, '', 'PLAN OF THE CHAPTER:', ...plan, '', own, ...(found.length ? ['', 'SOURCES:', ...found.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}\n`)] : base === 'web' ? ['No sources were found. Use well-established textbook knowledge only.'] : []), ...(before ? ['', 'WRITTEN SO FAR:', before] : [])].join('\n') }, pics.shots)
+    await still(course.id)
+    let used = web
+    // Models refuse when an answer comes too close to a text on the web. Without the sources there is less of that.
+    const r = await request(web).catch(async e => { if (!web.length || !(e instanceof ApiError) || e.message !== 'refused') throw e; await still(course.id); used = []; return request([]) })
+    const text = partText(r.text, part.title)
+    if (!text) throw new Error('unreadable part')
+    const c = cite([{ kind: 'explanation', text: cleanVisuals(renumber(text, pics.at)) }], used, d.web.map(s => used.find(w => w.url === s.url) ?? { ...s, text: '' }))
+    const next: Draft = { ...d, parts: d.parts.map((p, i) => (i === n ? { ...p, text: c.sections[0].text } : p)), web: c.used.map(s => ({ title: s.title, url: s.url })), model: r.model }
+    await keep(next)
+    // The first parts can be read while the others are written, unless there is a text already.
+    if (!again && (!old || (old.missing?.length && old.depth))) await save({ sections: [{ kind: 'explanation', text: next.parts.flatMap(p => p.text ?? []).join('\n\n') }], cards: [], missing: ['explanation', ...REST], web: next.web, images, extras: true, depth, from: pagesKey(topic), model: r.model })
+    return
+  }
+
+  say('formulas, examples and questions')
+  const text = done.join('\n\n'), have: LessonText = d.rest ?? { sections: [{ kind: 'explanation', text }], cards: [], missing: [...REST] }
+  const ready = have.sections.filter(s => !have.missing.includes(s.kind)).map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n')
+  const context = [...head, 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...titlesOf(topic, files), '', 'ALREADY WRITTEN:', ready.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(/ \[\d+(?:, \d+)*\](?!\()/g, d.web.length ? '' : '$&').slice(0, 130_000)].join('\n')
+  await still(course.id)
+  const r = await backend.ai({ ...ask, context, labels: [], only: have.missing.map(p => p.toUpperCase()) }, []), next = joinLesson({ ...have }, r.text, !!r.cut)
+  if (!next) throw new Error('unreadable lesson')
+  // Pages were not sent along here, so nothing in this answer can point to a figure or a source.
+  next.sections = next.sections.map(s => (s.kind === 'explanation' ? { ...s, text } : { ...s, text: cite([s], []).sections[0].text.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '') }))
+  if (next.missing.length) { if (next.missing.length < have.missing.length) return keep({ ...d, rest: next, model: r.model }); throw new Error('unfinished lesson') }
+  await save({ sections: next.sections, cards: next.cards, ...(d.web.length ? { web: d.web } : {}), images, extras: true, depth, from: pagesKey(topic), model: d.model })
+  await db.setMeta(`draft:${id}`, null)
 }
 
 /** Adds tips and visuals to a topic that is already written. Its text stays word for word. */

@@ -18,6 +18,8 @@ import { clock, forgetWatched, LONGEST, PIECE, piecesOf, readLength, VIDEO, vide
 import { Icon } from './bits'
 import { go, useLive } from './hooks'
 import { HomeButton } from './Main'
+import { detailOf, PickDetail, usualDetail, type Detail } from './Length'
+import { DEPTHS } from '../lib/depth'
 
 const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 ** 2))} MB`
 const plainName = (s: string) => s.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim()
@@ -55,9 +57,10 @@ function Outline({ topics, onChange, places, films }: { topics: DraftTopic[]; on
     {!places && <button type="button" onClick={() => onChange([...topics, { title: '', summary: '', pages: [] }])}><Icon name="plus" size={18} />Add topic</button>}
   </section>
 }
-function Finish({ device, topics, practice, onPractice, extra = 0, blocked, error, label = 'Create course', onGo }: { topics: number; practice: boolean; onPractice?: (v: boolean) => void; device?: boolean; extra?: number; blocked: boolean; error: string; label?: string; onGo: () => void }) {
-  const n = topics * (practice ? 2 : 1) + extra
+function Finish({ detail, onDetail, device, topics, practice, onPractice, extra = 0, blocked, error, label = 'Create course', onGo }: { detail?: Detail; onDetail?: (d: Detail) => void; topics: number; practice: boolean; onPractice?: (v: boolean) => void; device?: boolean; extra?: number; blocked: boolean; error: string; label?: string; onGo: () => void }) {
+  const n = topics * ((detail ? DEPTHS[detail.depth].requests : 1) + (practice ? 1 : 0)) + extra
   return <>
+    {detail && onDetail && <PickDetail value={detail} onChange={onDetail} />}
     {onPractice && <label className="tick"><input type="checkbox" checked={practice} onChange={e => onPractice(e.target.checked)} /><span>Add 5 practice problems with solutions to every topic. AI makes them, and they are marked as such.</span></label>}
     <p className="fine">{device ? 'Uses none of your AI requests. The AI on this device writes while akademiq is open and the screen is on, one topic after the other.' : <>Needs about {n} AI {n === 1 ? 'request' : 'requests'}. AI writes while akademiq is open, and you can start with the first topic as soon as it is there.</>}</p>
     {error && <p className="bad" role="alert">{error}</p>}
@@ -69,23 +72,23 @@ const named = (t: DraftTopic[]) => t.filter(x => x.title.trim()).map(x => ({ ...
 
 export function TopicCourse({ onAccount }: { onAccount: () => void }) {
   const [what, setWhat] = useState(''), [syllabus, setSyllabus] = useState(''), [level, setLevel] = useState<Level>('Bachelor'), [size, setSize] = useState<keyof typeof SIZES>('normal'), [lang, setLang] = useState<Lang>('en')
-  const [plan, setPlan] = useState<{ title: string; topics: DraftTopic[] } | null>(null), [practice, setPractice] = useState(true), [busy, setBusy] = useState(''), [error, setError] = useState('')
+  const [plan, setPlan] = useState<{ title: string; topics: DraftTopic[] } | null>(null), [practice, setPractice] = useState(true), [detail, setDetail] = useState(usualDetail), [busy, setBusy] = useState(''), [error, setError] = useState('')
   const { room, full } = useRoom(), here = useSyncExternalStore(onLocal, localState), [device, setDevice] = useState(false), [can, setCan] = useState(false), by = device && !!here.size
   useEffect(() => { canRun().then(setCan, () => {}) }, [])
   const suggest = async () => { setBusy(by ? 'The AI on this device is planning the topics' : 'AI is planning the topics'); setError(''); try { setPlan(await (by ? suggestHere : suggestTopics)(what, syllabus, level, size, lang)) } catch (e) { setError(problemOf(e)) } setBusy('') }
-  const create = async () => { setBusy('Creating the course'); try { go(`/c/${await createCourse({ title: plan!.title, lang, level, notes: syllabus.trim().slice(0, 4000), from: 'topic', practice: practice && !by, ...(by ? { by: 'device' as const } : {}), topics: named(plan!.topics), files: [] })}`, true) } catch (e) { setError(problemOf(e)); setBusy('') } }
+  const create = async () => { setBusy('Creating the course'); try { go(`/c/${await createCourse({ title: plan!.title, lang, level, notes: syllabus.trim().slice(0, 4000), from: 'topic', practice: practice && !by, ...(by ? { by: 'device' as const } : detail), topics: named(plan!.topics), files: [] })}`, true) } catch (e) { setError(problemOf(e)); setBusy('') } }
   return <Page title="Course from a topic" busy={busy}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full ? <Full room={room} /> : !plan ? <form className="stack" onSubmit={e => { e.preventDefault(); void suggest() }}>
     <label>What do you want to learn?<input autoFocus required={!syllabus.trim()} maxLength={200} value={what} onChange={e => setWhat(e.target.value)} placeholder="For example Kalman filters" /></label>
     <label>Syllabus or list of topics<textarea rows={5} value={syllabus} onChange={e => setSyllabus(e.target.value)} placeholder="Optional: paste a module description or what the exam covers" /><small>If you paste one, the course covers exactly that.</small></label>
     <LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} />
-    {!syllabus.trim() && <label>Length<select value={size} onChange={e => setSize(e.target.value as keyof typeof SIZES)}><option value="short">Short, about 4 topics</option><option value="normal">Normal, about 8 topics</option>{!by && <option value="deep">In depth, about 14 topics</option>}</select></label>}
+    {!syllabus.trim() && <label>Number of topics<select value={size} onChange={e => setSize(e.target.value as keyof typeof SIZES)}><option value="short">Few, about 4</option><option value="normal">Normal, about 8</option>{!by && <option value="deep">Many, about 14</option>}</select></label>}
     {here.size ? <fieldset className="choice"><legend>Who writes it?</legend><label className="tick"><input type="radio" name="by" checked={!device} onChange={() => setDevice(false)} /><span><b>Cloud</b>, more reliable and with practice problems.</span></label><label className="tick"><input type="radio" name="by" checked={device} onChange={() => { setDevice(true); if (size === 'deep') setSize('normal') }} /><span><b>This device ({MODELS[here.size].name})</b>, an experiment. Uses no AI requests. Shorter, and makes more mistakes.</span></label></fieldset>
       : can && <p className="fine">A small AI on this device can write courses too, without using your requests. <a href="#/settings">Turn one on in the settings</a></p>}
     <p className="fine">The text is based on Wikipedia{by ? '' : ' and arXiv'} where {by ? 'it fits' : 'they fit'}, with links to check. You see the topics before anything is written.</p>
     {error && <p className="bad" role="alert">{error}</p>}
     <button className="main">Suggest topics</button></form>
     : <><label>Course name<input value={plan.title} onChange={e => setPlan({ ...plan, title: e.target.value })} /></label><Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} />
-      <Finish device={by} topics={named(plan.topics).length} practice={practice && !by} onPractice={by ? undefined : setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Change what I entered</button></>}</Page>
+      <Finish device={by} detail={by ? undefined : detail} onDetail={setDetail} topics={named(plan.topics).length} practice={practice && !by} onPractice={by ? undefined : setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Change what I entered</button></>}</Page>
 }
 
 type Entry = { key: string } & ({ kind: 'paper'; paper: PaperFile } | { kind: 'video'; info: VideoInfo; notes?: PaperFile })
@@ -97,7 +100,7 @@ const linkError = (e: unknown, kind: 'arxiv' | 'youtube') => {
 /** A course from addresses: YouTube videos and arXiv papers, all through one field. With `courseId` they are added to a course that exists. */
 export function LinkCourse({ onAccount, courseId }: { onAccount: () => void; courseId?: string }) {
   const [items, setItems] = useState<Entry[]>([]), [link, setLink] = useState(''), [level, setLevel] = useState<Level>('Bachelor'), [lang, setLang] = useState<Lang>('en'), [lengths, setLengths] = useState<Record<string, string>>({})
-  const [plan, setPlan] = useState<{ title: string; topics: DraftTopic[]; files: PaperFile[] } | null>(null), [practice, setPractice] = useState(false), [busy, setBusy] = useState(''), [part, setPart] = useState<number | undefined>(), [error, setError] = useState('')
+  const [plan, setPlan] = useState<{ title: string; topics: DraftTopic[]; files: PaperFile[] } | null>(null), [practice, setPractice] = useState(false), [detail, setDetail] = useState(usualDetail), [busy, setBusy] = useState(''), [part, setPart] = useState<number | undefined>(), [error, setError] = useState('')
   const pick = useRef<HTMLInputElement>(null), { room, full, free } = useRoom()
   const own = useLive(async () => ({ course: courseId ? await db.get('course', courseId) : undefined, files: courseId ? (await db.list('file', courseId)).filter(f => !f.deleted).map(f => f.id) : [] }), ['course', 'file'], [courseId])
   const papers = items.flatMap(x => (x.kind === 'paper' ? [x.paper] : [])), videos = items.flatMap(x => (x.kind === 'video' ? [x] : [])), size = papers.reduce((n, p) => n + p.blob.size, 0)
@@ -141,7 +144,7 @@ export function LinkCourse({ onAccount, courseId }: { onAccount: () => void; cou
   const failed = (e: unknown) => { setError(e instanceof Error && e.message === 'nonotes' ? 'AI found nothing to learn in this video.' : e instanceof ApiError && e.message === 'refused' && videos.some(v => !v.notes) ? 'The AI could not open a video. It has to be public, not unlisted, and without an age limit. Remove it or try another one.' : problemOf(e)); setBusy(''); setPart(undefined) }
   const forget = () => videos.forEach(v => void forgetWatched({ ...v.info, seconds: lengthOf(v.info) }))
   const suggest = () => awakeFor(async () => { setError(''); try { const got = await read(); setBusy('AI is planning the topics'); setPlan({ ...(await suggestForPapers(got, level, lang)), files: got }) } catch (e) { failed(e); return } setBusy('') })
-  const create = async () => { setBusy('Creating the course'); try { const id = await createCourse({ title: plan!.title, lang, level, from: videos.length ? 'link' : 'paper', practice, topics: named(plan!.topics), files: plan!.files }); forget(); go(`/c/${id}`, true) } catch (e) { failed(e) } }
+  const create = async () => { setBusy('Creating the course'); try { const id = await createCourse({ title: plan!.title, lang, level, from: videos.length ? 'link' : 'paper', practice, ...detail, topics: named(plan!.topics), files: plan!.files }); forget(); go(`/c/${id}`, true) } catch (e) { failed(e) } }
   const add = () => awakeFor(async () => { setError(''); try { const got = await read(); setBusy('Adding to the course'); await addSources(own!.course!, got); forget(); go(`/c/${courseId}`, true) } catch (e) { failed(e) } })
   if (courseId && own && (!own.course || own.course.deleted)) return <Page title="Add links"><p>This course is not on this device.</p></Page>
   return <Page title={courseId ? 'Add links' : 'Course from links'} busy={busy} part={part} back={courseId && `/c/${courseId}`}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full && !courseId ? <Full room={room} /> : !plan ? <>
@@ -158,7 +161,7 @@ export function LinkCourse({ onAccount, courseId }: { onAccount: () => void; cou
     {size > free && <p className="bad">These papers need {mb(size)}, and {mb(free)} are free.</p>}{error && <p className="bad" role="alert">{error}</p>}
     <button className="main" disabled={!items.length || size > free || open || !!tooLong || (!!courseId && !own?.course)} onClick={() => void (courseId ? add() : suggest())}>{courseId ? 'Add to the course' : 'Suggest topics'}</button></>
     : <><label>Course name<input value={plan.title} onChange={e => setPlan({ ...plan, title: e.target.value })} /></label><Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} places={plan.files.map(p => p.name)} films={plan.files.map(p => (p.mime === VIDEO ? p.doc : null))} />
-      <Finish topics={named(plan.topics).length} practice={practice} onPractice={setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Back to the links</button></>}
+      <Finish detail={detail} onDetail={setDetail} topics={named(plan.topics).length} practice={practice} onPractice={setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Back to the links</button></>}
     <input ref={pick} type="file" multiple accept=".pdf,application/pdf" hidden onChange={e => { void files(e.target.files); e.target.value = '' }} /></Page>
 }
 
@@ -166,7 +169,7 @@ export function LinkCourse({ onAccount, courseId }: { onAccount: () => void; cou
 export function BookCourse({ onAccount, courseId }: { onAccount: () => void; courseId?: string }) {
   const [book, setBook] = useState<{ name: string; blob: Blob; pages: number; chapters: Chapter[]; own?: { course: CourseRec; file: FileRec; plan: PlanRec } } | null>(null)
   const [on, setOn] = useState<Set<number>>(new Set()), [title, setTitle] = useState(''), [level, setLevel] = useState<Level>('Bachelor'), [lang, setLang] = useState<Lang>('en')
-  const [plan, setPlan] = useState<{ topics: DraftTopic[]; found: ReturnType<typeof chapterExercises> } | null>(null), [practice, setPractice] = useState(false), [busy, setBusy] = useState(courseId ? 'Opening the book' : ''), [error, setError] = useState('')
+  const [plan, setPlan] = useState<{ topics: DraftTopic[]; found: ReturnType<typeof chapterExercises> } | null>(null), [practice, setPractice] = useState(false), [detail, setDetail] = useState(usualDetail), [busy, setBusy] = useState(courseId ? 'Opening the book' : ''), [error, setError] = useState('')
   const [row, setRow] = useState({ title: '', from: '', to: '' })
   const pick = useRef<HTMLInputElement>(null), pdf = useRef<Pdf | null>(null), { room, full, free } = useRoom()
   useEffect(() => () => { void pdf.current?.loadingTask.destroy() }, [])
@@ -211,7 +214,7 @@ export function BookCourse({ onAccount, courseId }: { onAccount: () => void; cou
     setBusy(own ? 'Adding the chapters' : 'Creating the course')
     try {
       if (own) { await addChapters(own.course, own.file, named(plan!.topics), plan!.found); go(`/c/${own.course.id}`, true) }
-      else go(`/c/${await createCourse({ title, lang, level, from: 'book', practice, topics: named(plan!.topics), files: [{ name: book!.name, blob: book!.blob }], exercises: plan!.found })}`, true)
+      else go(`/c/${await createCourse({ title, lang, level, from: 'book', practice, ...detail, topics: named(plan!.topics), files: [{ name: book!.name, blob: book!.blob }], exercises: plan!.found })}`, true)
     } catch (e) { setError(problemOf(e)); setBusy('') }
   }
   const count = plan?.found.reduce((n, x) => n + x.markers.filter(m => !m.skip).length, 0) ?? 0, tooBig = !own && !!book && book.blob.size > free
@@ -227,6 +230,6 @@ export function BookCourse({ onAccount, courseId }: { onAccount: () => void; cou
       <button className="main" disabled={!on.size || tooBig} onClick={() => void prepare()}>Continue with {on.size} {on.size === 1 ? 'chapter' : 'chapters'}</button></>
     : <>{!own && <label>Course name<input value={title} onChange={e => setTitle(e.target.value)} /></label>}<Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} places={[book.name]} />
       <p>{count ? `Found ${count} exercises in the book. AI typesets them, and you can solve them like any other problem.` : 'No exercises were found in these pages.'}</p>
-      <Finish topics={named(plan.topics).length} practice={practice} onPractice={own ? undefined : setPractice} extra={plan.found.reduce((n, x) => n + Math.ceil(x.markers.length / 12), 0)} blocked={false} error={error} label={own ? 'Add to the course' : 'Create course'} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Back to the chapters</button></>}
+      <Finish detail={own ? detailOf(own.course) : detail} onDetail={own ? undefined : setDetail} topics={named(plan.topics).length} practice={practice} onPractice={own ? undefined : setPractice} extra={plan.found.reduce((n, x) => n + Math.ceil(x.markers.length / 12), 0)} blocked={false} error={error} label={own ? 'Add to the course' : 'Create course'} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Back to the chapters</button></>}
     <input ref={pick} type="file" accept=".pdf,application/pdf" hidden onChange={e => { void file(e.target.files?.[0]); e.target.value = '' }} /></Page>
 }

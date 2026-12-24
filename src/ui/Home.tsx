@@ -3,6 +3,7 @@ import * as db from '../lib/db'
 import { backend, type User } from '../lib/backend'
 import { awakeFor } from '../lib/awake'
 import { startWriting } from '../lib/writer'
+import { PickDetail, saveDetail, usualDetail } from './Length'
 import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../lib/importer'
 import { isPractice, problemsOf } from '../lib/course'
 import { byOrder } from '../lib/order'
@@ -102,7 +103,7 @@ export function ImportDialog({ files: chosen, into, onClose }: { files: File[]; 
   const [step, setStep] = useState<{ label: string; part: number } | null>(null)
   const [done, setDone] = useState<ImportResult | null>(null)
   const [error, setError] = useState('')
-  const [write, setWrite] = useState(true)
+  const [write, setWrite] = useState(true), [detail, setDetail] = useState(usualDetail)
   const [room, setRoom] = useState<Awaited<ReturnType<typeof backend.limits>> | null>(null)
   const [skip, setSkip] = useState(new Set<string>())
   useEffect(() => { if (backend.signedIn()) backend.limits().then(setRoom, () => {}) }, [])
@@ -114,6 +115,7 @@ export function ImportDialog({ files: chosen, into, onClose }: { files: File[]; 
     setError(''); setMade(target === 'new')
     try {
       const r = await awakeFor(() => importFiles(chosen, courses?.find(c => c.id === target) ?? null, (label, part) => setStep({ label, part }), skip, target === 'new' ? name.trim() : '', write))
+      if (target === 'new' && backend.signedIn()) await saveDetail(r.courseId, detail)
       if (write && backend.signedIn()) await startWriting(r.courseId)
       setDone(r); syncSoon(200)
     } catch (e) { setStep(null); setError(e instanceof Error && e.name === 'QuotaExceededError' ? 'This device has too little free space for the course.' : e instanceof Error ? e.message : String(e)) }
@@ -136,6 +138,7 @@ export function ImportDialog({ files: chosen, into, onClose }: { files: File[]; 
       {full && <p className="note">{`Your account has room for ${room!.limit.courses} ${room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to add this one, or choose a course to update.`}</p>}
       {tight && <div className="stack"><p className={need > free ? 'bad' : 'good'}>{need > free ? `This course needs ${MB(need)}, and ${MB(free)} of your ${MB(room!.limit.bytes)} are free.` : `${MB(need)} now. That fits.`}</p>{large.length > 0 && <fieldset><legend>Leave out large files</legend>{large.map(f => <label key={f.path} className="tick"><input type="checkbox" checked={skip.has(f.path)} onChange={() => { const s = new Set(skip); if (!s.delete(f.path)) s.add(f.path); setSkip(s) }} /><span>{f.path.split('/').pop()} ({MB(f.size)})</span></label>)}</fieldset>}</div>}
       {!full && backend.signedIn() ? <label className="tick"><input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} /><span>{isNew ? 'Write the course with AI: explain every topic and typeset all problems.' : 'Let AI add the new content to the topics and typeset new problems.'} The files are sent to the free AI models for this.</span></label> : !full && <p>Sign in first if you want AI to write the course from these files. You can also do that later.</p>}
+      {isNew && !full && write && backend.signedIn() && <PickDetail value={detail} onChange={setDetail} />}
       <button className="main" disabled={full || (tight && need > free)} onClick={() => void run()}>{isNew ? 'Create course' : 'Add to course'}</button>
     </>}
     {working && <div role="status"><div className="meter"><i style={{ width: `${step.part * 100}%` }} /></div><p className="clip">{step.label}</p><p>Keep the app open until this finishes.</p></div>}
