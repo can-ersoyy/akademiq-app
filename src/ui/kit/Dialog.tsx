@@ -19,13 +19,13 @@ function useStill() {
 }
 
 /** A question or a set of choices in front of the page. On phones it stands at the bottom, within reach of the thumb. It is open as long as it is rendered. */
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   useStill()
   return <Base.Root open modal="trap-focus" onOpenChange={on => { if (!on) onClose() }}>
     <Base.Portal>
       <Base.Backdrop className="dialog-back" />
       <Base.Viewport className="dialog-view">
-        <Base.Popup className="dialog" data-dialog aria-modal="true">
+        <Base.Popup className={'dialog' + (wide ? ' wide' : '')} data-dialog aria-modal="true">
           <header className="dialog-head"><Base.Title>{title}</Base.Title><IconButton label="Close" icon="close" onClick={onClose} /></header>
           <div className="dialog-in">{children}</div>
         </Base.Popup>
