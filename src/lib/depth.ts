@@ -7,7 +7,7 @@ import { onlyWords } from './visuals'
  */
 export const DEPTHS: Record<Depth, { name: string; about: string; parts: number; range: string; words: string; requests: number; /** Fewer parts than this are a mistake of the model, and fewer words in a part are too few. */ least: number; fewest: number }> = {
   short: { name: 'Short', about: 'An overview of the main ideas', parts: 0, range: '', words: '', requests: 1, least: 0, fewest: 0 },
-  full: { name: 'Full', about: 'A real lecture in 3 or 4 parts, with worked examples', parts: 3, range: '3 or 4', words: '700 to 1100', requests: 5, least: 3, fewest: 480 },
+  full: { name: 'Regular', about: 'A real lecture in 3 or 4 parts, with worked examples', parts: 3, range: '3 or 4', words: '700 to 1100', requests: 5, least: 3, fewest: 480 },
   deep: { name: 'In depth', about: 'Every slide worked through in 6 to 8 parts, with derivations and more examples', parts: 7, range: '6 to 8', words: '900 to 1400', requests: 10, least: 6, fewest: 620 },
 }
 /** What is written if nobody chose anything. */
