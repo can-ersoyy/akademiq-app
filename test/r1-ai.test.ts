@@ -542,6 +542,15 @@ describe('simpler wording', () => {
     const r = (await post('ai', { mode: 'simplify', lang: 'en', title: 'Chapter 1', labels: [], context: 'PASSAGE: hard words' }, FRIEND)).body
     expect(r.text).toBe('Easier words.'); expect(await used()).toBe(1); expect(r.model).toBeTruthy()
   })
+  it('writes a passage anew, and only with a passage and a wish that is not empty', async () => {
+    up = () => gem('$\\frac{a}{b}$')
+    const passage = { v: 3, mode: 'rework', fix: 'latex', lang: 'en', title: 'Chapter 1', labels: [], context: 'PASSAGE:\n$\\frac{a}{b$' }
+    const r = (await post('ai', passage, FRIEND)).body
+    expect(r.text).toBe('$\\frac{a}{b}$'); expect(await used()).toBe(1)
+    expect((await post('ai', { ...passage, context: '' }, FRIEND)).body.error).toBe('request')
+    expect((await post('ai', { ...passage, fix: 'own', question: ' ' }, FRIEND)).body.error).toBe('request')
+    expect(await used()).toBe(1)
+  })
   it('an unknown mode is still refused', async () => {
     expect((await post('ai', { mode: 'simpler', lang: 'en', title: 't', labels: [] }, FRIEND)).body.error).toBe('request')
   })

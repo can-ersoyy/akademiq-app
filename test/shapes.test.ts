@@ -35,7 +35,7 @@ describe('every task', () => {
     const look = (s: any): void => { if (s.anyOf) return s.anyOf.forEach(look); if (s.type === 'object') { expect(s.additionalProperties).toBe(false); expect(s.required).toEqual(Object.keys(s.properties)); Object.values(s.properties).forEach(look) } if (s.type === 'array') look(s.items) }
     look(shape.schema); expect(words).not.toMatch(/={2,}|```|TITLE:|^[A-Z]+ \|/m); expect(words).toContain('JSON object'); expect(JSON.stringify(shape.schema).length).toBeLessThan(6000); expect(words).not.toMatch(/or \$ on their own/)
   })
-  it('hints, solutions and the chat stay plain text', () => { for (const mode of ['hint', 'solve', 'explain', 'simplify', 'chat'] as const) expect(shapeOf(ask({ mode }))).toBeNull() })
+  it('hints, solutions and the chat stay plain text', () => { for (const mode of ['hint', 'solve', 'explain', 'simplify', 'rework', 'chat'] as const) expect(shapeOf(ask({ mode }))).toBeNull() })
 })
 
 const proof = { kind: 'proof', title: 'Why |x| works', text: 'Step $|a|$.' }, words = { kind: 'text', text: '#### Head\nText $|x|$.' }

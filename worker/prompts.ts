@@ -4,7 +4,9 @@ import { formatPlotPromptSpec } from '../src/lib/visuals'
 import { DEPTHS } from '../src/lib/depth'
 import type { Depth } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'split' | 'explain' | 'simplify' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'split' | 'explain' | 'simplify' | 'rework' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+/** What is to be done with a selected passage. own: what the student writes. */
+export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
   base?: 'lecture' | 'web' | 'book' | 'paper' | 'video';
@@ -16,7 +18,11 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   problem?: boolean;
   /** What to draw. */
   kind?: 'plot' | 'diagram';
-  /** What the student asks in the chat. */
+  /** What should happen to the selected passage. */
+  fix?: Fix;
+  /** The passage is from an official sheet or a task, so its meaning is fixed. */
+  exact?: boolean;
+  /** What the student asks in the chat, or wants to have changed in a passage. */
   question?: string;
   /** How the chat helps: direct, guided or socratic. */
   style?: string;
@@ -50,6 +56,7 @@ export function piecesOf<T>(a: Ask, images: T[], room = WRITING.has(a.mode) ? 16
   if (a.mode === 'hint' && Array.isArray(a.earlier) && a.earlier.length) p.push({ text: `MATERIAL: hints the student already has, oldest first:\n${a.earlier.slice(-6).map((h, i) => `${i + 1}. ${String(h).slice(0, 800)}`).join('\n')}` })
   images.forEach((image, i) => p.push({ text: `IMAGE ${i + 1}: ${String(a.labels[i]).slice(0, 80)}` }, { image }))
   if (a.mode === 'chat') p.push({ text: `THE QUESTION OF THE STUDENT, answer this:\n${String(a.question ?? '').slice(0, 5000)}` })
+  if (a.mode === 'rework' && a.question) p.push({ text: `WHAT THE STUDENT WANTS TO HAVE CHANGED IN THE PASSAGE:\n${String(a.question).slice(0, 1000)}` })
   return p
 }
 
@@ -143,6 +150,12 @@ YOUR ANSWER is one JSON object in the given schema, and nothing else. ${RULE} In
 ${shape.ask}${OWN_LANGUAGE.has(a.mode) ? '' : `\nWrite all titles and texts in ${languageName(a.lang)}.`}`
 }
 
+const REWORK: Record<Fix, string> = {
+  latex: 'Repair the LaTeX and the Markdown, so that every formula is shown correctly. Work out from the text around it what a broken formula was meant to say. Change no words and no meaning.',
+  clarify: 'Make it clearer: say what is meant step by step, in simple and precise words, and add the reason or the step in between that is missing. It may get somewhat longer.',
+  again: 'Write it better, with the same content and about the same length. Check every statement and calculation, and correct what is wrong.',
+  own: 'Do what the student wants to have changed, which is given at the end. Apart from that, keep the content.',
+}
 const SECTIONS = ['IDEA', 'EXPLANATION', 'FORMULAS', 'EXAMPLE', 'MISTAKES', 'CARDS']
 
 export function prompt(a: Ask): string {
@@ -223,6 +236,19 @@ Write in ${language}, in Markdown, without a heading and without a preamble. ${M
 - Answer with the easier passage only, without heading, introduction or comment.${a.problem ? `
 - The passage belongs to a problem that the student still has to solve. Change the words, never the task, and give nothing of the solution away.` : ''}
 Write in ${language}, in Markdown.`
+
+  if (a.mode === 'rework') return `A university student is reading a course text that was written by AI, and selected one passage in it that is not good yet. Write only this passage anew. Your answer is put into the text exactly where the passage stands now. ${SAFE}
+The material gives the passage and the text before and after it.
+
+What to do: ${REWORK[a.fix ?? 'again'] ?? REWORK.again}${a.fix !== 'own' && a.question ? ' Also do what the student wants to have changed, which is given at the end.' : ''}
+
+- Answer with the new passage only: no introduction, no comment, no quotation marks, no code block around it. Never repeat or change the text before or after it.
+- It has to read on smoothly from the text before and into the text after. A part of a sentence stays a part of a sentence, a formula stays a formula, and items of a list or rows and cells of a table keep their form.
+- Use the notation and terms of the text around it. Keep references like [1] and figures like ![...](fig:...) exactly as they are.
+- If the formula program reported errors, they are in the material. Its rules are those of KaTeX: use only commands that KaTeX knows, and close every bracket, environment and $ sign.
+- If there is an earlier attempt that did not help, do it in another way.${a.exact ? `
+- The passage belongs to the text of a problem or its official solution. Never change the task, a number, a condition or a result, and add nothing that gives a solution away.` : ''}
+Keep the language of the passage, which usually is ${language}. ${MATHS}`
 
   if (a.mode === 'chat') return `You are aka, the personal helper for the course "${a.title}" in akademiq, a study app. You are an expert in its subject, and the material shows you the situation of this one student: the place in the course, the screen, the progress, the course itself and the conversation so far. ${SAFE}
 

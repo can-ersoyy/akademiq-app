@@ -34,9 +34,9 @@ const set = (c: Partial<Local>) => { now = { ...now, ...c }; subs.forEach(f => f
 const mark = (what: string) => localStorage.setItem(TRY, what), unmark = () => localStorage.removeItem(TRY)
 export function choose(choice: Choice) { localStorage.setItem(PICK, choice); set({ choice }) }
 /** The kinds of work that both the cloud and an AI on this device can do, each with its own choice. */
-export const TASKS = ['explain', 'simplify', 'draw', 'hint', 'solve', 'practice'] as const
+export const TASKS = ['explain', 'simplify', 'rework', 'draw', 'hint', 'solve', 'practice'] as const
 export type Task = (typeof TASKS)[number]
-export const TASK_NAMES: Record<Task, string> = { explain: 'Explaining terms', simplify: 'Simpler words', draw: 'Drawing terms', hint: 'Hints', solve: 'Solutions', practice: 'Practice problems' }
+export const TASK_NAMES: Record<Task, string> = { explain: 'Explaining terms', simplify: 'Simpler words', rework: 'Fixing passages', draw: 'Drawing terms', hint: 'Hints', solve: 'Solutions', practice: 'Practice problems' }
 const CHOICES = 'akademiq-local-choices'
 const perTask = (): Partial<Record<Task, Choice>> => { try { return JSON.parse(localStorage.getItem(CHOICES) ?? '{}') as Partial<Record<Task, Choice>> } catch { return {} } }
 /** The choice for one kind of work, or '' while it follows the choice above. */

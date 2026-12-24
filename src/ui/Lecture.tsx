@@ -40,7 +40,7 @@ export function Lecture({ course, plan, shown, topic, size, tools, onTopic }: { 
       {name && <div><h2>{name.title}</h2>{lesson && <DepthTag depth={lesson.depth} />}<p className="fine">{name.summary}</p></div>}
       {topic && lesson && <Rewriting course={course} topicId={topic.id} />}
       {topic && d?.id === id && !lesson && <Unwritten course={course} topicId={topic.id} problems={false} />}
-      {lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h3>{HEADINGS[lang][s.kind]}</h3>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${id}/${s.kind}${tongue && '@' + tongue}`} where={{ courseId: course.id, title: name?.title ?? '' }}><Content text={s.text} images={lesson.images} lang={lang} /></Explain></section>)}
+      {lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h3>{HEADINGS[lang][s.kind]}</h3>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${id}/${s.kind}${tongue && '@' + tongue}`} where={{ courseId: course.id, title: name?.title ?? '' }} edit={course.archived || lesson.missing?.length ? undefined : { kind: 'lesson', part: s.kind, id, courseId: course.id, lang: tongue || undefined, title: name?.title ?? '' }}><Content text={s.text} images={lesson.images} lang={lang} /></Explain></section>)}
       {topic && lesson && <a href={`#/c/${course.id}/t/${encodeURIComponent(topic.id)}`}>Open the whole topic</a>}
       {topic && lesson && <WriteAgain course={course} topicId={topic.id} />}
     </div>

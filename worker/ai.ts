@@ -12,7 +12,7 @@ import { readSettings, learnCap, type Level, type Settings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'split', 'explain', 'simplify', 'extras', 'draw', 'translate', 'chat', 'watch']
+export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'split', 'explain', 'simplify', 'rework', 'extras', 'draw', 'translate', 'chat', 'watch']
 type Part = { text: string } | { image: Uint8Array }
 export interface Clip { id: string; from: number; to: number }
 /** Only a checked id and whole seconds go into the address. */
@@ -266,6 +266,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if (!a || typeof a !== 'object' || !MODES.includes(a.mode) || typeof a.title !== 'string' || !Array.isArray(a.labels) || a.labels.length !== images.length || images.length > 64 || images.some(i => i.includes(34) || i.includes(92))) throw new HttpError(400, 'request')
   if (a.exam && !(Number(a.points) > 0 && Number(a.points) <= 1000)) throw new HttpError(400, 'request')
   if (a.mode === 'chat' && (typeof a.question !== 'string' || !a.question.trim())) throw new HttpError(400, 'request')
+  if (a.mode === 'rework' && (typeof a.context !== 'string' || !a.context.trim() || (a.fix === 'own' && (typeof a.question !== 'string' || !a.question.trim())))) throw new HttpError(400, 'request')
   if (a.mode === 'watch' && !goodClip(a.video)) throw new HttpError(400, 'request')
   if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l))) throw new HttpError(400, 'empty')
 

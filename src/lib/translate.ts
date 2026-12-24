@@ -51,6 +51,37 @@ const collect = (go: (f: Change) => unknown): string[] => { const out: string[] 
 /** Fingerprint of the pieces of an original. */
 export function mark(texts: string[]): string { let a = 5381, b = 52711; for (const c of texts.join('\u0000')) { const n = c.codePointAt(0)!; a = (a * 33) ^ n; b = (b * 31 + n) | 0 } return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}` }
 
+/** The pieces of one saved text, as its translations know them. */
+export function textsOf(r: LessonRec | TypesetRec): { texts: string[]; sig: string } { const texts = collect(f => ('sections' in r ? change.lesson(r, f) : change.typeset(r, f))); return { texts, sig: mark(texts) } }
+/** One part of a translated text as it is shown, and where in it each piece stands. */
+export function piecesIn<R extends LessonRec | TypesetRec>(r: R, texts: (string | null)[], part: (r: R) => string): { text: string; pieces: { i: number; start: number; end: number }[] } {
+  let n = 0
+  const f: Change = s => { const i = n++; return `\uE000${i}\uE002${texts[i] ?? s}\uE001` }
+  const marked = part(('sections' in r ? change.lesson(r, f) : change.typeset(r, f)) as R), pieces: { i: number; start: number; end: number }[] = []
+  let text = ''
+  for (const s of marked.split(/(\uE000\d+\uE002|\uE001)/)) { const m = /^\uE000(\d+)/.exec(s); if (m) pieces.push({ i: Number(m[1]), start: text.length, end: 0 }); else if (s === '\uE001') pieces[pieces.length - 1].end = text.length; else text += s }
+  return { text, pieces }
+}
+/**
+ * Carries a translation over to an original in which one place changed. Pieces before and after it stay. Where only
+ * formulas changed, the translation gets the new ones. Otherwise the piece is shown in the original.
+ */
+export function followEdit(have: (string | null)[], old: string[], now: string[]): (string | null)[] {
+  let a = 0, b = 0
+  while (a < Math.min(old.length, now.length) && old[a] === now[a]) a++
+  while (b < Math.min(old.length, now.length) - a && old[old.length - 1 - b] === now[now.length - 1 - b]) b++
+  const same = old.length === now.length, words = (s: string) => s.replace(FIXED, '\uE000')
+  return now.map((s, i) => {
+    if (i < a) return have[i] ?? null
+    if (i >= now.length - b) return have[i - now.length + old.length] ?? null
+    let t = same ? have[i] ?? null : null
+    if (t === null || words(old[i]) !== words(s)) return null
+    const from = guard(old[i]).parts, to = guard(s).parts
+    for (let k = 0; k < from.length; k++) if (from[k] !== to[k]) { if (t.split(from[k]).length !== 2) return null; t = t.replace(from[k], () => to[k]) }
+    return t
+  })
+}
+
 /** Formulas, figures and code are wrapped in tags, so that they can be put back exactly as they were. */
 export function guard(s: string): { text: string; parts: string[] } { const parts: string[] = []; return { text: s.replace(FIXED, m => `<m${parts.push(m)}>${m}</m${parts.length}>`), parts } }
 const bare = (s: string) => s.replace(/\\text\{[^{}]*\}/g, '').replace(/\s+/g, '')
