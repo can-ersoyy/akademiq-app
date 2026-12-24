@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import DOMPurify from 'dompurify'
 import * as db from '../lib/db'
-import { addOut, fileAt, filesFor, markdown, readNotebook, withTexts, type Control, type Out } from '../lib/notebook'
+import { addBlock, addOut, blocksOf, cellsFor, fileAt, filesFor, joinCells, markdown, moveBlock, readNotebook, removeBlock, restoreBlock, withBlocks, writeBlock, type Block, type Cells, type Control, type Out } from '../lib/notebook'
+import { isOwnNotebook, renameNotebook, titleOf } from '../lib/notebooks'
 import type { Ask, Tell } from '../lib/notebook.worker'
 import { openFile, syncSoon } from '../lib/sync'
+import { newId } from '../pen/ink'
 import type { FileRec } from '../lib/types'
 import { Icon, Rich } from './bits'
 import { CodeField } from './CodeField'
@@ -11,6 +13,8 @@ import { useLive } from './hooks'
 import './notebook.css'
 
 type Run = 'wait' | 'now' | 'good' | 'bad'
+/** A cell that waits for Python. */
+type Job = { i: string; code: string }
 type Raw = { kind: string; data: any; to: string | null; name?: string; key?: string; width?: number }
 
 /** Puts one message of Python into the list of what a cell shows. What a slider drew goes under that slider. */
@@ -25,9 +29,9 @@ function take(list: Out[], m: Raw): Out[] {
 
 /** Python in the background of this page, for one notebook. It starts with the first cell that is run. */
 function usePython(file: FileRec, files: FileRec[] | undefined) {
-  const [state, setState] = useState(''), [on, setOn] = useState(false), [outs, setOuts] = useState<Record<number, Out[]>>({}), [runs, setRuns] = useState<Record<number, { n: number; is: Run }>>({})
+  const [state, setState] = useState(''), [on, setOn] = useState(false), [outs, setOuts] = useState<Record<string, Out[]>>({}), [runs, setRuns] = useState<Record<string, { n: number; is: Run }>>({})
   const worker = useRef<Worker | null>(null), sent = useRef(new Set<string>()), count = useRef(0), waiting = useRef(new Map<string, Record<string, unknown> | null>())
-  const queue = useRef<{ i: number; code: string }[]>([]), busy = useRef(false), at = useRef(0), life = useRef(0)
+  const queue = useRef<Job[]>([]), busy = useRef(false), at = useRef(''), life = useRef(0)
   const all = useRef(files); all.current = files
   const asked = useRef(new Map<number, (answer: string) => void>()), asks = useRef(0)
 
@@ -93,7 +97,7 @@ function usePython(file: FileRec, files: FileRec[] | undefined) {
     if (waiting.current.has(key)) { waiting.current.set(key, values); return }
     waiting.current.set(key, null); w.postMessage({ do: 'call', key, values } satisfies Ask)
   }
-  const run = (jobs: { i: number; code: string }[]) => {
+  const run = (jobs: Job[]) => {
     start()
     queue.current.push(...jobs.filter(j => !queue.current.some(q => q.i === j.i)))
     setRuns(r => ({ ...r, ...Object.fromEntries(jobs.filter(j => !(busy.current && at.current === j.i)).map(j => [j.i, { n: r[j.i]?.n ?? 0, is: 'wait' as const }])) }))
@@ -112,51 +116,81 @@ function usePython(file: FileRec, files: FileRec[] | undefined) {
 }
 
 export default function Notebook({ file, text }: { file: FileRec; text: string }) {
-  const nb = useMemo(() => readNotebook(text), [text])
-  const files = useLive(async () => (await db.list('file', file.courseId)).filter(f => !f.deleted), ['file'], [file.courseId])
-  const saved = useLive(() => db.get('notebook', file.id), ['notebook'], [file.id])
-  const [mine, setMine] = useState<Record<number, string | null>>({}), [code, setCode] = useState(true), [open, setOpen] = useState(-1), page = useRef<HTMLDivElement>(null)
+  const nb = useMemo(() => readNotebook(text), [text]), own = isOwnNotebook(file), { id, courseId, sha } = file
+  const files = useLive(async () => (await db.list('file', courseId)).filter(f => !f.deleted), ['file'], [courseId])
+  const saved = useLive(async () => ({ rec: await db.get('notebook', id) }), ['notebook'], [id])
+  const [mine, setMine] = useState<Cells>({}), [code, setCode] = useState(true), [open, setOpen] = useState(''), [writing, setWriting] = useState(''), [gone, setGone] = useState<Block | null>(null), page = useRef<HTMLDivElement>(null)
   const python = usePython(file, files)
-  const late = useRef(new Map<number, string | null>()), timer = useRef(0)
+  const late = useRef<Cells>({}), timer = useRef(0), focus = useRef('')
   const keep = useCallback(() => {
     clearTimeout(timer.current)
-    if (!late.current.size) return
-    const at = Date.now(), now = Object.fromEntries([...late.current].map(([i, t]) => [i, { text: t, at }])); late.current.clear()
-    void db.update('notebook', file.id, old => ({ id: file.id, courseId: file.courseId, sha: file.sha, cells: { ...(old?.sha === file.sha ? old.cells : {}), ...now }, at })).then(() => syncSoon())
-  }, [file])
+    const now = late.current
+    if (!Object.keys(now).length) return
+    late.current = {}
+    void db.update('notebook', id, old => ({ id, courseId, sha, cells: joinCells(cellsFor(old, sha), now), at: Date.now() })).then(() => syncSoon())
+  }, [id, courseId, sha])
   useEffect(() => { const hide = () => { if (document.hidden) keep() }; document.addEventListener('visibilitychange', hide); return () => { document.removeEventListener('visibilitychange', hide); keep() } }, [keep])
+  const cells = useMemo(() => joinCells(cellsFor(saved?.rec, sha), mine), [saved, sha, mine]), blocks = useMemo(() => (nb ? blocksOf(nb, cells) : []), [nb, cells])
+  // A new cell is there after it was drawn, and then the person writes in it.
+  useEffect(() => { if (!focus.current) return; const el = page.current?.querySelector<HTMLElement>(focus.current); if (el) { focus.current = ''; el.focus() } })
   if (!nb) return <div className="read"><p className="bad">This notebook is damaged and cannot be read.</p><pre>{text.slice(0, 20000)}</pre></div>
-  const own = (i: number) => (i in mine ? mine[i] : saved?.sha === file.sha ? saved.cells[i]?.text ?? null : null)
-  const textOf = (i: number) => own(i) ?? nb.cells[i].text
-  const edit = (i: number, t: string | null) => { const v = t === nb.cells[i].text ? null : t; setMine(m => ({ ...m, [i]: v })); late.current.set(i, v); clearTimeout(timer.current); timer.current = window.setTimeout(keep, 800) }
-  const heavy = nb.cells.some((c, i) => c.code && /^[ \t]*(?:import|from)[ \t]+(?:torch|torchvision|pytorch_lightning|lightning|tensorflow|keras|jax|cvxopt)\b/m.test(textOf(i)))
-  const codes = nb.cells.flatMap((c, i) => (c.code && textOf(i).trim() ? [i] : [])), working = Object.values(python.runs).some(r => r.is === 'now' || r.is === 'wait')
-  const run = (list: number[]) => { keep(); python.run(list.map(i => ({ i, code: textOf(i) }))) }
-  const onward = (i: number) => { run([i]); page.current?.querySelector<HTMLElement>(`[data-cell="${codes[codes.indexOf(i) + 1]}"] textarea`)?.focus() }
+  // Until then a change could not tell what it is based on.
+  if (!saved) return null
+  const change = (now: Cells, wait = 0) => { setMine(m => joinCells(m, now)); late.current = joinCells(late.current, now); clearTimeout(timer.current); if (wait) timer.current = window.setTimeout(keep, wait); else keep() }
+  const edit = (b: Block, t: string) => change(writeBlock(cells, b, t), 800)
+  const find = (key: string, what: string) => `[data-cell="${CSS.escape(key)}"] ${what}`
+  const add = (index: number, kind: 'code' | 'text') => { const key = 'n' + newId(); setOpen(''); if (kind === 'text') setWriting(key); else setCode(true); focus.current = find(key, 'textarea'); change(addBlock(blocks, cells, index, kind, key)) }
+  const move = (b: Block, by: 1 | -1) => change(moveBlock(blocks, cells, b.key, by))
+  const remove = (b: Block) => { setOpen(''); setWriting(w => (w === b.key ? '' : w)); setGone(b); change(removeBlock(cells, b)) }
+  const done = (b: Block) => { keep(); setWriting(''); focus.current = find(b.key, '.nb-more') }
+  const codes = blocks.filter(b => b.code && b.text.trim()), heavy = codes.some(b => /^[ \t]*(?:import|from)[ \t]+(?:torch|torchvision|pytorch_lightning|lightning|tensorflow|keras|jax|cvxopt)\b/m.test(b.text)), working = Object.values(python.runs).some(r => r.is === 'now' || r.is === 'wait')
+  const run = (list: Block[]) => { keep(); python.run(list.map(b => ({ i: b.key, code: b.text }))) }
+  const above = (i: number) => blocks.slice(0, i).filter(b => codes.includes(b))
+  const onward = (b: Block, i: number) => { run([b]); const next = blocks.slice(i + 1).find(x => x.code); if (next) page.current?.querySelector<HTMLElement>(find(next.key, 'textarea'))?.focus() }
   /** What stands above a cell and was not run yet. Suggestions read it as text. */
-  const above = (i: number) => codes.filter(k => k < i && python.runs[k]?.is !== 'good').map(textOf).join('\n')
+  const before = (i: number) => above(i).filter(b => python.runs[b.key]?.is !== 'good').map(b => b.text).join('\n')
   const save = () => {
-    const now = withTexts(text, new Map(nb.cells.flatMap((_, i) => { const t = own(i); return t === null ? [] : [[i, t] as [number, string]] })))
-    const url = URL.createObjectURL(new Blob([now], { type: file.mime })), a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    const url = URL.createObjectURL(new Blob([withBlocks(text, blocks)], { type: file.mime })), a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
+  const plus = (index: number, where = '') => <><button aria-label={`Add text${where}`} onClick={() => add(index, 'text')}><Icon name="plus" size={16} />Text</button>{nb.python && <button aria-label={`Add code${where}`} onClick={() => add(index, 'code')}><Icon name="plus" size={16} />Code</button>}</>
   return <div className="read notebook-page" ref={page}>
+    {own && <input key={file.name} className="nb-title" aria-label="Title of the notebook" maxLength={120} defaultValue={titleOf(file)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }} onBlur={e => { const t = e.target.value.trim(); if (!t) e.target.value = titleOf(file); else if (t !== titleOf(file)) void renameNotebook(file, t) }} />}
     <div className="nb-bar">{nb.python && codes.length > 0 && (working ? <button onClick={() => python.halt('Stopped. Variables are gone, so run the cells again from the top.')}><Icon name="pause" size={18} />Stop</button> : <button className="main" onClick={() => run(codes)}><Icon name="play" size={18} />Run all</button>)}
       {python.on && !working && <button onClick={() => { python.halt(); python.clear() }}>Restart</button>}
       <button aria-pressed={!code} onClick={() => setCode(!code)}>{code ? 'Hide code' : 'Show code'}</button><button onClick={save}>Save file</button>
-      <span className="nb-state" role="status">{python.state && <>{python.state}{/^Loading/.test(python.state) && <i className="nb-dots" aria-hidden />}</>}</span></div>
+      <span className="nb-state" role="status">{python.state ? <>{python.state}{/^Loading/.test(python.state) && <i className="nb-dots" aria-hidden />}</> : gone && `${gone.code ? 'Code' : 'Text'} deleted.`}</span>
+      {gone && <button onClick={() => { change(restoreBlock(cells, gone)); focus.current = find(gone.key, '.nb-more'); setGone(null) }}>Undo delete</button>}</div>
     {nb.python && heavy && <p className="note"><span>This notebook uses packages that do not run in the browser, such as PyTorch or cvxopt. You can read it here. To run all of it, save the file and upload it in Colab.</span><a className="button" href="https://colab.research.google.com/" target="_blank" rel="noreferrer">Open Colab</a></p>}
     {nb.python ? !python.on && !python.state && <p className="fine">The code runs in this page. The first time, Python and its packages are loaded: about 10 to 50 MB, which then stay on this device. Once it runs, suggestions while you write know your variables.</p> : <p className="fine">Only notebooks in Python can be run here.</p>}
-    <div className="notebook">{nb.cells.map((c, i) => {
-      if (!c.code) return <Prose key={i} text={c.text} pictures={c.pictures} file={file} files={files} />
-      const r = python.runs[i], list = python.outs[i] ?? (own(i) === null ? c.outputs : [])
-      return <section key={i} className={'nb-cell' + (r ? ' is-' + r.is : '')} data-cell={i}>
-        {code && <div className="nb-code">{nb.python && <button className="icon nb-run" aria-label={r?.is === 'now' ? 'Running' : r?.is === 'wait' ? 'Waiting to run' : 'Run this cell'} title="Run (Shift and Enter)" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => run([i])}>{r?.is === 'now' || r?.is === 'wait' ? <i className="nb-dots" /> : <Icon name="play" size={18} />}</button>}
-          <CodeField value={textOf(i)} fixed={!nb.python} live={python.on} words={() => codes.map(textOf)} help={(what, t, at) => python.help(what, t, what === 'mistake' ? '' : above(i), at)} onChange={t => edit(i, t)} onRun={() => run([i])} onNext={() => onward(i)} />
-          {nb.python && <button className="icon nb-more" aria-label="More for this cell" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}><Icon name="more" size={18} /></button>}</div>}
-        {code && open === i && <div className="nb-acts">{codes.some(k => k < i) && <button disabled={working} onClick={() => { setOpen(-1); run(codes.filter(k => k < i)) }}><Icon name="up" size={16} />Run all above</button>}<button disabled={working} onClick={() => { setOpen(-1); run(codes.filter(k => k >= i)) }}><Icon name="down" size={16} />Run this and below</button></div>}
-        {code && own(i) !== null && <button className="text nb-back" onClick={() => edit(i, null)}>Back to the original code</button>}
-        <Outs list={list} onMove={python.send} /></section>
-    })}</div></div>
+    <div className="notebook">{blocks.map((b, i) => {
+      const r = python.runs[b.key], list = python.outs[b.key] ?? (b.changed ? [] : b.outputs), what = b.code ? 'code' : 'text'
+      const more = <button className="icon nb-more" aria-label={`More for this ${what}`} aria-expanded={open === b.key} onClick={() => setOpen(open === b.key ? '' : b.key)}><Icon name="more" size={18} /></button>
+      const acts = open === b.key && <div className="nb-acts">
+        {!b.code && writing !== b.key && <button onClick={() => { setOpen(''); setWriting(b.key) }}><Icon name="pen" size={16} />Edit text</button>}
+        {b.code && nb.python && above(i).length > 0 && <button disabled={working} onClick={() => { setOpen(''); run(above(i)) }}><Icon name="up" size={16} />Run all above</button>}
+        {b.code && nb.python && <button disabled={working} onClick={() => { setOpen(''); run(codes.filter(c => blocks.indexOf(c) >= i)) }}><Icon name="down" size={16} />Run this and below</button>}
+        <button disabled={i === 0} onClick={() => move(b, -1)}><Icon name="up" size={16} />Move up</button><button disabled={i === blocks.length - 1} onClick={() => move(b, 1)}><Icon name="down" size={16} />Move down</button>
+        {plus(i + 1, ' below')}<button className="danger" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => remove(b)}>Delete</button></div>
+      return <section key={b.key} className={'nb-cell' + (b.code && r ? ' is-' + r.is : '')} data-cell={b.key}>
+        {!b.code ? (writing === b.key
+          ? <TextField value={b.text} onChange={t => edit(b, t)} onDone={() => done(b)} more={more} />
+          : <div className="nb-prose" onDoubleClick={e => { if (!(e.target as Element).closest('a,button')) setWriting(b.key) }}>{b.text.trim() ? <Prose text={b.text} pictures={b.pictures} file={file} files={files} /> : <p className="fine">Empty text</p>}<div className="nb-tools"><button className="icon nb-pen" aria-label="Edit this text" title="Edit (or click the text twice)" onClick={() => setWriting(b.key)}><Icon name="pen" size={18} /></button>{more}</div></div>)
+          : code && <div className="nb-code">{nb.python && <button className="icon nb-run" aria-label={r?.is === 'now' ? 'Running' : r?.is === 'wait' ? 'Waiting to run' : 'Run this cell'} title="Run (Shift and Enter)" disabled={r?.is === 'now' || r?.is === 'wait'} onClick={() => run([b])}>{r?.is === 'now' || r?.is === 'wait' ? <i className="nb-dots" /> : <Icon name="play" size={18} />}</button>}
+            <CodeField value={b.text} fixed={!nb.python} live={python.on} words={() => codes.map(c => c.text)} help={(what, t, at) => python.help(what, t, what === 'mistake' ? '' : before(i), at)} onChange={t => edit(b, t)} onRun={() => run([b])} onNext={() => onward(b, i)} />
+            {more}</div>}
+        {(code || !b.code) && acts}
+        {(code || !b.code) && !own && b.original !== null && b.changed && <button className="text nb-back" onClick={() => edit(b, b.original!)}>Back to the original {what}</button>}
+        {b.code && <Outs list={list} onMove={python.send} />}
+        {i < blocks.length - 1 && <div className="nb-between">{plus(i + 1, ' here')}</div>}</section>
+    })}
+      {!blocks.length && <p className="fine">This notebook is empty.</p>}
+      <div className="nb-plus">{plus(blocks.length, ' at the end')}</div></div></div>
+}
+
+/** Writing in a text cell. Everything is kept while it is written, so there is nothing to cancel. */
+function TextField({ value, onChange, onDone, more }: { value: string; onChange: (t: string) => void; onDone: () => void; more: ReactNode }) {
+  return <div className="nb-write"><textarea autoFocus aria-label="Text" rows={3} value={value} placeholder="Write here" onChange={e => onChange(e.target.value)} onKeyDown={e => { if (!e.nativeEvent.isComposing && (e.key === 'Escape' || (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey)))) { e.preventDefault(); e.stopPropagation(); onDone() } }} />
+    <div className="row"><button className="main" onClick={onDone}>Done</button><span className="fine">Markdown, and formulas between $ signs</span><span className="grow" />{more}</div></div>
 }
 
 function Prose({ text, pictures, file, files }: { text: string; pictures: Record<string, string>; file: FileRec; files?: FileRec[] }) {

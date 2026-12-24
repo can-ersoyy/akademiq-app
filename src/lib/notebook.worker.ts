@@ -4,15 +4,15 @@ import kernel from './kernel.py?raw'
 
 // Python itself comes from akademiq, its packages from the public server of the Pyodide project.
 declare const __PYODIDE__: string
-export type Ask = { do: 'run'; id: number; code: string; /** Code of helpers, for the packages that they need. */ also?: string } | { do: 'files'; files: { path: string; data: ArrayBuffer }[] } | { do: 'start'; folder: string } | { do: 'help'; ask: number; what: 'suggest' | 'signature' | 'mistake'; code: string; before: string; line: number; column: number } | { do: 'call'; key: string; values: Record<string, unknown> }
-export type Tell = { state: string } | { id: number; out: string } | { id: number; done: boolean } | { called: string } | { help: number; answer: string } | { broken: string }
+export type Ask = { do: 'run'; id: string; code: string; /** Code of helpers, for the packages that they need. */ also?: string } | { do: 'files'; files: { path: string; data: ArrayBuffer }[] } | { do: 'start'; folder: string } | { do: 'help'; ask: number; what: 'suggest' | 'signature' | 'mistake'; code: string; before: string; line: number; column: number } | { do: 'call'; key: string; values: Record<string, unknown> }
+export type Tell = { state: string } | { id: string; out: string } | { id: string; done: boolean } | { called: string } | { help: number; answer: string } | { broken: string }
 const say = (m: Tell) => (self as unknown as Worker).postMessage(m)
 
 /** Packages in plain Python that Pyodide does not bring along. */
 const PLAIN: Record<string, string> = { seaborn: 'seaborn', plotnine: 'plotnine', control: 'control', beartype: 'beartype', jaxtyping: 'jaxtyping', palmerpenguins: 'palmerpenguins', tabulate: 'tabulate', mlxtend: 'mlxtend', gapminder: 'gapminder' }
 
-let py: PyodideInterface, now = 0
-const owner = new Map<string, number>()
+let py: PyodideInterface, now = ''
+const owner = new Map<string, string>()
 const kernelFn = (name: string) => py.globals.get('__kernel').get(name)
 
 async function start(folder: string) {
@@ -27,9 +27,9 @@ async function start(folder: string) {
   say({ state: '' })
 }
 
-const note = (id: number, text: string) => say({ id, out: JSON.stringify({ kind: 'stream', name: 'note', data: text + '\n' }) })
+const note = (id: string, text: string) => say({ id, out: JSON.stringify({ kind: 'stream', name: 'note', data: text + '\n' }) })
 /** Gets the packages that a cell needs. */
-async function prepare(id: number, code: string) {
+async function prepare(id: string, code: string) {
   const need = JSON.parse(kernelFn('imports')(code)) as { missing: string[]; packages: string[]; no: string }
   if (need.no) note(id, `${need.no} does not run in the browser. Use “Save file” and open the notebook in Colab or Jupyter for this cell.`)
   const names = [...new Set([...need.missing, ...need.packages.map(p => p.split(/[=<>[]/)[0])])]
@@ -68,7 +68,7 @@ self.onmessage = ({ data: m }: MessageEvent<Ask>) => {
       say({ help: m.ask, answer }); return
     }
     if (m.do === 'files') for (const f of m.files) { const path = '/course/' + f.path; py.FS.mkdirTree(path.slice(0, path.lastIndexOf('/'))); py.FS.writeFile(path, new Uint8Array(f.data)) }
-    else if (m.do === 'call') { now = owner.get(m.key) ?? 0; try { kernelFn('call')(m.key, py.toPy(m.values)) } catch (e) { console.warn('akademiq notebook', e) } say({ called: m.key }) }
+    else if (m.do === 'call') { now = owner.get(m.key) ?? ''; try { kernelFn('call')(m.key, py.toPy(m.values)) } catch (e) { console.warn('akademiq notebook', e) } say({ called: m.key }) }
     else {
       now = m.id
       let ok = false

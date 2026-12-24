@@ -4,7 +4,7 @@ import { backend, type User } from '../lib/backend'
 import { awakeFor } from '../lib/awake'
 import { startWriting } from '../lib/writer'
 import { PickDetail, saveDetail, usualDetail } from './Length'
-import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../lib/importer'
+import { importFiles, importSent, readSelection, sameMoodle, type ImportResult, type Sent, type ZipInfo } from '../lib/importer'
 import { isPractice, problemsOf } from '../lib/course'
 import { byOrder } from '../lib/order'
 import { install, useInstall } from '../lib/install'
@@ -87,6 +87,7 @@ const MB = (n: number) => `${Math.round(n / 1024 ** 2)} MB`
 function Options({ onZip }: { onZip: () => void }) {
   return <div className="options">
     <button className="option" onClick={onZip}><b>From a Moodle zip</b><span>Everything from the Download Center at once. Sorted by itself.</span></button>
+    {!android && <a className="option" href="#/receive"><b>From Moodle in Chrome</b><span>A small extension sends the files you choose, also when new ones appear.</span></a>}
     <a className="option" href="#/new/topic"><b>From a topic</b><span>Enter what you want to learn, or paste a syllabus. AI writes the course.</span></a>
     <a className="option" href="#/new/book"><b>From a book</b><span>Choose chapters of a PDF. Its exercises become problems.</span></a>
     <a className="option" href="#/new/link"><b>From a link</b><span>YouTube videos and arXiv papers, also several together. PDFs of papers work too.</span></a>
@@ -96,7 +97,7 @@ function Options({ onZip }: { onZip: () => void }) {
 
 export const ACCEPT = '.zip,.imscc,.pdf,.jpg,.jpeg,.png,.webp,.txt,.md,.ipynb,.docx,.pptx,application/zip,application/pdf,image/*'
 
-export function ImportDialog({ files: chosen, into, onClose }: { files: File[]; into?: CourseRec; onClose: () => void }) {
+export function ImportDialog({ files: chosen, sent, into, onClose, onWork, onDone }: { into?: CourseRec; onClose: () => void; /** While the files are being added. */ onWork?: (on: boolean) => void; onDone?: () => void } & ({ files: File[]; sent?: undefined } | { files?: undefined; sent: Sent })) {
   const [info, setInfo] = useState<(ZipInfo & { moodle: boolean }) | null>(null)
   const [name, setName] = useState('')
   const [target, setTarget] = useState(into?.id ?? 'new')
@@ -108,17 +109,20 @@ export function ImportDialog({ files: chosen, into, onClose }: { files: File[]; 
   const [skip, setSkip] = useState(new Set<string>())
   useEffect(() => { if (backend.signedIn()) backend.limits().then(setRoom, () => {}) }, [])
   const courses = useLive(async () => (await db.list('course')).filter(c => !c.deleted), ['course'], [])
-  useEffect(() => { readSelection(chosen).then(setInfo, e => setError(e.message)) }, [chosen])
-  useEffect(() => { if (into || step || !info?.moodleKey || !courses) return; const same = courses.find(c => c.moodleKey === info.moodleKey); if (same) setTarget(same.id) }, [info, courses, into, step])
+  useEffect(() => {
+    if (sent) { const files = sent.files.map(f => ({ path: f.path, size: f.blob.size })); setInfo({ title: sent.title, moodleKey: sent.moodleKey, stamp: '', size: files.reduce((n, f) => n + f.size, 0), files, moodle: true }) }
+    else readSelection(chosen).then(setInfo, e => setError(e.message))
+  }, [chosen, sent])
+  useEffect(() => { if (into || step || !info?.moodleKey || !courses) return; const same = courses.find(c => sameMoodle(c.moodleKey, info.moodleKey)); if (same) setTarget(same.id) }, [info, courses, into, step])
   const [made, setMade] = useState(false)
   async function run() {
-    setError(''); setMade(target === 'new')
+    setError(''); setMade(target === 'new'); onWork?.(true)
     try {
-      const r = await awakeFor(() => importFiles(chosen, courses?.find(c => c.id === target) ?? null, (label, part) => setStep({ label, part }), skip, target === 'new' ? name.trim() : '', write))
+      const r = await awakeFor(() => { const to = courses?.find(c => c.id === target) ?? null, show = (label: string, part: number) => setStep({ label, part }); return sent ? importSent(sent, to, show, skip, write) : importFiles(chosen, to, show, skip, target === 'new' ? name.trim() : '', write) })
       if (target === 'new' && backend.signedIn()) await saveDetail(r.courseId, detail)
       if (write && backend.signedIn()) await startWriting(r.courseId)
-      setDone(r); syncSoon(200)
-    } catch (e) { setStep(null); setError(e instanceof Error && e.name === 'QuotaExceededError' ? 'This device has too little free space for the course.' : e instanceof Error ? e.message : String(e)) }
+      setDone(r); syncSoon(200); onDone?.()
+    } catch (e) { setStep(null); setError(e instanceof Error && e.name === 'QuotaExceededError' ? 'This device has too little free space for the course.' : e instanceof Error ? e.message : String(e)) } finally { onWork?.(false) }
   }
   const working = step && !done
   const free = room ? Math.max(0, room.limit.bytes - room.used.bytes) : Infinity

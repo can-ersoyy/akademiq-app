@@ -5,11 +5,11 @@ const G = globalThis as any
 G.window ??= G
 const store = new Map<string, string>()
 G.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }
-const server = vi.hoisted(() => ({ bundle: undefined as unknown, pull: async (): Promise<unknown[]> => [] }))
+const server = vi.hoisted(() => ({ pull: async (): Promise<unknown[]> => [] }))
 vi.mock('../src/lib/pdf', () => ({ pdfOf: vi.fn(), loadPdf: vi.fn() }))
-vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, getShare: async () => server.bundle, pull: () => server.pull() } } })
+vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, pull: () => server.pull() } } })
 
-const db = await import('../src/lib/db'), { importShare } = await import('../src/lib/share'), { restoreBackup } = await import('../src/lib/backup'), sync = await import('../src/lib/sync')
+const db = await import('../src/lib/db'), { restoreBackup } = await import('../src/lib/backup'), sync = await import('../src/lib/sync')
 const { merge } = await import('../src/lib/merge'), { cards } = await import('../src/lib/anki')
 
 const course = (title: string, more = {}) => ({ id: 'c', title, lang: 'en' as const, moodleKey: null, createdAt: 1, importedAt: 1, ...more })
@@ -18,11 +18,10 @@ const stroke = (id: string) => ({ id, t: 'pen' as const, c: '#000', w: 4, p: [1,
 const rows = (...list: [string, object][]) => list.map(([kind, data]) => ({ kind, id: (data as { id: string }).id, courseId: 'c', data }))
 
 describe('what comes from outside never replaces what is here', () => {
-  it('a shared course of the same id', async () => {
-    db.openAccount('share' + Math.random())
+  it('a backup of a course with the same id', async () => {
+    db.openAccount('same' + Math.random())
     await db.put('course', course('Mine')); await db.put('file', file('mine.pdf'))
-    server.bundle = { v: 1, rows: rows(['course', course('Theirs')], ['file', file('theirs.pdf')], ['term', { id: 't', courseId: 'c' }]), files: [] }
-    await importShare('k')
+    await restoreBackup({ version: 1, made: '', files: [], rows: rows(['course', course('Theirs')], ['file', file('theirs.pdf')], ['term', { id: 't', courseId: 'c' }]) as never })
     expect((await db.get('course', 'c'))!.title).toBe('Mine'); expect((await db.get('file', 'f'))!.name).toBe('mine.pdf'); expect(await db.get('term', 't')).toBeTruthy()
   })
   it('a backup keeps newer handwriting and brings a deleted course back', async () => {

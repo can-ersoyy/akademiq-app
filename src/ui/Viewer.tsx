@@ -13,6 +13,7 @@ import { Board } from './Study'
 import { Toolbar } from './Toolbar'
 import { isVideoNotes } from '../lib/video'
 import { VideoFile } from './Video'
+import { isNotebook, isOwnNotebook, titleOf } from '../lib/notebooks'
 
 export function Viewer({ courseId, fileId }: { courseId: string; fileId: string }) {
   const file = useLive(() => db.get('file', fileId), ['file'], [fileId])
@@ -24,7 +25,7 @@ export function Viewer({ courseId, fileId }: { courseId: string; fileId: string 
   useEffect(() => { if (file && pdf) wholeFile(file).then(setPages, e => setError(e.message)) }, [file?.sha, pdf])
   if (!file) return null
   return <main className="study viewer">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back" onClick={() => back(`/c/${courseId}/files`, true)}><Icon name="back" /></button><div className="where"><h1>{pretty(file.name)}</h1><span>{file.folder}</span></div><AkaButton courseId={courseId} /></header>
+    <header className="bar"><HomeButton /><button className="icon" aria-label="Back" onClick={() => back(`/c/${courseId}/${isNotebook(file) ? 'notebooks' : 'files'}`, true)}><Icon name="back" /></button><div className="where"><h1>{isOwnNotebook(file) ? titleOf(file) : pretty(file.name)}</h1><span>{file.folder}</span></div><AkaButton courseId={courseId} /></header>
     {pdf && <Toolbar canUndo={h.undo} canRedo={h.redo} onUndo={() => s?.undo()} onRedo={() => s?.redo()} onFit={() => s?.fit()} />}
     {error && <p className="note error">{error}</p>}
     <div className="panes"><section className="pane" style={{ flex: 1 }}>{pdf ? <Board pages={pages} resetKey={file.id} courseId={courseId} onReady={setS} onHistory={setH} /> : <OtherFile file={file} />}</section></div>

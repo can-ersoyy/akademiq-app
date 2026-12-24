@@ -284,8 +284,14 @@ export interface DailyRec { id: string; courseId: string; day: string; problems:
   /** When a topic was last looked at again. This stays from day to day. */
   revised: Record<string, number>; at: number }
 
-/** What the person changed in the cells of a notebook. The id is that of the file, and `sha` the version it belongs to. */
-export interface NotebookRec { id: string; courseId: string; sha: string; cells: Record<string, { text: string | null; at: number }>; at: number }
+/** `text` is null where the text of the file still stands. Text and place have a time each, so that a cell can be written on one device and moved on another. */
+export interface NotebookCell { text: string | null; at: number;
+  /** A cell that the person added. The others are those of the file. */
+  added?: 'code' | 'text';
+  /** Where it stands: the cells of the file have the places 0, 1, 2, and others lie between them. Only counts with `moved`, the time it was put there or deleted. */
+  place?: number; gone?: boolean; moved?: number }
+/** What the person changed in a notebook. The id is that of the file, and `sha` the version it belongs to. Cells of the file go by their number, added ones by an id. */
+export interface NotebookRec { id: string; courseId: string; sha: string; cells: Record<string, NotebookCell>; at: number }
 
 /** `right` are the numbers of the options (of "true": 0 is true, 1 is false), `answer` the result or the words that count. */
 export interface QuizQuestion { type: 'one' | 'many' | 'true' | 'number' | 'word'; q: string; options?: string[]; right?: number[]; answer?: string[]; why: string }

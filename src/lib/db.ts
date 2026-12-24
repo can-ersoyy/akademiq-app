@@ -236,7 +236,7 @@ export async function adoptLocal(): Promise<number> {
   return courses
 }
 /**
- * Takes in records from a backup or a shared course. Nothing that is already here is replaced: what is new is added,
+ * Takes in records from a backup. Nothing that is already here is replaced: what is new is added,
  * handwriting and progress are joined, and a course that was deleted comes back.
  */
 export async function bringIn(list: { kind: Kind; data: any }[]) {

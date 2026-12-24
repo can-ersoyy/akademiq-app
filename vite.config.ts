@@ -35,7 +35,7 @@ export default defineConfig({
       globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2,wasm,ttf,pfb,bcmap,icc}'],
       maximumFileSizeToCacheInBytes: 8e6,
       navigateFallback: 'index.html',
-      navigateFallbackDenylist: [/^\/api\//, /^\/download\//],
+      navigateFallbackDenylist: [/^\/api\//, /^\/download\//, /\.zip$/],
     },
   }), ],
 })

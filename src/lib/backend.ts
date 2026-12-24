@@ -141,7 +141,4 @@ export const backend = {
   async admin(): Promise<any> { return (await call('admin')).json() },
   async adminModels(): Promise<{ models: { id: string; name: string }[]; openrouterToday: any }> { return (await call('admin/models')).json() },
   async adminSet(what: 'settings' | 'user' | 'test', body: object): Promise<any> { return post(`admin/${what}`, body) },
-  /** Puts a course up for a friend, and reads one back. The key is the only way in. */
-  async shareCourse(bundle: unknown): Promise<string> { return (await post('share', bundle)).key },
-  async getShare(key: string): Promise<any> { return (await call(`share/${encodeURIComponent(key)}`)).json() },
 }

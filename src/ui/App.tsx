@@ -15,9 +15,9 @@ import { Admin } from './Admin'
 import { Home } from './Home'
 import { Landing, setStarted, started } from './Landing'
 import { BookCourse, LinkCourse, TopicCourse } from './Create'
-import { Join } from './Join'
 import { Lab } from './Lab'
 import { NewCourse } from './NewCourse'
+import { Receive } from './Receive'
 import { Search } from './Search'
 import { FormulaSheet } from './FormulaSheet'
 import { StorageNote } from './Saved'
@@ -92,8 +92,8 @@ export function App() {
   if (a === 'daily') page = <Daily key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
   if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'link' || id === 'papers' ? LinkCourse : NewCourse; page = <New key={key + id} onAccount={() => setDialog('account')} /> }
+  if (a === 'receive') page = <Receive key={key} />
   if (a === 'lab') page = <Lab />
-  if (a === 'join' && id) page = <Join key={id} courseId={id} onAccount={() => setDialog('account')} />
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
     if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} topicId={topic} onAccount={() => setDialog('account')} />

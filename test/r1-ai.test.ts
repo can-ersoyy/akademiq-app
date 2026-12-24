@@ -509,16 +509,10 @@ describe('what the keys have left', () => {
   })
 })
 
-describe('sharing on the server', () => {
-  it('goes up under a key that cannot be guessed, and comes back without an account', async () => {
-    const up = await call('share', FRIEND, { method: 'POST', body: JSON.stringify({ v: 1, rows: [{ kind: 'course', id: 'c', courseId: 'c', data: { id: 'c', title: 'X' } }], files: [] }) })
-    const { key } = await up.json()
-    expect(up.status).toBe(200); expect(key).toMatch(/^[a-f0-9]{32}$/)
-    const back = await call(`share/${key}`, '')
-    expect(back.status).toBe(200); expect((await back.json()).rows[0].data.title).toBe('X')
-    expect((await call(`share/${'a'.repeat(40)}`, '')).status).toBe(404)
-    expect((await call('share/zz', '')).status).toBe(400)
-  })
+it('courses cannot be shared, and links from before lead nowhere', async () => {
+  expect((await call('share', FRIEND, { method: 'POST', body: '{"rows":[{"kind":"course"}]}' })).status).toBe(404)
+  await env.FILES.put(`share/${'a'.repeat(32)}`, '{}')
+  expect((await call(`share/${'a'.repeat(32)}`, '')).status).toBe(401); expect((await call(`share/${'a'.repeat(32)}`, FRIEND)).status).toBe(404)
 })
 
 describe('marks on the writing', () => {

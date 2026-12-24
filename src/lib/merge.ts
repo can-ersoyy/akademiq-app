@@ -1,4 +1,5 @@
 import { mergeDaily } from './mergeDaily'
+import { addedOnly, joinCells } from './notebook'
 import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind, NotebookRec, QuizRec } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
@@ -46,12 +47,14 @@ export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: an
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
   if (kind === 'quiz') { const a = mine as QuizRec, b = theirs as QuizRec; return { data: { ...b, deleted: a.deleted || b.deleted, tries: [...new Map([...b.tries, ...a.tries].map(t => [t.id, t])).values()].sort((x, y) => x.at - y.at).slice(-50) }, dirty: true } }
   if (kind === 'notebook') {
-    // Each cell keeps its latest text, wherever it was written.
+    // Each cell keeps its latest text and its latest place, wherever they come from.
     const a = mine as NotebookRec, b = theirs as NotebookRec
-    if (a.sha !== b.sha) return { data: a.at >= b.at ? a : b, dirty: a.at >= b.at }
-    const cells = { ...b.cells }
-    for (const [k, c] of Object.entries(a.cells)) if (!cells[k] || c.at >= cells[k].at) cells[k] = c
-    return { data: { ...b, cells, at: Math.max(a.at, b.at) }, dirty: true }
+    if (a.sha !== b.sha) {
+      // Two versions of the file: changes to its cells only fit one of them, but what the person added stays.
+      const [older, newer] = a.at >= b.at ? [b, a] : [a, b], more = addedOnly(older.cells)
+      return { data: { ...newer, cells: joinCells(more, newer.cells) }, dirty: newer === a || Object.keys(more).length > 0 }
+    }
+    return { data: { ...b, cells: joinCells(b.cells, a.cells), at: Math.max(a.at, b.at) }, dirty: true }
   }
   if (kind === 'progress' || kind === 'review') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
   if (kind === 'hint') return { data: { ...theirs, list: [...new Map([...(theirs as HintRec).list, ...(mine as HintRec).list].map(h => [h.id, h])).values()].sort((a, b) => a.at - b.at) }, dirty: true }

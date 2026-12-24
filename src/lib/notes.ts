@@ -9,8 +9,8 @@ import type { FileRec } from './types'
 
 /*
  * What a person adds to a problem besides writing: voice notes, and pictures for the paper. Both are files of the course
- * of the kind "note", so they sync and are backed up like the others, but no list of course files shows them, no AI
- * writes about them, and they are never part of a course that is shared.
+ * of the kind "note", so they sync and are backed up like the others, but no list of course files shows them, and no AI
+ * writes about them.
  */
 export const isNote = (f: FileRec) => f.category === 'note'
 const record = (courseId: string, id: string, name: string, sha: string, blob: Blob, mime: string, more: Partial<FileRec> = {}): FileRec => ({ id, courseId, path: `notes/${id}`, name, folder: 'Notes', order: 2e6, sha, size: blob.size, mime, category: 'note', forId: null, sortedByHand: true, markers: [], bands: [], ...more })

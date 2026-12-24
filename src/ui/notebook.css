@@ -1,8 +1,8 @@
 /* Notebooks: text like a page, code and what it shows in between. */
 .notebook-page { justify-items:stretch; grid-template-columns:minmax(0,1fr); padding-top:0 } .notebook-page>* { width:100%; max-width:860px; justify-self:center }
 .nb-bar { position:sticky; top:0; z-index:3; display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.5rem 0; background:var(--paper); border-bottom:1.5px solid var(--rule) } .nb-state { flex:1 1 auto; color:var(--soft); font-size:.92rem }
-.notebook { grid-template-columns:minmax(0,1fr); gap:1.1rem } .nb-text>img,.nb-plot { max-width:100%; height:auto; justify-self:start } .nb-text>img,.nb-plot,.nb-html svg { background:#fff; border-radius:3px }
-.nb-cell { display:grid; grid-template-columns:minmax(0,1fr); gap:.55rem; min-width:0 }
+.notebook { grid-template-columns:minmax(0,1fr); gap:1.6rem } .nb-text>img,.nb-plot { max-width:100%; height:auto; justify-self:start } .nb-text>img,.nb-plot,.nb-html svg { background:#fff; border-radius:3px }
+.nb-cell { position:relative; display:grid; grid-template-columns:minmax(0,1fr); gap:.55rem; min-width:0 }
 .nb-code { display:grid; grid-template-columns:44px minmax(0,1fr) auto; background:var(--code); border-radius:4px; border-inline-start:3px solid var(--rule) } .nb-code:not(:has(.nb-run)) { grid-template-columns:minmax(0,1fr); padding-inline-start:.8rem } .nb-code:focus-within { border-color:var(--blue) }
 .nb-cell.is-now .nb-code { border-color:var(--gold) } .nb-cell.is-good .nb-code { border-color:var(--green) } .nb-cell.is-bad .nb-code { border-color:var(--red) }
 .nb-run { align-self:start; color:var(--blue); min-height:44px } .nb-run:disabled { opacity:1 }
@@ -27,3 +27,15 @@
 .nb-wrong { position:sticky; left:0; margin:0; padding:0 .9rem .5rem 0; color:var(--red); font-size:.88rem }
 .nb-more { align-self:start; color:var(--soft); width:38px } .nb-acts { display:flex; flex-wrap:wrap; gap:.4rem } .nb-acts button { font-size:.92rem }
 @media (pointer:coarse) { .nb-hints li { min-height:44px } }
+/* Own title, text that can be changed, and new cells. */
+.nb-title { font-size:1.5rem; font-weight:650; border-color:transparent; background:none; padding-inline:0 } .nb-title:is(:hover,:focus) { border-color:var(--rule); padding-inline:.7rem }
+.nb-prose { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.4rem; align-items:start } .nb-prose>p { margin:0; align-self:center } .nb-tools { display:flex; color:var(--soft) } .nb-tools .icon { width:38px }
+.nb-write { display:grid; gap:.5rem } .nb-write textarea { min-height:6rem; field-sizing:content; max-height:70dvh; line-height:1.55 }
+.nb-plus,.nb-between { display:flex; justify-content:center; gap:.5rem }
+.nb-between { position:absolute; z-index:2; top:100%; inset-inline:0; height:1.6rem; align-items:center; opacity:0 } .nb-between:is(:hover,:focus-within) { opacity:1 } .nb-between button { min-height:0; height:1.5rem; padding:0 .6rem; font-size:.82rem }
+/* Fingers cannot hover. There, the menu of each cell has the same buttons. */
+@media (hover:none) { .nb-between { display:none } }
+@media (max-width:760px) { .nb-pen { display:none } }
+/* The list in a course. */
+.nb-list { list-style:none; margin:0; padding:0; display:grid; gap:2px } .nb-list li { display:flex; flex-wrap:wrap; align-items:center; gap:.1rem 1rem; background:var(--paper); padding:.4rem 1rem; min-height:52px } .nb-name { display:flex; align-items:center; gap:.7rem; min-height:44px; min-width:0; color:inherit; text-decoration:none } .nb-name svg { flex:none } .nb-name b { overflow-wrap:anywhere } .nb-name:hover { color:var(--blue) }
+.nb-about { color:var(--soft); font-size:.88rem; overflow-wrap:anywhere; min-width:0 } .nb-own { margin-inline-start:auto; display:flex } .nb-list form { flex:1; min-width:0 } .nb-list form input { flex:1 1 200px; width:auto; min-width:0 } .nb-list .bad { flex:1 0 100% }

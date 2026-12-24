@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "akademiq for Moodle",
+  "version": "1.0.0",
+  "description": "Sends the files of the Moodle course you are looking at to akademiq.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "tabs"],
+  "action": { "default_title": "Send this course to akademiq", "default_popup": "popup.html" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://akademiq.app/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["bridge.js"], "run_at": "document_start" }],
+  "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" }
+}

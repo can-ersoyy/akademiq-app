@@ -1,4 +1,4 @@
-import type { FileRec } from './types'
+import type { FileRec, NotebookCell, NotebookRec } from './types'
 
 /** A notebook (.ipynb) and what its cells need from the course. Running it is the work of notebook.worker.ts. */
 export type Bundle = Record<string, string>
@@ -38,12 +38,76 @@ export function readNotebook(text: string): Notebook | null {
     return { code, text: join(c.source ?? c.input), outputs: code ? (c.outputs ?? []).map(output).filter(Boolean) : [], pictures }
   }) }
 }
-/** The notebook with the person's own text, to save it as a file. */
-export function withTexts(text: string, mine: Map<number, string>): string {
-  const nb = JSON.parse(text)
-  for (const [i, t] of mine) if (nb.cells[i]) { nb.cells[i].source = t.split(/(?<=\n)/); if (nb.cells[i].cell_type === 'code') { nb.cells[i].outputs = []; nb.cells[i].execution_count = null } }
+
+export type Cells = Record<string, NotebookCell>
+/** A cell as it is shown: from the file, with what the person changed, or added by them. */
+export interface Block { key: string; code: boolean; text: string; /** The text in the file. null: the person added this cell. */ original: string | null; changed: boolean; place: number; outputs: Out[]; pictures: Bundle }
+
+/** Joins changes to cells. The later text and the later place of each cell count. At the same time, `now` wins. */
+export function joinCells(old: Cells, now: Cells): Cells {
+  const out = { ...old }
+  for (const [k, n] of Object.entries(now)) {
+    const o = out[k]
+    if (!o) { out[k] = n; continue }
+    const t = n.at >= o.at ? n : o, p = (n.moved ?? 0) >= (o.moved ?? 0) ? n : o, added = n.added ?? o.added
+    out[k] = { text: t.text, at: t.at, ...(added ? { added } : {}), ...(p.moved ? { place: p.place, moved: p.moved, ...(p.gone ? { gone: true } : {}) } : {}) }
+  }
+  return out
+}
+export const addedOnly = (cells: Cells): Cells => Object.fromEntries(Object.entries(cells).filter(([, c]) => c.added))
+/** The changes that fit this version of the file. Cells that the person added fit every version. */
+export const cellsFor = (rec: NotebookRec | undefined, sha: string): Cells => (!rec ? {} : rec.sha === sha ? rec.cells : addedOnly(rec.cells))
+
+/** All cells in their order. */
+export function blocksOf(nb: Notebook, cells: Cells): Block[] {
+  const list: Block[] = nb.cells.flatMap((c, i) => {
+    const m = cells[i]
+    return m?.gone ? [] : [{ key: String(i), code: c.code, text: m?.text ?? c.text, original: c.text, changed: m?.text != null, place: m?.moved ? m.place ?? i : i, outputs: c.outputs, pictures: c.pictures }]
+  })
+  for (const [key, c] of Object.entries(cells)) if (c.added && !c.gone) list.push({ key, code: c.added === 'code', text: c.text ?? '', original: null, changed: true, place: c.place ?? 1e9, outputs: [], pictures: {} })
+  // Two devices can choose the same place. The key then decides, so that both show the same order.
+  return list.sort((a, b) => a.place - b.place || (a.key < b.key ? -1 : 1))
+}
+
+// Each change is a set of cells for `joinCells`. A device whose clock is behind must still be able to change what is there.
+const later = (now: number, was?: number) => Math.max(now, (was ?? 0) + 1)
+const put = (cells: Cells, key: string, place: number, now: number, gone?: boolean): Cells => ({ [key]: { text: null, at: 0, place, moved: later(now, cells[key]?.moved), ...(gone ? { gone } : {}) } })
+/** Puts a cell before the one with this index. Between two places there is not room for ever, so sometimes all get new ones. */
+function placeAt(blocks: Block[], cells: Cells, key: string, index: number, now: number): Cells {
+  const a = blocks[index - 1]?.place, b = blocks[index]?.place, at = a === undefined ? (b === undefined ? 0 : b - 1) : b === undefined ? a + 1 : (a + b) / 2
+  if ((a === undefined || a < at) && (b === undefined || at < b)) return put(cells, key, at, now)
+  const keys = blocks.map(x => x.key); keys.splice(index, 0, key)
+  return Object.assign({}, ...keys.map((k, i) => put(cells, k, i, now)))
+}
+export function writeBlock(cells: Cells, block: Block, text: string, now = Date.now()): Cells {
+  return { [block.key]: { text: text === block.original ? null : text, at: later(now, cells[block.key]?.at) } }
+}
+/** `index` is where it will stand. */
+export function addBlock(blocks: Block[], cells: Cells, index: number, kind: 'code' | 'text', key: string, now = Date.now()): Cells {
+  const placed = placeAt(blocks, cells, key, index, now)
+  return { ...placed, [key]: { ...placed[key], text: '', at: now, added: kind } }
+}
+export function moveBlock(blocks: Block[], cells: Cells, key: string, by: 1 | -1, now = Date.now()): Cells {
+  const i = blocks.findIndex(b => b.key === key), to = i + by
+  return i < 0 || to < 0 || to >= blocks.length ? {} : placeAt(blocks.filter(b => b.key !== key), cells, key, to, now)
+}
+/** Its text stays in the record, so that it can come back. */
+export const removeBlock = (cells: Cells, block: Block, now = Date.now()): Cells => put(cells, block.key, block.place, now, true)
+export const restoreBlock = (cells: Cells, block: Block, now = Date.now()): Cells => put(cells, block.key, block.place, now)
+
+/** The notebook with the cells as the person has them, to save it as a file. */
+export function withBlocks(text: string, blocks: Block[]): string {
+  const nb = JSON.parse(text), home = nb.cells ? nb : nb.worksheets[0], old = home.cells, field = nb.cells ? 'source' : 'input', ids = nb.nbformat > 4 || (nb.nbformat === 4 && nb.nbformat_minor >= 5)
+  home.cells = blocks.map(b => {
+    const code = b.code, was = b.original === null ? { cell_type: code ? 'code' : 'markdown', ...(ids ? { id: b.key } : {}), metadata: {} } : old[Number(b.key)]
+    return b.changed ? { ...was, [code ? field : 'source']: b.text ? b.text.split(/(?<=\n)/) : [], ...(code ? { outputs: [], [nb.cells ? 'execution_count' : 'prompt_number']: null } : {}) } : was
+  })
   return JSON.stringify(nb, null, 1)
 }
+/** The notebook with other texts in some of its cells. */
+export const withTexts = (text: string, mine: Map<number, string>): string => withBlocks(text, blocksOf(readNotebook(text)!, Object.fromEntries([...mine].map(([i, t]) => [i, { text: t, at: 0 }]))))
+/** A notebook with one empty cell. `id` makes the file one of its own: files with the same content are stored only once. */
+export const emptyNotebook = (id: string) => JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: 'python3', display_name: 'Python 3', language: 'python' }, language_info: { name: 'python' }, akademiq: { id } }, cells: [{ cell_type: 'code', id: 'start', metadata: {}, execution_count: null, outputs: [], source: [] }] })
 
 /** Text and pictures of a Markdown cell, in their order. */
 export function markdown(text: string): ({ text: string } | { alt: string; src: string })[] {

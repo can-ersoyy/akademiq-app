@@ -15,6 +15,8 @@ import { findBands, introOf, splitProblems, type DocText } from './split'
 import type { Category, CourseRec, FileRec } from './types'
 
 export interface ZipInfo { title: string; moodleKey: string | null; stamp: string; size: number; files: { path: string; size: number }[] }
+/** Files that somebody else already got, for example the Chrome extension from a Moodle course. */
+export interface Sent { title: string; moodleKey: string; files: { path: string; blob: Blob }[] }
 export interface ImportResult { courseId: string; added: number; changed: number; same: number; moved: number; /** Files the AI did not look at. */ byName?: number }
 
 const SKIP = /(^|\/)(__MACOSX\/|\._|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/
@@ -83,32 +85,38 @@ function videoNote(path: string, page: string): Item {
 }
 const pageOf = (moodleKey?: string | null) => { const [host, id] = moodleKey?.split('/') ?? []; return host && id ? `https://${host}/course/view.php?id=${encodeURIComponent(id)}` : '' }
 
+const extOf = (path: string) => /\.([a-z0-9]{1,5})$/i.exec(path)?.[1].toLowerCase() ?? ''
+const tidy = (path: string) => path.normalize('NFC').replace(/\\/g, '/').split('/').filter(p => p && p !== '..' && p !== '.').join('/')
 async function* unpack(file: Blob, page: string, prefix = '', depth = 0, skip = new Set<string>()): AsyncGenerator<{ item: Item; at: number; of: number }> {
   const list = await entriesOf(file)
   for (let i = 0; i < list.length; i++) {
     const e = list[i]
     if (skip.has(e.filename.normalize('NFC'))) continue
-    const inner = e.filename.normalize('NFC').replace(/\\/g, '/').split('/').filter(p => p && p !== '..' && p !== '.').join('/')
+    const inner = tidy(e.filename)
     if (!inner || (!prefix && /^index\.html$/i.test(inner))) continue
-    const ext = /\.([a-z0-9]{1,5})$/i.exec(inner)?.[1].toLowerCase() ?? ''
     // Not even opened: one lecture recording can be larger than the memory of a phone.
     if (VIDEO.test(inner)) { yield { item: videoNote(prefix + inner, page), at: i, of: list.length }; continue }
-    let blob = await e.getData(new BlobWriter(MIME[ext] ?? 'application/octet-stream'))
-    // Moodle folders arrive as .imscc or as a zip without an ending: unpack those as well.
-    if (depth < 2 && (['zip', 'imscc'].includes(ext) || !MIME[ext])) {
-      const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer())
-      if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && !['docx', 'xlsx', 'pptx', 'jar', 'odt'].includes(ext)) {
-        const folder = prefix + inner.replace(/\.(zip|imscc)$/i, '')
-        const stem = folder.split('/').pop()!
-        let ok = false
-        try { for await (const x of unpack(blob, page, folder + '/', depth + 1)) { ok = true; yield { item: { ...x.item, path: x.item.path.replace(`${folder}/${stem}/`, `${folder}/`) }, at: i, of: list.length } } } catch { ok = false }
-        if (ok) continue
-      }
-    }
-    let mime = blob.type, path = prefix + inner
-    if (ext === 'json' && blob.size < 2e7) { const t = await blob.text(); if (/"nbformat"\s*:/.test(t)) { mime = MIME.ipynb; blob = new Blob([t], { type: mime }); path = path.replace(/\.json$/i, '.ipynb') } }
-    yield { item: { path, blob, mime }, at: i, of: list.length }
+    const blob = await e.getData(new BlobWriter(MIME[extOf(inner)] ?? 'application/octet-stream'))
+    for await (const item of unfold(prefix + inner, blob, page, depth)) yield { item, at: i, of: list.length }
   }
+}
+/** One file of a Moodle course as it is stored: folders that arrive as a zip become their files, notebooks get their ending. */
+async function* unfold(path: string, blob: Blob, page: string, depth = 0): AsyncGenerator<Item> {
+  const ext = extOf(path)
+  // Moodle folders arrive as .imscc or as a zip without an ending: unpack those as well.
+  if (depth < 2 && (['zip', 'imscc'].includes(ext) || !MIME[ext])) {
+    const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer())
+    if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && !['docx', 'xlsx', 'pptx', 'jar', 'odt'].includes(ext)) {
+      const folder = path.replace(/\.(zip|imscc)$/i, '')
+      const stem = folder.split('/').pop()!
+      let ok = false
+      try { for await (const x of unpack(blob, page, folder + '/', depth + 1)) { ok = true; yield { ...x.item, path: x.item.path.replace(`${folder}/${stem}/`, `${folder}/`) } } } catch { ok = false }
+      if (ok) return
+    }
+  }
+  let mime = blob.type
+  if (ext === 'json' && blob.size < 2e7) { const t = await blob.text(); if (/"nbformat"\s*:/.test(t)) { mime = MIME.ipynb; blob = new Blob([t], { type: mime }); path = path.replace(/\.json$/i, '.ipynb') } }
+  yield { path, blob, mime }
 }
 
 const TEXT_FOR = new Set(['exercise', 'exam', 'solution', 'hint'])
@@ -131,8 +139,9 @@ export async function emptyCourse(title: string, info: string, lang: 'de' | 'en'
   return id
 }
 
+interface Arrived { item: Item; part: number; loose: boolean }
 /** All files of the selection. Single files go into a folder of their own, photos become PDFs. */
-async function* collect(files: File[], skip: Set<string>, page: string): AsyncGenerator<{ item: Item; part: number; loose: boolean }> {
+async function* collect(files: File[], skip: Set<string>, page: string): AsyncGenerator<Arrived> {
   for (let i = 0; i < files.length; i++) {
     const f = files[i], share = 1 / files.length
     if (isZip(f)) {
@@ -181,8 +190,44 @@ function guard() { const me = db.account(); return () => { if (db.account() !== 
  */
 export async function importFiles(selection: File[], into: CourseRec | null, step: Step, skip = new Set<string>(), wish = '', ai = true, extra: { info?: string; lang?: 'de' | 'en'; types?: Map<string, Category> } = {}): Promise<ImportResult> {
   step('Opening the files', 0)
-  const same = guard(), info = await readSelection(selection), items: Found[] = [], paths = new Set<string>()
-  for await (const { item, part, loose } of collect(selection, skip, pageOf(into?.moodleKey ?? info.moodleKey))) {
+  const same = guard(), info = await readSelection(selection)
+  const items = await keep(collect(selection, skip, pageOf(into?.moodleKey ?? info.moodleKey)), step, same)
+  const courseId = into?.id ?? (info.moodleKey ? 'c' + (await shortId(info.moodleKey)) : (await unfinished(items)) ?? 'c' + (await shortId(crypto.randomUUID())))
+  return sort(courseId, items, { moodle: info.moodle, moodleKey: info.moodleKey, title: wish || info.title, ai, ...extra }, step, same)
+}
+
+/** Without `www.`: the zip and the address bar do not always name a university the same way. */
+export const sameMoodle = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase().replace(/^www\./, '') === b.toLowerCase().replace(/^www\./, '')
+
+/**
+ * The same for files of a Moodle course that are already here. Often only some of the course is sent: what is there
+ * keeps its place and order, and nothing is moved or taken away.
+ */
+export async function importSent(sent: Sent, into: CourseRec | null, step: Step, skip = new Set<string>(), ai = true): Promise<ImportResult> {
+  step('Opening the files', 0)
+  const same = guard(), items = await keep(open(sent, skip, pageOf(into?.moodleKey ?? sent.moodleKey)), step, same)
+  let courseId = into?.id
+  if (!courseId) {
+    courseId = 'c' + (await shortId(sent.moodleKey))
+    // Somebody who already has this course and still asks for a new one gets a new one.
+    const there = await db.get('course', courseId)
+    if (there && !there.deleted && !(await jobOf(courseId))) courseId = 'c' + (await shortId(crypto.randomUUID()))
+  }
+  return sort(courseId, items, { moodle: true, partial: true, moodleKey: sent.moodleKey, title: sent.title, ai }, step, same)
+}
+async function* open(sent: Sent, skip: Set<string>, page: string): AsyncGenerator<Arrived> {
+  for (const [i, f] of sent.files.entries()) {
+    const path = tidy(f.path), part = i / sent.files.length
+    if (!path || SKIP.test(path) || skip.has(f.path)) continue
+    if (VIDEO.test(path)) { yield { item: videoNote(path, page), part, loose: false }; continue }
+    for await (const item of unfold(path, new Blob([f.blob], { type: MIME[extOf(path)] ?? 'application/octet-stream' }), page)) yield { item, part, loose: false }
+  }
+}
+
+/** Stores the contents of all files. Nothing belongs to a course yet. */
+async function keep(files: AsyncIterable<Arrived>, step: Step, same: () => void): Promise<Found[]> {
+  const items: Found[] = [], paths = new Set<string>()
+  for await (const { item, part, loose } of files) {
     if (paths.has(item.path)) continue
     paths.add(item.path)
     step(item.path.split('/').pop()!, 0.35 * part)
@@ -193,11 +238,13 @@ export async function importFiles(selection: File[], into: CourseRec | null, ste
   }
   if (!items.length) throw new Error('There are no files to add.')
   same()
-  const courseId = into?.id ?? (info.moodleKey ? 'c' + (await shortId(info.moodleKey)) : (await unfinished(items)) ?? 'c' + (await shortId(crypto.randomUUID())))
+  return items
+}
+async function sort(courseId: string, items: Found[], about: About, step: Step, same: () => void): Promise<ImportResult> {
   active.add(courseId)
   try {
     return await alone(courseId, false, async () => {
-      const result = await shelve(courseId, items, { moodle: info.moodle, moodleKey: info.moodleKey, title: wish || info.title, ai, ...extra }, same)
+      const result = await shelve(courseId, items, about, same)
       await finish(courseId, step, same, result)
       return result
     }) as ImportResult
@@ -229,14 +276,16 @@ async function unfinished(items: Found[]): Promise<string | undefined> {
 }
 
 const needsText = (i: Found, g: Guess) => i.mime === 'application/pdf' && (i.loose || TEXT_FOR.has(g.category) || !g.sure)
+/** `partial`: only some files of the course, so they say nothing about the order or place of the others. */
+interface About { moodle: boolean; partial?: boolean; moodleKey: string | null; title: string; ai: boolean; info?: string; lang?: 'de' | 'en'; types?: Map<string, Category> }
 /** Stores the course and its files, sorted by names and folders. A file with a new version keeps the old one until the new one was read. */
-async function shelve(courseId: string, items: Found[], about: { moodle: boolean; moodleKey: string | null; title: string; ai: boolean; info?: string; lang?: 'de' | 'en'; types?: Map<string, Category> }, same: () => void): Promise<ImportResult> {
+async function shelve(courseId: string, items: Found[], about: About, same: () => void): Promise<ImportResult> {
   const known = await db.list('file', courseId), byPath = new Map(known.filter(f => !f.replacedBy).map(f => [f.path, f])), paths = new Set(items.map(i => i.path)), ids = new Set(known.map(f => f.id))
   const have = await db.blobKeys(), cloud = new Set((await db.list('blob')).filter(b => b.parts > 0).map(b => b.id))
   const result: ImportResult = { courseId, added: 0, changed: 0, same: 0, moved: 0 }
   const fresh: FileRec[] = [], moved = new Map<string, Partial<FileRec>>(), left = new Set<string>(), before = await jobOf(courseId)
-  // A Moodle zip brings its own order. Single files go to the end.
-  let order = about.moodle ? 0 : Math.max(-1, ...known.map(f => f.order)) + 1
+  // A Moodle zip brings its own order. Single files, and some files of a course, go to the end.
+  let order = about.moodle && !about.partial ? 0 : Math.max(-1, ...known.map(f => f.order)) + 1
   for (const it of items) {
     const parts = it.path.split('/'), name = parts.pop()!, folder = parts.join('/'), guess = classify(it.path, it.mime === 'application/pdf')
     if (it.loose) {
@@ -245,17 +294,22 @@ async function shelve(courseId: string, items: Found[], about: { moodle: boolean
     }
     let old = byPath.get(it.path)
     // The same file under a new name or in a new folder keeps its problems and handwriting.
-    if (!old) { old = known.find(f => f.sha === it.sha && !f.replacedBy && !paths.has(f.path) && !moved.has(f.id)); if (old) result.moved++ }
+    if (!old) {
+      old = known.find(f => f.sha === it.sha && !f.replacedBy && !paths.has(f.path) && !moved.has(f.id))
+      // Its own place may just not have been sent, so it stays where it is.
+      if (old && about.partial) { result.same++; if (old.deleted) moved.set(old.id, { deleted: false }); continue }
+      if (old) result.moved++
+    }
     // Videos that an earlier version of the app stored stay as they are.
     const stored = !!old && !!it.video && /^video\//.test(old.mime) && (have.has(old.sha) || cloud.has(old.sha))
     if (old && (old.sha === it.sha || stored)) {
-      const at = order++
+      const at = about.partial ? old.order : order++
       if (old.path !== it.path || old.order !== at || old.deleted) moved.set(old.id, { path: it.path, name: old.path === it.path ? old.name : name, folder, order: at, deleted: false })
       if (before?.left.includes(it.path)) left.add(it.path)
       result.same++
       continue
     }
-    if (old) { result.changed++; order++; left.add(it.path); continue }
+    if (old) { result.changed++; if (!about.partial) order++; left.add(it.path); continue }
     let id = 'f' + (await shortId(`${courseId}|${it.path}`))
     while (ids.has(id)) id += 'x'
     ids.add(id)

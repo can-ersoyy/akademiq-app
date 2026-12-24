@@ -8,3 +8,6 @@ import { readFileSync, rmSync } from 'node:fs'
 const { version } = JSON.parse(readFileSync('node_modules/pyodide/package.json', 'utf8'))
 rmSync('public/py', { recursive: true, force: true }); mkdirSync(`public/py/${version}`, { recursive: true })
 for (const f of ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']) cpSync(`node_modules/pyodide/${f}`, `public/py/${version}/${f}`)
+
+// The Chrome extension for Moodle, as a download in the app.
+await import('./scripts/pack-extension.mjs')

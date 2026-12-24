@@ -1,0 +1,12 @@
+:root { --desk:#e6ebf2; --paper:#fff; --ink:#1b2438; --soft:#55607a; --blue:#2340c7; --rule:#cdd5e2; --on:#fff; color-scheme:light dark }
+@media (prefers-color-scheme:dark) { :root { --desk:#161b26; --paper:#1f2635; --ink:#e8ecf5; --soft:#a5afc4; --blue:#9db0ff; --rule:#38425a; --on:#161b26 } }
+* { box-sizing:border-box; margin:0 } [hidden] { display:none !important }
+body { width:380px; background:var(--desk); color:var(--ink); font:15px/1.4 system-ui,sans-serif }
+main { display:grid; gap:12px; padding:16px } h1 { font-size:18px; line-height:1.25; overflow-wrap:anywhere }
+#note:empty { display:none } #pick { display:grid; gap:8px }
+#list { display:grid; gap:12px; max-height:300px; overflow:auto; padding:12px; background:var(--paper); border-radius:4px }
+fieldset { border:0; padding:0; min-width:0; display:grid; gap:4px } legend { padding:0; font-weight:600 }
+.tick { display:flex; gap:8px; align-items:baseline; cursor:pointer } .tick span { min-width:0; overflow-wrap:anywhere } .tick input { flex:none; accent-color:var(--blue) }
+fieldset .part { font-weight:600 } fieldset .tick:not(.part) { padding-left:20px } small { color:var(--soft) }
+button { font:inherit; padding:10px 16px; border:1.5px solid var(--rule); border-radius:4px; background:var(--paper); color:inherit; cursor:pointer } button.main { background:var(--blue); border-color:var(--blue); color:var(--on); font-weight:600 } button:disabled { opacity:.5; cursor:default }
+:focus-visible { outline:3px solid var(--blue); outline-offset:2px } progress { width:100%; accent-color:var(--blue) } #work { display:grid; gap:6px } #label { color:var(--soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }

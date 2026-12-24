@@ -30,7 +30,7 @@ describe('page sizes (H4)', () => {
 
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import * as db from '../src/lib/db'
-import { continueImport, importFiles, matchAll, readSelection } from '../src/lib/importer'
+import { continueImport, importFiles, importSent, matchAll, readSelection, sameMoodle } from '../src/lib/importer'
 import { problemsOf, regionOf } from '../src/lib/course'
 import { importing, separate, unsplit } from '../src/lib/separate'
 import type { DocText, TextLine } from '../src/lib/split'
@@ -215,5 +215,29 @@ describe('videos (H7)', () => {
     moodle(TUM); const zip = await zipOf({ 'index.html': '', 'V/a.mp4': 'film' }), { courseId } = await importFiles([zip], null, () => {}), [f] = await db.list('file', courseId)
     const before = { ...f, sha: 'stored', mime: 'video/mp4', size: 4 }; await db.put('file', before); await db.putBlob('stored', new Blob(['film'])); expect(await importFiles([zip], null, () => {})).toMatchObject({ same: 1, changed: 0 }); expect(await db.get('file', f.id)).toEqual(before)
   })
+})
+describe('files that the Chrome extension got from Moodle', () => {
+  const key = 'www.moodle.tum.de/77', sent = (files: Record<string, string | Blob>, moodleKey = key) => ({ title: 'Lernende Systeme', moodleKey, files: Object.entries(files).map(([path, c]) => ({ path, blob: new Blob([c]) })) })
+  const orders = async () => Object.fromEntries((await db.list('file')).map(f => [f.path, f.order]))
+  it('make a course with sorted files, split problems and matched solutions', async () => {
+    docs.set('v1 ', docs.get('v1')); const r = await importSent(sent({ 'Übung/Blatt 1.pdf': 'v1', 'Übung/Lösung Blatt 1.pdf': 'v1 ', 'Vorlesung/Kapitel 1.pdf': 'l' }), null, () => {}), find = async (n: string) => (await db.list('file')).find(f => f.name === n)!
+    expect(r).toMatchObject({ added: 3, same: 0 }); expect(await db.get('course', r.courseId)).toMatchObject({ title: 'Lernende Systeme', moodleKey: key }); expect((await find('Blatt 1.pdf')).markers.length).toBe(2); expect((await find('Lösung Blatt 1.pdf')).forId).toBe((await find('Blatt 1.pdf')).id); expect((await find('Kapitel 1.pdf')).mime).toBe('application/pdf')
+  })
+  it('go into the course of the zip: only some are sent, and the others keep their order and place', async () => {
+    moodle(TUM); const { courseId } = await importFiles([await zipOf({ 'index.html': '', 'A/a.pdf': 'l1', 'Übung/Blatt 1.pdf': 'v1', 'B/b.pdf': 'l2', 'C/c.pdf': 'l3' })], null, () => {}), course = (await db.get('course', courseId))!, before = await orders()
+    const f = (await db.list('file')).find(f => f.path === 'Übung/Blatt 1.pdf')!; await db.put('ink', ink(`w:${f.id}/2:0`, courseId, 'kernel-work'))
+    const r = await importSent(sent({ 'C/c.pdf': 'l3', 'Übung/Blatt 1.pdf': 'v2', 'D/d.pdf': 'l4', 'Neu/b.pdf': 'l2' }), course, () => {})
+    expect(r).toMatchObject({ courseId, added: 1, changed: 1, same: 2, moved: 0 }); expect(await orders()).toEqual({ ...before, 'D/d.pdf': Math.max(...Object.values(before)) + 1 })
+    const now = (await db.get('file', f.id))!; expect(now.markers.map(m => m.title)).toEqual(['Warm-up', 'Bayes', 'Kernels']); expect(now.markers[2].id).toBe('2'); expect((await db.list('course')).length).toBe(1)
+  })
+  it('a zip becomes its files, a notebook gets its ending, a video a note, and bad paths stay inside', async () => {
+    const zip = await zipOf({ 'x/one.pdf': 'l1', 'two.txt': 'l2' }); await importSent(sent({ 'A/Material.zip': zip, 'A/nb.json': '{"nbformat": 4}', 'A/film.mp4': 'x'.repeat(5000), '../../B/./c.pdf': 'l3' }), null, () => {})
+    expect((await db.list('file')).map(f => [f.path, f.mime]).sort()).toEqual([['A/Material/two.txt', 'text/plain'], ['A/Material/x/one.pdf', 'application/pdf'], ['A/film.mp4', 'text/html'], ['A/nb.ipynb', 'application/x-ipynb+json'], ['B/c.pdf', 'application/pdf']])
+  })
+  it('a new course beside the one that exists is really new, and leaving files out works', async () => {
+    const files = { 'A/a.pdf': 'l1', 'A/b.pdf': 'l2' }, one = await importSent(sent(files), null, () => {}), two = await importSent(sent(files), null, () => {}, new Set(['A/b.pdf']))
+    expect(two.courseId).not.toBe(one.courseId); expect([(await db.list('file', one.courseId)).length, (await db.list('file', two.courseId)).length]).toEqual([2, 1]); await expect(importSent(sent({}), null, () => {})).rejects.toThrow('no files')
+  })
+  it('the zip and the address bar may name the same Moodle with and without www', () => { expect(sameMoodle(key, 'moodle.tum.de/77')).toBe(true); expect(sameMoodle(key, 'moodle.tum.de/78')).toBe(false); expect(sameMoodle(null, null)).toBe(false) })
 })
 it('sorting by hand still matches solutions', () => { const f = (id: string, name: string, category: FileRec['category']): FileRec => ({ id, courseId: 'c', path: name, name, folder: '', order: 0, sha: id, size: 0, mime: '', category, forId: null, markers: [], bands: [] }), l = [f('a', 'Blatt 1.pdf', 'exercise'), f('b', 'Lösung Blatt 1.pdf', 'solution')]; matchAll(l); expect(l[1].forId).toBe('a') })

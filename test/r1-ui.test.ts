@@ -24,7 +24,7 @@ const noted: unknown[][] = []
 vi.mock('../src/lib/log', () => ({ note: (...a: unknown[]) => { noted.push(a) } }))
 vi.mock('../src/lib/pdf', () => ({ pdfOf: vi.fn(), loadPdf: vi.fn() }))
 vi.mock('../src/lib/sync', () => ({ syncSoon() {}, openFile: async () => { throw new Error('a file was opened') }, syncState: () => ({ state: 'idle', note: '', at: 0 }), onSync: () => () => {} }))
-vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, ai: async () => { if (G.usedUp) throw new Error('daily'); return { text: 'Look at part b.', model: 'm' } }, shareCourse: async (b: unknown) => { G.shared = b; return 'a'.repeat(32) }, getShare: async () => { if (!G.shareBundle) throw new Error('notfound'); return G.shareBundle } } } })
+vi.mock('../src/lib/backend', () => { class ApiError extends Error {} return { ApiError, backend: { signedIn: () => true, ai: async () => { if (G.usedUp) throw new Error('daily'); return { text: 'Look at part b.', model: 'm' } } } } })
 vi.mock('../src/lib/tutor', async o => ({ ...(await o<object>()), gather: async () => ({ context: '', images: [], labels: [], saw: [], links: new Map(), brief: '' }) }))
 const PRACTICE_ANSWER = vi.hoisted(() => `=== PROBLEM 1 ===
 TITLE: One step
@@ -286,32 +286,6 @@ describe('marks on the writing', async () => {
     expect(round).toHaveLength(9); expect(round.every(([x, y]) => x > 70 && x < 430 && y > 70 && y < 250)).toBe(true)
     const box = markLine(m('box', [0, 0, 500, 500]))
     expect(box[0][1]).toBeLessThan(30); expect(box[4][0]).toBeGreaterThan(470)
-  })
-})
-
-describe('sharing a course', async () => {
-  const db = await import('../src/lib/db'), { importShare, makeShare } = await import('../src/lib/share')
-  beforeEach(() => { G.shared = undefined; G.shareBundle = undefined })
-  it('goes out without handwriting and results, and comes back into another account', async () => {
-    db.openAccount('first' + Math.random())
-    await db.put('course', { id: 'c', title: 'C', lang: 'en', moodleKey: null, createdAt: 0, importedAt: 0 })
-    await db.put('file', file('f', 1, [], { sha: 's1' }))
-    await db.put('ink', { id: 'w:f/1:0', courseId: 'c', strokes: [{ id: 'x', t: 'pen', c: '#000', w: 4, p: [1, 2, 50] }], removed: [] })
-    await db.put('check', { id: 'k', courseId: 'c', problemId: 'f/1', at: 1, score: 5, good: [], wrong: [], summary: '', model: 'm', official: false })
-    await db.putBlob('s1', new Blob(['PDF']))
-    const key = await makeShare('c')
-    expect(key).toHaveLength(32)
-    expect(G.shared.rows.map((r: any) => r.kind).sort()).toEqual(['course', 'file']); expect(G.shared.files).toHaveLength(1)
-    db.openAccount('second' + Math.random())
-    G.shareBundle = G.shared
-    expect(await importShare(key)).toBe('c')
-    expect(await db.list('ink', 'c')).toEqual([]); expect(await db.list('check', 'c')).toEqual([])
-    expect((await db.get('course', 'c'))?.title).toBe('C'); expect(await db.getBlob('s1')).toBeTruthy()
-  })
-  it('refuses what is not a shared course', async () => {
-    db.openAccount('third' + Math.random())
-    G.shareBundle = { v: 2, rows: [], files: [] }
-    await expect(importShare('k'.repeat(32))).rejects.toThrow('unknown')
   })
 })
 

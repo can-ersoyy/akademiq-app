@@ -10,7 +10,6 @@ import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog, Loading, useFirstSync } from './Home'
 import { go, useLive } from './hooks'
 import { ankiFile, cards } from '../lib/anki'
-import { makeShare } from '../lib/share'
 import { inPoints, link } from './steps'
 import { MakeGroup, MakePart, useParts } from './Generate'
 import { AllLonger } from './Length'
@@ -20,12 +19,13 @@ import { buildMock } from '../lib/mock'
 import { aiError } from '../lib/check'
 import { ExamLink } from './Exam'
 import { Review } from './Review'
+import { Notebooks } from './Notebooks'
 import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
 import { autoStart, repairTexts, separateMissing, writeSheet } from '../lib/writer'
 
-const TABS = [['', 'Topics'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['files', 'Source files'], ['sort', 'Sorting']] as const
+const TABS = [['', 'Topics'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['notebooks', 'Notebooks'], ['files', 'Source files'], ['sort', 'Sorting']] as const
 
 export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const data = useLive(async () => {
@@ -49,7 +49,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const { course, files, progress, checks, exact, plan, lessons, shown } = data
   const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
   const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
-  const has = (t: string) => t === '' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
+  const has = (t: string) => t === '' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'notebooks' ? true : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
   const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
     <header className="bar"><HomeButton /><button className="icon" aria-label="Find in the course" onClick={() => go(`/c/${courseId}/search`)}><Icon name="find" /></button><span className="grow" />{!course.archived && <a className="button" href={`#/c/${courseId}/link`}><Icon name="link" size={18} />Add link</a>}<button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</button><button className="icon" aria-label="Course options" onClick={() => setMenu(true)}><Icon name="more" /></button></header>
@@ -58,7 +58,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {!!course.archived && <section className="note"><span>This course is in the archive.</span><button onClick={() => void archive(courseId, false)}>Bring back</button></section>}
       {!live.length && !plan && <section className="note"><span>This course has no files yet.</span><button className="main" onClick={() => pick.current?.click()}>Add files</button></section>}
       <nav className="tabs" aria-label="Parts of the course">{TABS.filter(([t]) => has(t)).map(([t, name]) => <a key={t} href={`#/c/${courseId}${t ? '/' + t : ''}`} aria-current={active === t ? 'page' : undefined}>{name}</a>)}</nav>
-      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && !course.archived && <WriterPanel course={course} tab={active} />}
+      {(live.length > 0 || plan) && active !== 'sort' && active !== 'files' && active !== 'notebooks' && !course.archived && <WriterPanel course={course} tab={active} />}
       {active === 'review' && <Review courseId={courseId} />}
       {active === '' && plan && !course.archived && <AllLonger course={course} />}
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
@@ -67,6 +67,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {active === '' && course.from === 'book' && <a className="button" href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</a>}
       {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <MockExam course={course} />}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
+      {active === 'notebooks' && <Notebooks courseId={courseId} shown={shown} />}
       {active === 'sort' && real.length > 0 && <Sorting files={real} />}
     </div>
     <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={e => { if (e.target.files?.length) setZip([...e.target.files]); setMenu(false); e.target.value = '' }} />
@@ -158,11 +159,6 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
   const [sure, setSure] = useState(false)
   const [keep, setKeep] = useState('')
   const [note, setNote] = useState('')
-  const [link, setLink] = useState('')
-  const share = async () => {
-    setNote(''); setLink('')
-    try { setLink(`${location.origin}/#/join/${await makeShare(course.id)}`) } catch (e) { setNote((e as Error).message === 'nocourse' ? 'This course is empty.' : 'The course could not be shared. Check your connection.') }
-  }
   const anki = async () => {
     setNote('')
     const [lessons, terms] = await Promise.all([db.list('lesson', course.id), db.list('term', course.id)])
@@ -180,8 +176,6 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
     <label>Language in which AI writes this course<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
     <button onClick={() => go(`/c/${course.id}/sheet`)}>Formula sheet to print</button>
     <button onClick={() => void anki()}>Questions for Anki</button>{note && <p className="fine">{note}</p>}
-    <button onClick={() => void share()}>Share with a friend</button>
-    {link && <><input readOnly aria-label="Share link" value={link} onFocus={e => e.target.select()} /><div className="row"><button onClick={() => void navigator.clipboard.writeText(link)}>Copy link</button></div><p className="fine">Whoever opens the link can add the course, with texts and files, without your handwriting and results.</p></>}
     <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
     <button onClick={() => void archive(course.id, !course.archived).then(() => { onClose(); if (!course.archived) go('/') })}>{course.archived ? 'Bring back from the archive' : 'Move to the archive'}</button>
     {!course.archived && <p className="fine">Archived courses move out of the way, into a section below your courses. Everything in them stays.</p>}

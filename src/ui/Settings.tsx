@@ -8,6 +8,7 @@ import { builtAt, checkNow, updateNow, useVersion } from '../lib/version'
 import { makeBackup, restoreBackup, backupName, type Backup as BackupFile } from '../lib/backup'
 import { install, useInstall } from '../lib/install'
 import { Looks } from './Theme'
+import { MoodleExtension } from './MoodleExtension'
 import { OwnAi } from './OwnAi'
 import { HomeButton } from './Main'
 import { Icon } from './bits'
@@ -65,6 +66,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <section><h2>Pen</h2><PenSettings /></section>
       <section><h2>Version</h2><Version /><p><a href="#/welcome">What akademiq can do</a></p></section>
       <section><h2>Web app</h2><InstallWeb /></section>
+      <section><h2>Moodle in Chrome</h2><MoodleExtension /></section>
       <section><h2>Your own AI</h2><OwnAi /></section>
       <section><h2>AI on this device (experiment)</h2><OnDevice /></section>
       <section><h2>Speech on this device (experiment)</h2><SpeechOn /></section>

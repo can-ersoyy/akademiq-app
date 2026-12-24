@@ -26,6 +26,7 @@
 | Part | Where |
 |---|---|
 | Import: unpack, sort, match solutions, split into problems | `src/lib/importer.ts`, `classify.ts`, `split.ts` (on the device, no AI) |
+| Chrome extension for Moodle: sends chosen files of a course, no zip | `extension/`, packed by `scripts/pack-extension.mjs`; in the app `src/lib/receive.ts`, `src/ui/Receive.tsx` (`#/receive`) |
 | AI course writing: topics, lessons, typeset problems | `src/lib/writer.ts`, `parse.ts`, prompts in `worker/prompts.ts` |
 | Choosing what AI writes: single topics, sheets, practice or tips | `src/ui/Generate.tsx`, scopes in `writer.ts` |
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
@@ -102,7 +103,6 @@ Ideas, not promises. The order inside each group is roughly by value for studyin
 **Courses**
 - [x] Languages written from right to left, such as Arabic
 - [x] Both languages next to each other, paragraph by paragraph
-- [x] Share a course with a friend by link, without handwriting and results
 - [x] Export questions to Anki
 - [x] Download everything as one backup file, and restore it
 - [x] More visuals: function plots with sliders, small data charts, geometric sketches
