@@ -7,6 +7,7 @@ const remote = vi.hoisted(() => ({ push: vi.fn(), pull: vi.fn(async () => [] as 
 vi.mock('../src/lib/backend', () => { class ApiError extends Error { constructor(m: string, public status = 0, public retryAt = 0) { super(m) } } return { ApiError, backend: remote } })
 import { ApiError } from '../src/lib/backend'
 import * as db from '../src/lib/db'
+import { archive, rename } from '../src/lib/archive'
 import { merge } from '../src/lib/merge'
 import { deleteCourse, startSync, syncNow, syncState } from '../src/lib/sync'
 
@@ -114,5 +115,17 @@ describe('files', () => {
     await db.put('course', course('c1')); await db.put('file', file()); await db.put('blob', { id: 's1', size: 9, parts: 1, mime: '' })
     await deleteCourse('c1'); await db.update('course', 'c1', c => ({ ...c!, deleted: false })); await run(me)
     expect(remote.removeFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('managing a course from the list', () => {
+  it('renames, archives and brings back only that course, and tells the server', async () => {
+    const me = fresh(), rows = server()
+    await db.put('course', course('c1', { position: 1, info: 'Mine' }), course('c2')); await run(me)
+    await rename('c1', '  Robotics  '); await rename('c1', '   '); await archive('c1', true)
+    expect(await db.get('course', 'c1')).toMatchObject({ title: 'Robotics', archived: now, position: 1, info: 'Mine' })
+    await run(me); expect(rows.get('course:c1').data).toMatchObject({ title: 'Robotics', archived: now })
+    await archive('c1', false); await run(me)
+    expect(rows.get('course:c1').data).toMatchObject({ title: 'Robotics', archived: 0 }); expect(rows.get('course:c2').data).toEqual(course('c2'))
   })
 })

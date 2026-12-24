@@ -39,3 +39,48 @@ test('a course from the sample sheet, with problems and writing that stays', asy
   // The strokes are back after the reload: they are on this device, without an account.
   await expect.poll(async () => (await page.evaluate(() => indexedDB.databases?.().then(d => d.map(x => x.name).join()))) ?? '').toContain('akademiq-local')
 })
+
+test('a course is renamed, archived, brought back and deleted from the list', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start now' }).first().click()
+  for (const name of ['Robotics', 'Other course']) {
+    await page.goto('/#/new')
+    await page.getByLabel('Course name').fill(name)
+    await page.setInputFiles('input[type=file]', [sample()])
+    await page.getByRole('button', { name: 'Create course' }).click()
+    await expect(page.getByRole('heading', { name })).toBeVisible()
+  }
+  await page.goto('/#/')
+  const card = (name: string) => page.locator('.courses h2', { hasText: name }), options = (name: string) => page.getByRole('button', { name: `Options for ${name}` }), sheet = page.getByRole('dialog')
+  await options('Robotics').click()
+  await expect(page).toHaveURL(/#\/$/)
+  await sheet.getByLabel('Name').fill('Control')
+  await sheet.getByRole('button', { name: 'Rename' }).click()
+  await expect(card('Control')).toBeVisible()
+
+  await options('Control').click()
+  await sheet.getByRole('button', { name: 'Move to the archive' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(card('Control')).toHaveCount(0)
+  await page.getByText('Archive (1)').click()
+  await options('Control').click()
+  await sheet.getByRole('button', { name: 'Bring back from the archive' }).click()
+  await expect(card('Control')).toBeVisible()
+
+  // Deleting asks first, and the safe answer has the focus.
+  await options('Control').click()
+  await sheet.getByRole('button', { name: 'Delete course' }).click()
+  await expect(sheet.getByRole('button', { name: 'Keep course' })).toBeFocused()
+  if (process.env.SHOTS) for (const width of [360, 820]) { await page.setViewportSize({ width, height: 760 }); await page.screenshot({ path: `${process.env.SHOTS}/confirm-${width}.png` }) }
+  await page.keyboard.press('Enter')
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(card('Control')).toBeVisible()
+  if (process.env.SHOTS) for (const width of [360, 820]) { await page.setViewportSize({ width, height: 760 }); await page.screenshot({ path: `${process.env.SHOTS}/list-${width}.png` }) }
+  await options('Control').click()
+  await sheet.getByRole('button', { name: 'Delete course' }).click()
+  await sheet.getByRole('button', { name: 'Delete Control' }).click()
+  await expect(card('Control')).toHaveCount(0)
+  await page.reload()
+  await expect(card('Other course')).toBeVisible()
+  await expect(card('Control')).toHaveCount(0)
+})

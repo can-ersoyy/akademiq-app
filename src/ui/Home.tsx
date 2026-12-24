@@ -11,7 +11,8 @@ import { install, useInstall } from '../lib/install'
 import { onSync, syncNow, syncSoon, syncState } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { Icon, Sheet } from './bits'
-import { CourseGrid, type CourseCard } from './CourseGrid'
+import { CourseGrid, MenuButton, type CourseCard } from './CourseGrid'
+import { CourseMenu } from './CourseMenu'
 import { archive } from '../lib/archive'
 import { shownOf } from '../lib/translate'
 import { MainTop } from './Main'
@@ -36,6 +37,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const pick = useRef<HTMLInputElement>(null)
   const [local, setLocal] = useState(0)
   const [choose, setChoose] = useState(false)
+  const [menu, setMenu] = useState('')
   const how = useInstall(), first = useFirstSync()
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
   const all = useLive(async () => {
@@ -49,6 +51,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
     }))
   }, ['course', 'file', 'progress', 'plan', 'translation'], [user?.id])
   const courses = all?.filter(c => !c.course.archived), old = all?.filter(c => c.course.archived).sort((a, b) => b.course.archived! - a.course.archived!) ?? []
+  const chosen = all?.find(c => c.course.id === menu)
   const take = (f?: FileList | null) => { if (f?.length) setZip([...f]) }
   return <main className={'home' + (drop ? ' dropping' : '')}
     onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); take(e.dataTransfer.files) }}>
@@ -65,21 +68,22 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
       </section>}
       {!!all?.length && <>
         <div className="title-row"><h1>Courses</h1><button className="main" onClick={() => setChoose(true)}><Icon name="plus" />Add course</button></div>
-        {courses!.length ? <CourseGrid list={courses!} /> : <p>All your courses are in the archive.</p>}
-        {old.length > 0 && <Archive list={old} />}
+        {courses!.length ? <CourseGrid list={courses!} onMenu={setMenu} /> : <p>All your courses are in the archive.</p>}
+        {old.length > 0 && <Archive list={old} onMenu={setMenu} />}
       </>}
       {android && how !== 'installed' && <p>Using a tablet? {how === 'ready' ? <button className="text" onClick={() => void install()}>Install akademiq as an app</button> : <button className="text" onClick={() => go('/settings')}>Install akademiq as an app</button>}</p>}
     </div>
     <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { take(e.target.files); e.target.value = '' }} />
     {choose && <Sheet title="Add course" onClose={() => setChoose(false)}><Options onZip={() => { setChoose(false); pick.current?.click() }} /></Sheet>}
+    {chosen && <CourseMenu key={menu} course={chosen.course} title={chosen.title} onClose={() => setMenu('')} />}
     {zip && <ImportDialog files={zip} onClose={() => setZip(null)} />}
   </main>
 }
 
 /** Courses that are finished or not needed now. Closed until someone looks for them. */
-function Archive({ list }: { list: CourseCard[] }) {
+function Archive({ list, onMenu }: { list: CourseCard[]; onMenu: (courseId: string) => void }) {
   return <details className="archive"><summary>Archive ({list.length})</summary>
-    <ul>{list.map(({ course, title, all, done }) => <li key={course.id}><a href={`#/c/${course.id}`}><b>{title}</b><span className="fine">{all > 0 ? `${done} of ${all} problems done, archived` : 'Archived'} {new Date(course.archived!).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</span></a><button onClick={() => void archive(course.id, false)} aria-label={`Bring back ${title}`}>Bring back</button></li>)}</ul></details>
+    <ul>{list.map(({ course, title, all, done }) => <li key={course.id}><a href={`#/c/${course.id}`}><b>{title}</b><span className="fine">{all > 0 ? `${done} of ${all} problems done, archived` : 'Archived'} {new Date(course.archived!).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</span></a><button onClick={() => void archive(course.id, false)} aria-label={`Bring back ${title}`}>Bring back</button><MenuButton title={title} onClick={() => onMenu(course.id)} /></li>)}</ul></details>
 }
 
 const MB = (n: number) => `${Math.round(n / 1024 ** 2)} MB`

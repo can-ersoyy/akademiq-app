@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
 import { isNote } from '../lib/notes'
 import { isPractice, pretty, problemsOf } from '../lib/course'
-import { deleteCourse, keepOffline, syncSoon } from '../lib/sync'
+import { keepOffline, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
 import { continueImport, matchAll, splitFile } from '../lib/importer'
 import { HomeButton } from './Main'
+import { MoveOrDelete } from './CourseMenu'
 import { Icon, Sheet } from './bits'
 import { ACCEPT, ImportDialog, Loading, useFirstSync } from './Home'
 import { go, useLive } from './hooks'
@@ -156,7 +157,6 @@ function SheetChoice({ file: f, sheets }: { file: FileRec; sheets: FileRec[] }) 
 function Options({ course, onClose }: { course: CourseRec; onClose: () => void }) {
   const [title, setTitle] = useState(course.title)
   const [info, setInfo] = useState(course.info ?? '')
-  const [sure, setSure] = useState(false)
   const [keep, setKeep] = useState('')
   const [note, setNote] = useState('')
   const anki = async () => {
@@ -177,9 +177,6 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
     <button onClick={() => go(`/c/${course.id}/sheet`)}>Formula sheet to print</button>
     <button onClick={() => void anki()}>Questions for Anki</button>{note && <p className="fine">{note}</p>}
     <button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</button>
-    <button onClick={() => void archive(course.id, !course.archived).then(() => { onClose(); if (!course.archived) go('/') })}>{course.archived ? 'Bring back from the archive' : 'Move to the archive'}</button>
-    {!course.archived && <p className="fine">Archived courses move out of the way, into a section below your courses. Everything in them stays.</p>}
-    {!sure ? <button className="danger" onClick={() => setSure(true)}>Delete course</button>
-      : <div className="note">This removes the course and its files from all your devices. If you add the same Moodle course again, your handwriting comes back.<button className="danger" onClick={() => void deleteCourse(course.id).then(() => go('/'), e => alert(e.message))}>Delete {course.title}</button></div>}
+    <MoveOrDelete course={course} onArchived={on => { onClose(); if (on) go('/') }} onDeleted={() => go('/')} />
   </Sheet>
 }

@@ -7,8 +7,13 @@ import { Icon } from './bits'
 export interface CourseCard { /** In the language that is shown. */ title: string; course: CourseRec; all: number; done: number; exams: number; sheets: number; topics: number }
 interface Drag { from: number; to: number; x: number; y: number }
 
+/** Opens what can be done with a course. It stands beside the link of the course, not in it, so it never opens the course. */
+export function MenuButton({ title, onClick }: { title: string; onClick: () => void }) {
+  return <button className="icon course-menu" title="Rename, archive or delete" aria-label={`Options for ${title}`} aria-haspopup="dialog" onClick={onClick}><Icon name="more" /></button>
+}
+
 /** The courses. Drag the handle, or press the arrow keys on it, to change their order. */
-export function CourseGrid({ list }: { list: CourseCard[] }) {
+export function CourseGrid({ list, onMenu }: { list: CourseCard[]; onMenu: (courseId: string) => void }) {
   const [own, setOwn] = useState<string[] | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const ul = useRef<HTMLUListElement>(null)
@@ -71,5 +76,6 @@ export function CourseGrid({ list }: { list: CourseCard[] }) {
     {cards.length > 1 && <button className="icon grab" data-grab={course.id} title="Drag to change the order" aria-label={`Move ${course.title}, place ${i + 1} of ${cards.length}. Use the arrow keys.`}
       onPointerDown={e => start(e, i)} onContextMenu={e => e.preventDefault()}
       onKeyDown={e => { const d = /^Arrow(Left|Up)$/.test(e.key) ? -1 : /^Arrow(Right|Down)$/.test(e.key) ? 1 : 0; if (d) { e.preventDefault(); focus.current = course.id; place(i, i + d) } }}><Icon name="grab" /></button>}
+    <MenuButton title={title} onClick={() => onMenu(course.id)} />
   </li>)}</ul>
 }
