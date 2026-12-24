@@ -3,7 +3,7 @@ import * as db from '../lib/db'
 import { backend } from '../lib/backend'
 import { isPractice, pretty, problemsOf, type Problem } from '../lib/course'
 import type { CourseRec, FileRec, LessonRec, PlanRec } from '../lib/types'
-import { addExtras, bringBack, inScope, keepText, PARTS, partsOf, progressOf, resumeWriting, stopWriting, topicState, writeAgain, writeBy, writeParts, writeTopic } from '../lib/writer'
+import { addExtras, bringBack, earlierText, swapText, inScope, keepText, PARTS, partsOf, progressOf, resumeWriting, stopWriting, topicState, writeAgain, writeBy, writeParts, writeTopic } from '../lib/writer'
 import { Generate, MakePart, UNITS, useParts, useWriter } from './Generate'
 import { aiError, AI_ERRORS } from '../lib/check'
 import { dropPractice, writePractice, writePracticeLocal, type Hardness } from '../lib/practice'
@@ -13,7 +13,7 @@ import { HEADINGS, isRtl } from '../lib/languages'
 import { LanguageButton } from './Languages'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
-import { modelName, Which } from './Which'
+import { modelName, PickModel, Which } from './Which'
 import { localState, onLocal } from '../lib/local'
 import { Explain } from './Explain'
 import { Content } from './Reader'
@@ -90,13 +90,14 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0], topic.id)}><b>{d.shown.name(ps[0].file)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p, topic.id)} title={d.shown.marker(p.file, p.marker)} aria-label={`${p.marker.label} ${d.shown.marker(p.file, p.marker)}${d.progress.get(p.key) === 'done' ? ', done' : d.progress.get(p.key) === 'started' ? ', started' : ''}`.trim()}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
       {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topicHere} first={!problems.length} />}
       {!!d.lesson?.web?.length && <section className="part web"><h2>{name.sources}</h2><ol>{d.lesson.web.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol></section>}
-      {d.lesson && <p className="fine">Written by AI ({modelName(d.lesson.model)}){topic.sources.length ? ` from your ${d.course.from === 'book' ? 'book' : d.course.from === 'paper' ? 'papers' : 'lecture files'}: ` : d.lesson.web?.length ? ', partly from the sources above' : ' from general knowledge, without sources'}{[...new Set(topic.sources.map(s => { const f = d.files.find(x => x.id === s.fileId); return f && `${pretty(f.name)}, pages ${s.from} to ${s.to}` }))].filter(Boolean).join('; ')}. {d.lesson.model.startsWith('device:') ? 'A small AI makes mistakes more often, so check what matters.' : 'It can contain mistakes.'} <button className="text" onClick={() => void rewrite(courseId, d.lesson!)}>Write this topic again</button>{d.lesson.model.startsWith('device:') && backend.signedIn() && <> <button className="text" onClick={() => void rewrite(courseId, d.lesson!, true)}>Write it with the cloud AI</button></>}</p>}
+      {d.lesson && <p className="fine">Written by AI ({modelName(d.lesson.model)}){topic.sources.length ? ` from your ${d.course.from === 'book' ? 'book' : d.course.from === 'paper' ? 'papers' : 'lecture files'}: ` : d.lesson.web?.length ? ', partly from the sources above' : ' from general knowledge, without sources'}{[...new Set(topic.sources.map(s => { const f = d.files.find(x => x.id === s.fileId); return f && `${pretty(f.name)}, pages ${s.from} to ${s.to}` }))].filter(Boolean).join('; ')}. {d.lesson.model.startsWith('device:') ? 'A small AI makes mistakes more often, so check what matters.' : 'It can contain mistakes.'}</p>}
+      {d.lesson && <WriteAgain course={d.course} topicId={topicId} />}
       {next && <a className="button main-link" href={`#/c/${courseId}/t/${next.id}`}>Next: {next.title}</a>}
     </article>
   </main>
 }
 /** A topic without a text yet. It can be written alone, without the rest of the course. */
-function Unwritten({ course, topicId, problems }: { course: CourseRec; topicId: string; problems: boolean }) {
+export function Unwritten({ course, topicId, problems }: { course: CourseRec; topicId: string; problems: boolean }) {
   const part = useParts(course.id)?.list.topics.find(t => t.id === topicId), w = useWriter()
   return <p className="note" role="status"><span>{part?.state === 'now' ? `AI is writing this topic now. ${w.label}.` : part?.state === 'line' ? `This topic is in line.${w.until ? ` ${w.note}. Continues at ${clock(w.until)}.` : ''}` : part?.state === 'failed' ? 'AI could not write this topic. You can try again.' : 'This topic is not written yet.'}{problems && ' The problems below are ready to use.'}</span>
     {backend.signedIn() && part?.state !== 'now' && <button className="main" onClick={() => void writeTopic(course.id, topicId)}>{part?.state === 'line' ? 'Write it next' : part?.state === 'failed' ? 'Try again' : 'Write this topic'}</button>}</p>
@@ -131,14 +132,19 @@ function DropSet({ file }: { file: FileRec }) {
   return <button className="text" onClick={() => { if (sure) void dropPractice(file); else setSure(true) }}>{sure ? 'Really remove?' : 'Remove'}</button>
 }
 
-/** Puts the topic in line again. The text stays until the new one is saved. */
-const rewrite = (courseId: string, l: LessonRec, cloud = false) => writeAgain(courseId, l.id.slice(courseId.length + 1), cloud)
+/** Has a topic written again, by an AI that the person can choose. The text stays until the new one is saved. */
+export function WriteAgain({ course, topicId }: { course: CourseRec; topicId: string }) {
+  const [open, setOpen] = useState(false), s = useLive(async () => ({ busy: (await topicState(course.id, topicId)).again === 'wanted', earlier: !!(await earlierText(course.id, topicId)) }), ['lesson'], [course.id, topicId, useWriter()])
+  if (!s || (!backend.signedIn() && !localState().size) || course.archived) return null
+  return <div className="write-again"><div className="row">{!s.busy && <button aria-expanded={open} onClick={() => setOpen(!open)}>Write this again with AI</button>}{s.earlier && !s.busy && <button className="text" onClick={() => void swapText(course.id, topicId)}>Switch to the version before</button>}</div>
+    {open && !s.busy && <PickModel verb="Write again" kind="writes" note="The text you see now stays until the new one is ready, and you can switch back." onPick={how => { setOpen(false); void writeAgain(course.id, topicId, how) }} />}</div>
+}
 /** Says what happens with the text of a topic that is written again, that broke off, or that an earlier version hid. */
-function Rewriting({ course, topicId }: { course: CourseRec; topicId: string }) {
+export function Rewriting({ course, topicId }: { course: CourseRec; topicId: string }) {
   const courseId = course.id, w = useWriter(), s = useLive(() => topicState(courseId, topicId), ['lesson'], [courseId, topicId, w])
   if (!s) return null
   if (s.hidden) return <p className="note"><span>The earlier text of this topic is still saved.</span><button onClick={() => void bringBack(courseId, topicId)}>Bring back the earlier text</button></p>
-  if (s.again === 'failed') return <p className="note error" role="alert"><span>AI could not write this topic again, so you see the text you had before.</span><button onClick={() => void writeAgain(courseId, topicId)}>Try again</button><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>
+  if (s.again === 'failed') return <p className="note error" role="alert"><span>AI could not write this topic again, so you see the text you had before. The model may be busy: try again, or choose another one.</span><button onClick={() => void writeAgain(courseId, topicId)}>Try again</button><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>
   // The panel says why nothing is being written, and has the button to go on.
   if (s.again) return <><p className="note" role="status"><span>{s.now ? 'AI is writing this topic again.' : 'This topic waits to be written again.'} The text below stays until the new one is saved.</span><button onClick={() => void keepText(courseId, topicId)}>Keep this text</button></p>{!s.on && <WriterPanel course={course} />}</>
   if (s.cut) return <><p className="note"><span>The AI stopped before the end of this topic, so something is missing.{s.on && !s.gaveUp && ' It will be asked for the rest.'}</span></p>{!s.on && <WriterPanel course={course} />}</>

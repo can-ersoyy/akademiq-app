@@ -29,8 +29,16 @@ export function PenSettings() {
       </div>
     </>}
     <label className="tick"><input type="checkbox" checked={t.eraseWhole} onChange={e => setTools({ eraseWhole: e.target.checked })} />Erase whole strokes at once</label>
+    <label className="tick"><input type="checkbox" checked={t.eraseMarker} onChange={e => setTools({ eraseMarker: e.target.checked })} />Erase only the highlighter</label>
+    <h3>Hand and touch</h3>
+    <label>I write with my<select value={t.hand} onChange={e => setTools({ hand: e.target.value as 'right' })}><option value="right">Right hand</option><option value="left">Left hand</option></select></label>
+    <label className="tick"><input type="checkbox" checked={t.strictPalm} onChange={e => setTools({ strictPalm: e.target.checked })} /><span>Strict palm rejection<br /><small>With a pen, one finger does nothing and two fingers move the page.</small></span></label>
+    <label className="tick"><input type="checkbox" checked={t.tapUndo} onChange={e => setTools({ tapUndo: e.target.checked })} />Tap with two fingers to undo, with three to redo</label>
     <label className="tick"><input type="checkbox" checked={t.finger} onChange={e => setTools({ finger: e.target.checked })} />Write with a finger when no pen is used</label>
-    <label>Paper<select value={t.paper} onChange={e => setTools({ paper: e.target.value as 'grid' })}><option value="grid">Squared</option><option value="lines">Lined</option><option value="blank">Blank</option></select></label>
+    <h3>Tidy up</h3>
+    <label className="tick"><input type="checkbox" checked={t.holdShape} onChange={e => setTools({ holdShape: e.target.checked })} />Hold the pen still at the end to get a clean line or shape</label>
+    <label className="tick"><input type="checkbox" checked={t.autoLine} onChange={e => setTools({ autoLine: e.target.checked })} />Straighten long lines by themselves</label>
+    <label>Paper<select value={t.paper} onChange={e => setTools({ paper: e.target.value as 'grid' })}><option value="grid">Squared</option><option value="lines">Lined</option><option value="dots">Dotted</option><option value="blank">Blank</option></select></label>
   </div>
 }
 

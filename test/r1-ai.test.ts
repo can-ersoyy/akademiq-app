@@ -303,6 +303,14 @@ describe('write this topic again', () => {
       up = () => gem(LESSON); await go(); expect(await text()).toBe('GOOD OLD TEXT')
     }
   }, 60000)
+  it('uses the model that was chosen, and the text before can come back', async () => {
+    await start(); up = () => gem(LESSON); await W.writeAgain('c', 't1', { by: 'cloud', model: 'gemini:gemini-3.1-flash-lite' }); await until(async () => (await text()) !== 'GOOD OLD TEXT'); await quiet()
+    expect(asked.map(a => a.model)).toEqual(['gemini:gemini-3.1-flash-lite'])
+    await W.swapText('c', 't1'); expect(await text()).toBe('GOOD OLD TEXT'); await W.swapText('c', 't1'); expect(await text()).toBe('i,new text')
+  }, 30000)
+  it('says at once that a chosen model does not work, or is not allowed', async () => {
+    for (const model of ['gemini:gemini-3.1-flash-lite', 'gemini:very-expensive']) { await start(); asked = []; up = () => bad(503, 'overloaded'); await W.writeAgain('c', 't1', { by: 'cloud', model }); await until(async () => (await W.topicState('c', 't1')).again === 'failed'); await quiet(); expect(await text()).toBe('GOOD OLD TEXT'); expect(asked.length).toBe(1) }
+  }, 30000)
   it('a person who changes the mind keeps the text', async () => {
     await start(); up = async () => { await W.keepText('c', 't1'); return gem(LESSON) }; await W.writeAgain('c', 't1'); await until(() => asked.length); await quiet(); expect(await text()).toBe('GOOD OLD TEXT')
   }, 30000)

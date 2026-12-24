@@ -29,3 +29,14 @@ export function inPoints(score: number, points?: number | null): { got: number; 
   // Rounding never turns a small mistake into full points, or a small part into nothing.
   return { got: Math.min(points - 0.5, Math.max(0.5, Math.round((score / 5) * points * 2) / 2)), of: points }
 }
+
+/** The topics whose lecture belongs to a problem, the best one first. `opened`: the topic that the person came from. */
+export function lectureTopics(topics: Topic[], problem: Problem, opened?: string): Topic[] {
+  const { file, key, index } = problem, has = (t: Topic, k: string) => t.problems.includes(k)
+  const own = topics.filter(t => t.id === opened || t.id === file.topicId || has(t, key))
+  if (own.length) return own.sort((a, b) => Number(b.id === opened) - Number(a.id === opened))
+  // A sheet mostly practises one lecture, so its other problems tell which. An exam mixes them, which would be a guess.
+  if (file.category === 'exam' && index >= 0) return topics.filter(t => has(t, `${file.id}/all`))
+  const share = (t: Topic) => t.problems.filter(k => k.startsWith(`${file.id}/`)).length
+  return topics.filter(share).sort((a, b) => share(b) - share(a))
+}

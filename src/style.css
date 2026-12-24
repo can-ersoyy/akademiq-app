@@ -211,3 +211,13 @@ body.print-export > *:not(.print-pages) { display:none !important } body.print-e
 .ai-parts { list-style:none; margin:0; padding:0; display:grid; gap:.5rem } .ai-parts li { border-bottom:1px solid var(--rule); padding-bottom:.4rem } .ai-parts details { padding-left:1.95rem } .ai-parts .tick { align-items:flex-start; padding:.35rem 0 } .tick-text { display:grid; min-width:0; overflow-wrap:anywhere }
 @media (max-width:640px) { .topics li { grid-template-columns:1fr } .topics .make { padding:0 1.1rem .8rem 3.9rem; justify-content:flex-start } }
 .writer>div.row { flex:0 1 auto } @media (max-width:640px) { .writer>div.row { flex:1 1 100% } }
+/* The lecture next to a problem. */
+.read.lecture { justify-items:stretch; grid-template-columns:minmax(0,1fr); gap:1.6em } .lecture h2 { font-size:1.4em } .lecture .part h3 { font-size:1.15em } .lecture>a { justify-self:start } .lecture .part:is(.idea,.formulas,.mistakes) .content { padding:.9rem 1.1rem } .lecture .part.idea .content { font-size:inherit }
+.lecture-topic { flex:0 1 auto; max-width:100% }
+/* Pens. */
+.pen-now { white-space:nowrap; flex:none } .pen-slot { padding:0 .1rem; min-height:44px; background:#fff; flex:none } .pen-slot[aria-pressed=true] { outline:2.5px solid var(--blue); outline-offset:-1px } .pen-sample { display:block }
+.pen-box { display:grid; gap:1rem } .pen-kinds { display:grid; grid-template-columns:repeat(auto-fill,minmax(108px,1fr)); gap:.4rem } .pen-kinds button { display:grid; justify-items:center; gap:.2rem; padding:.4rem; background:#fff; color:#14171f } .pen-kinds button[aria-pressed=true] { outline:2.5px solid var(--blue); outline-offset:-1px; font-weight:650 }
+.pen-inks { display:flex; flex-wrap:wrap; align-items:center } .own-ink { display:inline-flex; align-items:center; gap:.5rem; margin-left:.5rem; width:auto } .own-ink input { width:44px; height:44px; padding:2px }
+.pen-settings h3 { font-size:1.05rem; margin-top:.4rem } .sel-actions { flex-wrap:wrap; max-width:calc(100% - 1rem) }
+.write-again { display:grid; gap:.8rem; justify-items:start } .pick-model { display:flex; flex-wrap:wrap; gap:.6rem .8rem; align-items:end; max-width:100% } .pick-model label { flex:1 1 220px; min-width:0 } .pick-model select { width:100% } .pick-model .fine { flex:1 0 100% }
+.sel-actions .dot { padding:0; width:40px; box-shadow:none }

@@ -70,6 +70,9 @@ export const backend = {
   /** What this account may store, and what it uses. */
   async limits(): Promise<{ limit: { courses: number; bytes: number }; used: { courses: number; bytes: number }; ai?: Omit<Quota, 'day'>; providers?: import('./quota').Providers }> { const r = await (await call('limits')).json(); if (r.ai) setQuota(r.ai); if (r.providers) setProviders(r.providers); return r },
 
+  /** The cloud models that one can choose from. `until`: it is busy or used up until then. */
+  async models(): Promise<{ id: string; until?: number }[]> { return (await call('models')).json() },
+
   async pull(since: number): Promise<RemoteRow[]> { return (await call(`records?since=${since}`)).json() },
   async push(batch: PushItem[]): Promise<PushResult[]> { return post('records', batch) },
   /** Large files travel in parts, so that a dropped connection costs little. */

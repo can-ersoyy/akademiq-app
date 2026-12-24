@@ -1,7 +1,7 @@
 import type { User } from './auth'
 import { HttpError, json, readBytes } from './http'
 import { prompt, type Ask, type Mode } from './prompts'
-import { readSettings, learnCap, type Level } from './settings'
+import { readSettings, learnCap, type Level, type Settings } from './settings'
 
 /*
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
@@ -201,6 +201,13 @@ function open(body: Uint8Array): { head: string; images: Uint8Array[] } {
   return { head, images }
 }
 
+/** Every model that the owner put on a list, those for writing first. People can choose among them. */
+export const offered = (env: Env, set: Settings) => [...new Set([...(set.routes?.lesson ?? []), ...set.write, ...set.check, ...Object.values(set.routes ?? {}).flat()])].filter(m => usable(env, m))
+export async function models(env: Env): Promise<Response> {
+  const now = Date.now(), [set, rest] = await Promise.all([readSettings(env), env.DB.prepare("SELECT replace(model, '#write', '') m, max(until) t FROM ai_rest WHERE until > ? GROUP BY m").bind(now).all<{ m: string; t: number }>()]), until = new Map(rest.results.map(r => [r.m, r.t]))
+  return json(offered(env, set).map(id => ({ id, ...(until.has(id) ? { until: until.get(id) } : {}) })))
+}
+
 export async function ai(req: Request, env: Env, user: User, ctx: ExecutionContext): Promise<Response> {
   if (req.method !== 'POST') throw new HttpError(405, 'method')
   const { head, images } = open(await readBytes(req, 20_000_000))
@@ -224,7 +231,8 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
     env.DB.prepare('SELECT owner, checks_limit c, writes_limit w FROM users WHERE id = ?').bind(user.id).first<{ owner: number; c: number | null; w: number | null }>(),
     env.DB.prepare('SELECT model, until, note FROM ai_rest').all<{ model: string; until: number; note: string }>(),
   ])
-  const own = set.routes?.[a.mode], models = (own?.length ? own : writing ? set.write : set.check).filter(m => usable(env, m))
+  if (a.model !== undefined && !offered(env, set).includes(a.model)) throw new HttpError(400, 'model')
+  const own = set.routes?.[a.mode], models = a.model ? [a.model] : (own?.length ? own : writing ? set.write : set.check).filter(m => usable(env, m))
   if (!models.length) throw new HttpError(503, 'nokey')
   // Writing a course can wait, a question cannot: what writing overloads or slows down rests for writing only.
   const rows = new Map(resting.results.map(r => [r.model, r])), FOR_WRITING = '#write'

@@ -13,7 +13,7 @@ const pen2d = () => new Proxy({ canvas: null } as any, { get: (t, k) => (k in t 
 const doc = Object.assign(new Target(), { visibilityState: 'visible', createElement: () => Object.assign(new Target(), { getContext: pen2d, remove() {}, width: 0, height: 0 }) })
 let full = Infinity
 Object.assign(g, {
-  window: g, document: doc, devicePixelRatio: 1, Path2D: class { moveTo() {} quadraticCurveTo() {} closePath() {} arc() {} }, ResizeObserver: class { observe() {} disconnect() {} },
+  window: g, document: doc, devicePixelRatio: 1, Path2D: class { moveTo() {} lineTo() {} quadraticCurveTo() {} closePath() {} arc() {} }, ResizeObserver: class { observe() {} disconnect() {} },
   requestAnimationFrame: (f: any) => setTimeout(() => f(performance.now()), 5), cancelAnimationFrame: clearTimeout,
   addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page),
   localStorage: new Proxy({ getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { if (v.length > full) throw new DOMException('full', 'QuotaExceededError'); store.set(k, String(v)) }, removeItem: (k: string) => void store.delete(k) } as any, { ownKeys: () => [...store.keys()], getOwnPropertyDescriptor: (_, k) => (store.has(k as string) ? { enumerable: true, configurable: true, value: store.get(k as string) } : undefined) }),
@@ -290,5 +290,83 @@ describe('the paper', () => {
     const { s, host } = make(), t = Date.now(); line(host, 100, 100); expect(strokes(s)[0].at).toBeGreaterThanOrEqual(t)
     app.setTools({ tool: 'eraser', eraseWhole: false, eraserSize: 6 }); at(host, 'down', 125, 60); at(host, 'move', 125, 140); at(host, 'up', 125, 140)
     expect(strokes(s)).toHaveLength(2); expect(strokes(s).every(x => x.at! >= t)).toBe(true)
+  })
+
+  // Release 2: palm rejection, pens and shapes.
+  const used = (host: Target, x = 500, y = 200) => { at(host, 'down', x, y); at(host, 'move', x + 60, y + 4); at(host, 'up', x + 60, y + 4) }
+  const swipe = (host: Target, x: number, y: number, o = {}) => { at(host, 'down', x, y, finger(7, o)); for (let i = 1; i < 9; i++) at(host, 'move', x, y - i * 12, finger(7, o)); at(host, 'up', x, y - 96, finger(7, o)) }
+  it('the hand beside the pen never moves the page, a finger elsewhere does', async () => {
+    const { s, host } = make(); used(host); const y = s.view.y
+    swipe(host, 620, 420); expect(s.view.y).toBe(y)
+    await wait(470); swipe(host, 640, 430); expect(s.view.y).toBe(y)
+    swipe(host, 120, 500); expect(s.view.y).toBeLessThan(y - 50); s.destroy()
+  })
+  it('a hand that rests first, or spreads out, does not move the page', async () => {
+    const { s, host } = make(); used(host); await wait(1050); const y = s.view.y
+    at(host, 'down', 300, 600, finger(7)); at(host, 'move', 302, 601, finger(7)); await wait(380); for (let i = 1; i < 9; i++) at(host, 'move', 302, 601 - i * 12, finger(7)); at(host, 'up', 302, 500, finger(7)); expect(s.view.y).toBe(y)
+    at(host, 'down', 300, 600, finger(8)); for (let i = 1; i < 9; i++) at(host, 'move', 300, 600 - i, finger(8, { width: 20 + i * 10 })); at(host, 'move', 300, 500, finger(8)); expect(s.view.y).toBe(y)
+    // It is still lying there when two fingers of the other hand zoom.
+    at(host, 'down', 700, 600, finger(9)); await wait(380); const k = s.view.k
+    at(host, 'down', 200, 300, finger(10)); at(host, 'down', 300, 300, finger(11)); for (let i = 1; i < 9; i++) { at(host, 'move', 200 - i * 8, 300, finger(10)); at(host, 'move', 300 + i * 8, 300, finger(11)) } expect(s.view.k).toBeGreaterThan(k)
+    s.destroy()
+  })
+  it('strict: one finger does nothing with a pen; without a pen it still scrolls', async () => {
+    app.setTools({ strictPalm: true }); const a = make(), y0 = a.s.view.y; swipe(a.host, 120, 500); expect(a.s.view.y).toBeLessThan(y0); a.s.destroy()
+    const { s, host } = make(); used(host); await wait(1050); const y = s.view.y; swipe(host, 120, 500); expect(s.view.y).toBe(y); s.destroy()
+  })
+  it('a hand leaves no blot when a finger may write', async () => {
+    app.setTools({ finger: true }); const { s, host } = make(); at(host, 'down', 600, 500, finger(3, { width: 95 })); at(host, 'move', 610, 505, finger(3, { width: 95 })); at(host, 'up', 610, 505, finger(3)); expect(strokes(s)).toHaveLength(0)
+    at(host, 'down', 600, 500, finger(4)); at(host, 'move', 602, 502, finger(4)); await wait(750); line(host, 400, 300); expect(strokes(s)).toHaveLength(1); s.destroy()
+  })
+  it('two fingers tap to undo only if that is on', () => {
+    const { s, host } = make(); app.setTools({ finger: true }); line(host, 100, 100, finger(1))
+    const tap = () => { at(host, 'down', 200, 500, finger(2)); at(host, 'down', 300, 500, finger(3)); at(host, 'up', 200, 500, finger(2)); at(host, 'up', 300, 500, finger(3)) }
+    tap(); expect(strokes(s)).toHaveLength(1); app.setTools({ tapUndo: true }); tap(); expect(strokes(s)).toHaveLength(0)
+  })
+  it('strokes remember their pen, and the ink pen stays as it was', () => {
+    const { s, host } = make(); line(host, 100, 100); app.setTools({ nib: 'fountain' }); line(host, 100, 200); app.setTools({ tool: 'marker' }); line(host, 100, 300)
+    expect(strokes(s).map(x => x.n)).toEqual([undefined, 'fountain', undefined]); expect('n' in strokes(s)[0]).toBe(false)
+  })
+  it('a shape is pulled from corner to corner, a tap leaves none', () => {
+    const { s, host } = make(); app.setTools({ tool: 'shape', shape: 'box' }); line(host, 700, 700, {}); at(host, 'down', 112, 112); at(host, 'move', 300, 200); at(host, 'move', 212, 162); at(host, 'up', 212, 162); at(host, 'down', 500, 500); at(host, 'up', 500, 500)
+    const b = strokes(s).at(-1)!, xs = b.p.filter((_, i) => i % 3 === 0), ys = b.p.filter((_, i) => i % 3 === 1)
+    expect(strokes(s)).toHaveLength(2); expect(b.n).toBe('line'); expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([1000, 2000, 1000, 1500])
+  })
+  it('holding still turns a loop into a circle; a letter and a quick loop stay', async () => {
+    const { s, host } = make(), loop = (r: number) => { for (let i = 0; i <= 40; i++) { const a = i * Math.PI / 20, d = r * (1 + 0.04 * Math.sin(a * 3)); at(host, i ? 'move' : 'down', 400 + d * Math.cos(a), 400 + d * Math.sin(a)) } }
+    loop(80); await wait(620); at(host, 'up', 480, 400); expect(strokes(s)[0].n).toBe('line')
+    loop(80); at(host, 'up', 480, 400); loop(12); await wait(620); at(host, 'up', 412, 400); expect(strokes(s).slice(1).map(x => x.n)).toEqual([undefined, undefined]); s.destroy()
+  })
+  it('short strokes such as the letter l keep their shape, long ones become straight', () => {
+    const { s, host } = make(); at(host, 'down', 200, 200); at(host, 'move', 203, 220); at(host, 'move', 201, 240); at(host, 'up', 201, 240)
+    at(host, 'down', 200, 300); at(host, 'move', 260, 303); at(host, 'move', 320, 300); at(host, 'up', 320, 300)
+    expect(new Set(strokes(s)[0].p.filter((_, i) => i % 3 === 0)).size).toBeGreaterThan(2); expect(new Set(strokes(s)[1].p.filter((_, i) => i % 3 === 1)).size).toBe(1)
+  })
+  it('a joined-up word is no line', () => {
+    const { s, host } = make(); for (let i = 0; i < 50; i++) at(host, i ? 'move' : 'down', 200 + i * 5, 300 + 13 * Math.sin(i / 2.2)); at(host, 'up', 445, 300)
+    expect(new Set(strokes(s)[0].p.filter((_, i) => i % 3 === 1)).size).toBeGreaterThan(20)
+  })
+  it('a selection changes colour and size, and undo brings the old one back', () => {
+    const { s, host } = make(); line(host, 100, 100); s.sel = { page: s.pages[0], strokes: [...strokes(s)] }; s.recolourSelection('#c4162a'); s.resizeSelection(2)
+    const [a] = strokes(s); expect([a.c, a.p.at(-3)! - a.p[0]]).toEqual(['#c4162a', 1000]); s.undo(); s.undo(); expect(strokes(s)).toHaveLength(1); expect(strokes(s)[0].c).toBe('#1b2a6b')
+  })
+  it('the eraser can leave everything but the highlighter alone', () => {
+    const { s, host } = make(); line(host, 100, 100); app.setTools({ tool: 'marker' }); line(host, 100, 100); app.setTools({ tool: 'eraser', eraseWhole: true, eraseMarker: true })
+    at(host, 'down', 120, 60); at(host, 'move', 120, 140); at(host, 'up', 120, 140); expect(strokes(s).map(x => x.t)).toEqual(['pen'])
+  })
+})
+
+describe('clean shapes', async () => {
+  const { recognise } = await import('../src/pen/shapes')
+  const along = (c: [number, number][]) => c.flatMap(([x, y], i) => { const n = c[i + 1]; return n ? Array.from({ length: 15 }, (_, k) => [x + (n[0] - x) * k / 15 + (k % 3) * 8, y + (n[1] - y) * k / 15 - (k % 2) * 8, 50]).flat() : [x, y, 50] })
+  const of = (c: [number, number][]) => recognise({ id: 'x', t: 'pen', c: '#000', w: 3, p: along(c) })
+  const count = (s: Stroke | null) => s && s.p.length / 3
+  it('knows rectangles, triangles and lines, and leaves other loops alone', () => {
+    expect(count(of([[1000, 1000], [2200, 1040], [2180, 1800], [1010, 1780], [1010, 1030]]))).toBe(5)
+    // Begun in the middle of a side.
+    expect(count(of([[1600, 1000], [2200, 1000], [2200, 1800], [1000, 1800], [1000, 1000], [1580, 1000]]))).toBe(5)
+    expect(count(of([[1000, 1000], [2000, 1900], [300, 1800], [980, 1030]]))).toBe(4)
+    expect(count(of([[1000, 1000], [1600, 1300]]))).toBe(2)
+    expect(of([[1000, 1000], [2000, 1000], [1000, 1900], [2000, 1900], [1100, 1000]])?.p.length ?? 0).not.toBe(65 * 3)
   })
 })

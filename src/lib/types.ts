@@ -88,6 +88,9 @@ export interface FileRec {
   deleted?: boolean
 }
 
+/** `line` is an even line with sharp corners, for shapes. */
+export type Nib = 'ball' | 'fountain' | 'brush' | 'pencil' | 'dash' | 'line'
+
 /** Flat [x, y, pressure] triples: x and y in tenths of a page unit, pressure 0-100. */
 export interface Stroke {
   id: string
@@ -95,6 +98,8 @@ export interface Stroke {
   c: string
   w: number
   p: number[]
+  /** Which pen it was. Missing: the ink pen, as in all strokes from before 24 December 2026. */
+  n?: Nib
   /** Written after the time of an exam was up. */
   late?: boolean
   /** When it was begun, in milliseconds. Missing in strokes from before December 2026. */

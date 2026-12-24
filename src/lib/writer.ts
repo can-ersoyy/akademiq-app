@@ -36,7 +36,7 @@ function hold() {
   if (on) letGo ??= stayAwake(); else { letGo?.(); letGo = null }
 }
 
-type Unit = { id: string; label: string; run: () => Promise<unknown>; /** Cannot be divided any further. false: it can. */ last?: boolean }
+type Unit = { id: string; label: string; run: () => Promise<unknown>; /** Cannot be divided any further. false: it can. */ last?: boolean; /** The person picked the model for it, so no other one takes over. */ chosen?: boolean }
 export interface Progress { planned: boolean; topics: number; topicsDone: number; problems: number; problemsDone: number; failed: number; /** Parts that did not work and come again later. */ waiting: number; /** Topics that get practice problems, and those that have them. */ sets: number; setsDone: number; /** Topics that get tips and visuals later on, and those that have them. */ extras: number; extrasDone: number }
 
 const PAGES = 16
@@ -225,12 +225,14 @@ async function count(courseId: string, id: string, all = false) {
   if (wish && n >= 3) await setAgain(courseId, topicId, { ...wish, failed: true })
 }
 /** Waits, puts the part on the list or counts, whatever fits the problem. false: the work has to stop. */
-async function failed(e: unknown, courseId: string, unit: { id: string; last?: boolean }, account: string, giveUp: () => Promise<unknown>): Promise<boolean> {
+async function failed(e: unknown, courseId: string, unit: { id: string; last?: boolean; chosen?: boolean }, account: string, giveUp: () => Promise<unknown>): Promise<boolean> {
   if (db.account() !== account) return false
   if (e instanceof Stopped) return true
   const api = e instanceof ApiError ? e : null, why = api?.message ?? ''
   if (['nokey', 'blocked', 'signin'].includes(why)) { await giveUp(); set({ note: why }); return false }
   if (why === 'daily') { await pause(Math.max(15_000, (api!.retryAt || Date.now() + MIN) - Date.now()), 'Today’s limit is reached'); return true }
+  // Waiting would not help: the person hears at once that this model does not work now, and can pick another.
+  if (unit.chosen && api && (api.status >= 500 || why === 'model')) { await count(courseId, unit.id, true); return true }
   // The server did not even ask a model: that says nothing about this part, only about this kind of request.
   if (why === 'setup' || (why === 'busy' && api!.status === 503)) {
     resting.set(taskOf(unit.id), { until: Math.max(Date.now() + 5000, api!.retryAt || Date.now() + MIN), note: why === 'setup' ? 'The AI models are not set up correctly. The admin panel shows the reason' : 'The free AI models need a break' })
@@ -296,15 +298,16 @@ async function shelf(courseId: string) {
 const current = (t: TypesetRec | undefined, p: Problem, solution: FileRec | null) => !!p.marker.was || (!!t && t.sha === p.file.sha && (!t.area || t.area === areaOf(p.file, p.index)) && t.solutionSha === (solution?.sha ?? '') && !t.half)
 
 /** Topics that the person wants written again. `at` names the text that is to be replaced, so a newer one ends the wish. */
-type Again = Record<string, { at: number; failed?: boolean }>
+export interface How { by: By; /** Missing: the server chooses. */ model?: string }
+type Again = Record<string, { at: number; failed?: boolean; how?: How }>
 const againOf = async (courseId: string) => (await db.meta<Again>(`again:${courseId}`)) ?? {}
 async function setAgain(courseId: string, topicId: string, a: Again[string] | null) { const { [topicId]: _, ...rest } = await againOf(courseId); await db.setMeta(`again:${courseId}`, a ? { ...rest, [topicId]: a } : rest) }
 const wanted = (again: Again, topicId: string, l: LessonRec | undefined) => !!l && again[topicId]?.at === l.at && !again[topicId].failed
 /** Has a topic written again. The old text stays until the new one is there. */
-export async function writeAgain(courseId: string, topicId: string, cloud = false) {
+export async function writeAgain(courseId: string, topicId: string, how?: How) {
   const l = await db.get('lesson', `${courseId}/${topicId}`)
-  if (l) await setAgain(courseId, topicId, { at: l.at })
-  if (cloud) await db.update('course', courseId, c => { const { by: _, ...rest } = c!; return rest })
+  if (l) await setAgain(courseId, topicId, { at: l.at, ...(how ? { how } : {}) })
+  if (how?.by === 'cloud' && !hasLocal()) await db.update('course', courseId, c => { const { by: _, ...rest } = c!; return rest })
   await writeTopic(courseId, topicId)
 }
 export async function keepText(courseId: string, topicId: string) { await setAgain(courseId, topicId, null); set({}) }
@@ -312,6 +315,15 @@ export async function keepText(courseId: string, topicId: string) { await setAga
 export async function bringBack(courseId: string, topicId: string) {
   await db.update('lesson', `${courseId}/${topicId}`, l => { const { gone: _, ...rest } = l as LessonRec & { gone?: boolean }; return rest })
   syncSoon()
+}
+/** The text from before the last time it was written again. It stays on this device. */
+export const earlierText = async (courseId: string, topicId: string) => (await db.meta<LessonRec | null>(`earlier:${courseId}/${topicId}`)) ?? null
+/** Swaps the text with the one from before, so that nothing is lost in either direction. */
+export async function swapText(courseId: string, topicId: string) {
+  const id = `${courseId}/${topicId}`, was = await earlierText(courseId, topicId), now = await db.get('lesson', id)
+  if (!was || !now) return
+  await db.setMeta(`earlier:${id}`, now); await db.put('lesson', { ...was, at: Date.now() })
+  await setAgain(courseId, topicId, null); set({}); syncSoon()
 }
 export interface TopicState { /** A new text was asked for. */ again: '' | 'wanted' | 'failed'; on: boolean; now: boolean; /** The end of the text is missing. */ cut: boolean; /** The AI gave up on it for now. */ gaveUp: boolean; /** There is a hidden text of an earlier version. */ hidden: boolean }
 export async function topicState(courseId: string, topicId: string): Promise<TopicState> {
@@ -365,7 +377,7 @@ async function nextUnit(course: CourseRec, blocked: (id: string) => boolean = ()
   }
   // Somebody asked for this one and is waiting for it.
   const redo = plan?.topics.find(t => has('topics', t.id) && wanted(again, t.id, lessons.get(`${course.id}/${t.id}`)) && ok(`again:${course.id}/${t.id}`))
-  if (redo) return { id: `again:${course.id}/${redo.id}`, last: true, label: `Writing “${redo.title}” again`, run: () => writeLesson(course, redo, s.files, true) }
+  if (redo) return { id: `again:${course.id}/${redo.id}`, last: true, label: `Writing “${redo.title}” again`, chosen: !!again[redo.id].how?.model, run: () => writeLesson(course, redo, s.files, true, again[redo.id].how) }
   const topic = plan?.topics.find(t => has('topics', t.id) && !fresh(t) && ok(`${course.id}/${t.id}`))
   if ((scope ? some(scope.practice) : course.practice) && plan) {
     const have = new Set((await db.list('file', course.id)).map(f => f.id))
@@ -510,15 +522,16 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
 }
 
 /** With `again` there already is a complete text. It stays until the new one is complete too. */
-async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], again = false) {
+async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], again = false, how?: How) {
   const id = `${course.id}/${topic.id}`, old = await db.get('lesson', id)
   const save = async (l: Omit<LessonRec, 'id' | 'courseId' | 'at'>) => {
     // While the AI was writing, the person may have decided to keep the text, or another one arrived.
     if ((await db.get('lesson', id))?.at !== old?.at || (again && !wanted(await againOf(course.id), topic.id, old))) return
+    if (again && old) await db.setMeta(`earlier:${id}`, old)
     await db.put('lesson', { id, courseId: course.id, ...l, at: Date.now() })
     if (again) await setAgain(course.id, topic.id, null)
   }
-  if (course.by === 'device') return save({ ...(await lessonHere(course, topic, label => set({ label }))), images: [], extras: true, from: pagesKey(topic) })
+  if ((how?.by ?? course.by) === 'device') return save({ ...(await lessonHere(course, topic, label => set({ label }))), images: [], extras: true, from: pagesKey(topic) })
   const pages: Source[] = [], text: string[] = []
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)
@@ -542,7 +555,7 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
     const done = chapter, finished = done?.sections.filter(s => !done.missing.includes(s.kind)) ?? [], only = done && finished.length ? done.missing.map(p => p.toUpperCase()) : undefined
     const more = only ? `\n\nALREADY WRITTEN:\n${finished.map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n').replace(/ \[\d+(?:, \d+)*\]/g, base === 'web' ? '' : '$&').slice(0, 40_000)}` : ''
     // What the first request brought is kept, also if the second one does not get through.
-    const r = await still(course.id).then(() => backend.ai({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only }, shots)).catch(async e => { if (!again) await keep(); throw e })
+    const r = await still(course.id).then(() => backend.ai({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only, model: how?.model }, shots)).catch(async e => { if (!again) await keep(); throw e })
     const next = joinLesson(done && { ...done }, r.text, !!r.cut)
     if (!next) { if (done) break; throw new Error('unreadable lesson') }
     // Only what is new has citations that still need their numbers.

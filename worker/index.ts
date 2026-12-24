@@ -1,6 +1,6 @@
 import { account, userOf, type User } from './auth'
 import { admin } from './admin'
-import { ai } from './ai'
+import { ai, models } from './ai'
 import { files } from './files'
 import { HttpError, json, readText } from './http'
 import { aiToday, limitsOf, providerUsage, usageOf } from './limits'
@@ -56,6 +56,7 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
     case 'limits': { const [limit, used, ai] = await Promise.all([limitsOf(env, user.id), usageOf(env, user.id), aiToday(env, user.id)]); return json({ limit, used, ai, providers: await providerUsage(env, Date.now()) }) }
     case 'records': return records(req, env, user, url)
     case 'files': return files(req, env, user, path.slice(1))
+    case 'models': return models(env)
     case 'ai': return ai(req, env, user, ctx)
     case 'sources': return sources(url)
     case 'arxiv': return paper(url, path[1])

@@ -61,6 +61,12 @@ describe('the list behind Previous and Next', async () => {
     expect(openAfter(l, last, new Set(['a/1', 'a/2']), files)?.key).toBe('b/1'); expect(openAfter(l, last, new Set(['a/1', 'a/2', 'b/1', 'b/2']), files)).toBeUndefined()
     expect(openAfter(l, last, new Set(['a/1', 'a/2']))).toBeUndefined()
   })
+  it('finds the lecture of a problem: the topic it was opened from, its own, else that of its sheet', async () => {
+    const { lectureTopics } = await import('../src/ui/steps'), t = (id: string, problems: string[]) => ({ ...topic(problems), id }), ts = [t('t1', ['a/1']), t('t2', ['a/2', 'a/1', 'x/9']), t('t3', ['b/all'])], ids = (p: any, o?: string) => lectureTopics(ts, p, o).map(x => x.id)
+    const [a1, a2, a3] = problemsOf(A)
+    expect(ids(a1)).toEqual(['t1', 't2']); expect(ids(a1, 't2')).toEqual(['t2', 't1']); expect(ids(a2)).toEqual(['t2']); expect(ids(a3)).toEqual(['t2', 't1']); expect(ids(problemsOf(B)[0])).toEqual(['t3'])
+    expect(ids(problemsOf(X)[0])).toEqual([])
+  })
   it('never offers the whole sheet as an open problem', () => { const w = { ...A, whole: true }, l = problemsOf(w); expect(l).toHaveLength(4); expect(openAfter(l, l[2], new Set(['a/1', 'a/2']))).toBeUndefined() })
 })
 

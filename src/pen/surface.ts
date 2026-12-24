@@ -1,11 +1,12 @@
 import type { RenderTask } from 'pdfjs-dist'
-import type { CheckMark, Stroke } from '../lib/types'
+import type { CheckMark, Nib, Stroke } from '../lib/types'
 import { fault, onChange, why } from '../lib/db'
 import { pdfOf } from '../lib/pdf'
-import { change, densify, eraseFrom, load, newId, outline, paintStroke, shapeOf } from './ink'
+import { change, densify, eraseFrom, layInk, load, newId, outline, paintStroke, shapeOf } from './ink'
+import { FAR, isResting, PALM, tooWide, TRAVEL, underHand } from './palm'
 import { PressWatch } from './press'
 import { onTools, tools } from './tools'
-import { boxOf, lassoed, moved, straighten } from './shapes'
+import { boxOf, lassoed, moved, recognise, scaled, shapePoints, straighten } from './shapes'
 import { markLine } from '../lib/marks'
 
 export interface PageSpec {
@@ -28,12 +29,15 @@ interface Sharp { canvas: HTMLCanvasElement; page: Page; x: number; y: number; w
 /** Every page is laid out this wide; the view maps these units to screen pixels. */
 const WIDE = 1000
 const GAP = 14
-/** Contacts wider than this are a palm. */
-const PALM = 70
 /** Until this long after the first finger, a second one (or the pen) means that the first did not want to write. */
 const SLIP = 700
 /** How long the pen has to be gone before two touches count as fingers and not as a resting palm. */
 const REST = 450
+/** How long the pen has to be held still to get a clean shape, and how far it may tremble. */
+const HOLD = 550, STILL = 5
+/** Lines this long, in tenths of a page unit, become straight by themselves. Shorter ones can be letters. */
+const LONG = 700
+const widest = (e: PointerEvent) => Math.max(e.width || 0, e.height || 0)
 
 export class Surface {
   private base = document.createElement('canvas')
@@ -66,10 +70,16 @@ export class Surface {
   private penDown = false
   private penAt = 0
   private sawPen = false
-  private touches = new Map<number, { x: number; y: number; t: number; vx: number; vy: number; doubt: boolean }>()
+  private touches = new Map<number, { x: number; y: number; t: number; vx: number; vy: number; doubt: boolean; /** Where and when it landed, and whether it has set off. */ sx: number; sy: number; born: number; moving: boolean }>()
+  /** Where the pen was last, on the screen. */
+  private penXY: { x: number; y: number } | null = null
+  /** Fingers that came down together and did not move: a tap. */
+  private tap = { at: 0, n: 0, still: false }
+  private hold = 0
   private pinch: { d: number; cx: number; cy: number } | null = null
   /** `x` and `y`: where the pen was last, on the screen. `away`: it is outside of every page right now. */
-  private stroke: { id: number; type: string; page: Page; s: Stroke; mouse: boolean; watch: PressWatch | null; x: number; y: number; from: number; away: boolean; joined: boolean } | null = null
+  private stroke: { id: number; type: string; page: Page; s: Stroke; mouse: boolean; watch: PressWatch | null; x: number; y: number; from: number; away: boolean; joined: boolean;
+    /** Where a shape was begun. */ start?: { x: number; y: number }; /** It became a clean shape and waits for the pen to be lifted. */ done?: boolean; /** Where the pen came to rest. */ rest: { x: number; y: number } } | null = null
   private eraser: { id: number; type: string; page: Page; x: number; y: number; op: Op; fresh: Set<Stroke>; sx: number; sy: number; from: number } | null = null
   private drag: { id: number; type: string; x: number; y: number } | null = null
   /** The lasso: the loop being drawn, the strokes it caught, and the moving of them. */
@@ -110,6 +120,7 @@ export class Surface {
 
   destroy() {
     this.dead = true
+    clearTimeout(this.hold)
     this.finishStroke(); this.finishErase()
     clearTimeout(this.retry); fault(this, null)
     this.off.forEach(f => f())
@@ -283,7 +294,14 @@ export class Surface {
   private paper(c: CanvasRenderingContext2D, p: Page) {
     const kind = tools().paper
     if (kind === 'blank') return
-    const step = kind === 'grid' ? 25 : 45
+    const step = kind === 'lines' ? 45 : 25
+    if (kind === 'dots') {
+      // Round ends on dashes without length are dots, so a whole row is one line.
+      c.strokeStyle = '#a9bcd3'; c.lineWidth = Math.max(2, 1.4 / this.view.k); c.lineCap = 'round'; c.setLineDash([0, step]); c.beginPath()
+      for (let y = step; y < p.vh; y += step) { c.moveTo(step, y); c.lineTo(WIDE - 1, y) }
+      c.stroke(); c.setLineDash([]); c.lineCap = 'butt'
+      return
+    }
     c.strokeStyle = '#cfdcec'
     c.lineWidth = Math.max(0.8, 0.8 / this.view.k)
     c.beginPath()
@@ -356,11 +374,14 @@ export class Surface {
     cancelAnimationFrame(this.glide)
     const { x, y } = this.at(e), now = performance.now(), touch = e.pointerType === 'touch'
     if (this.locked && !touch) { this.capture(e); this.drag = { id: e.pointerId, type: e.pointerType, x, y }; return }
+    if (e.pointerType === 'pen') this.penXY = { x, y }
     // Writing with a finger: a second finger means moving the page, not a line. A large contact is a palm and changes nothing.
     const held = [this.stroke, this.eraser, this.drag].find(h => h?.type === 'touch')
-    if (touch && held && held.id !== e.pointerId) { if (Math.max(e.width, e.height) <= PALM) this.twoFingers(e, x, y, now); return }
+    if (touch && held && held.id !== e.pointerId) { if (widest(e) <= PALM) this.twoFingers(e, x, y, now); return }
     if (touch && (this.locked || !tools().finger || this.sawPen || this.touches.size)) return this.touchDown(e, x, y, now)
-    if (e.pointerType === 'pen') { this.sawPen = true; this.penAt = now; this.touches.clear(); this.pinch = null; if (held) this.takeBack(now) }
+    // The side of the hand came first, before any finger or pen: it does not write.
+    if (touch && widest(e) > PALM) return
+    if (e.pointerType === 'pen') { this.sawPen = true; this.penAt = now; this.touches.clear(); this.pinch = null; this.tap.n = 0; if (held) this.takeBack(now, true) }
     // A new contact while one is still open: the end of the old one never arrived. What it wrote stays.
     this.finishStroke(); this.finishErase()
     if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { this.capture(e); this.drag = { id: e.pointerId, type: e.pointerType, x, y }; return }
@@ -379,26 +400,30 @@ export class Surface {
       this.lasso = { id: e.pointerId, type: e.pointerType, page, ring: [[Math.round(q.x * 10), Math.round(q.y * 10)]] }
       return
     }
-    this.stroke = { id: e.pointerId, type: e.pointerType, page, s: this.fresh(page), mouse: e.pointerType !== 'pen', watch: this.press(e.pointerType), x, y, from: now, away: !on, joined: false }
+    this.stroke = { id: e.pointerId, type: e.pointerType, page, s: this.fresh(page), mouse: e.pointerType !== 'pen', watch: this.press(e.pointerType), x, y, from: now, away: !on, joined: false, rest: { x, y } }
+    if (tools().tool === 'shape' || (tools().tool === 'marker' && tools().markerStraight)) { this.stroke.start = this.toPage(page, x, y); this.stroke.watch = null; this.stroke.away = false }
     this.sample(e)
     this.drawLive()
   }
   private fresh(page: Page): Stroke {
-    const t = tools(), marker = t.tool === 'marker'
-    return { id: newId(), t: marker ? 'marker' : 'pen', c: marker ? t.markerColor : t.color, w: ((marker ? t.markerWidth : t.width) * 1.25) / page.s, p: [], ...(this.late ? { late: true } : {}), at: Date.now() }
+    const t = tools(), marker = t.tool === 'marker', n: Nib | undefined = marker ? undefined : t.tool === 'shape' ? (t.nib === 'dash' ? 'dash' : 'line') : t.nib === 'ink' ? undefined : t.nib
+    return { id: newId(), t: marker ? 'marker' : 'pen', c: marker ? t.markerColor : t.color, w: ((marker ? t.markerWidth : t.width) * 1.25) / page.s, p: [], ...(n ? { n } : {}), ...(this.late ? { late: true } : {}), at: Date.now() }
   }
   private press(type: string) { return type === 'pen' && tools().pressErase ? new PressWatch(tools().pressLevel) : null }
   /** A second finger came down while the first one wrote, erased or moved the page: from now on both move and zoom it. */
   private twoFingers(e: PointerEvent, x: number, y: number, now: number) {
     const er = this.eraser, first = this.stroke ?? (er && { id: er.id, x: er.sx, y: er.sy }) ?? this.drag!
     this.takeBack(now)
-    this.touches.set(first.id, { x: first.x, y: first.y, t: now, vx: 0, vy: 0, doubt: false })
+    this.touches.set(first.id, { x: first.x, y: first.y, t: now, vx: 0, vy: 0, doubt: false, sx: first.x, sy: first.y, born: now, moving: true })
+    this.tap = { at: now, n: 1, still: true }
     this.touchDown(e, x, y, now)
   }
   /** Two contacts never land at the same moment. What a finger did in between was not meant and goes away, longer work stays. */
-  private takeBack(now: number) {
+  private takeBack(now: number, pen = false) {
     const st = this.stroke, er = this.eraser
-    if (st && now - st.from < SLIP) { this.stroke = null; this.clearLive() } else this.finishStroke()
+    // A hand that lay there before the pen came leaves a blot, however long it lay.
+    const blot = () => { const b = st!.s.p.length ? boxOf([st!.s])! : [0, 0, 0, 0]; return pen && (Math.hypot(b[2] - b[0], b[3] - b[1]) / 10) * this.view.k * st!.page.s < 14 }
+    if (st && (now - st.from < SLIP || blot())) { this.stroke = null; this.clearLive() } else this.finishStroke()
     if (er && now - er.from < SLIP) {
       this.eraser = null
       for (const p of this.pages) if (p.key === er.page.key) p.strokes = [...p.strokes.filter(s => !er.fresh.has(s)), ...er.op.del]
@@ -411,8 +436,8 @@ export class Surface {
   private move = (e: PointerEvent) => {
     const { x, y } = this.at(e)
     if (e.pointerType === 'pen') {
-      this.sawPen = true; this.penAt = performance.now()
-      if (this.touches.size > 1) for (const t of this.touches.values()) t.doubt = true
+      this.sawPen = true; this.penAt = performance.now(); this.penXY = { x, y }
+      for (const t of this.touches.values()) if (this.touches.size > 1 || !t.moving) t.doubt = true
       // It only floats above the screen: the message that it was lifted got lost.
       if (e.buttons === 0 && e.pressure === 0) this.lost(e)
     }
@@ -434,6 +459,14 @@ export class Surface {
 
   private sample(e: PointerEvent) {
     const { x, y } = this.at(e), was = this.stroke!, on = this.pageAt(x, y)
+    if (was.done) return
+    if (was.start) {
+      const q = this.toPage(was.page, x, y), a = was.start, n = (v: number) => Math.round(v * 10)
+      was.x = x; was.y = y
+      was.s.p = was.s.t === 'marker' ? [n(a.x), n(a.y), 50, n(q.x), n(q.y), 50] : shapePoints(tools().shape, n(a.x), n(a.y), n(q.x), n(q.y))
+      return
+    }
+    if (tools().holdShape && (!this.hold || Math.hypot(x - was.rest.x, y - was.rest.y) > STILL)) { was.rest = { x, y }; clearTimeout(this.hold); this.hold = window.setTimeout(() => this.held(was.id), HOLD) }
     const pressure = was.mouse ? 0.5 : e.pressure
     // Hard presses stay visually calm: ink width follows the range below the eraser level.
     const shown = Math.round(100 * (was.watch ? Math.min(1, pressure / Math.max(0.3, tools().pressLevel)) : pressure))
@@ -458,6 +491,17 @@ export class Surface {
     }
   }
 
+  /** The pen rests at the end of a stroke: if a shape can be seen in it, it becomes that shape. */
+  private held(id: number) {
+    this.hold = 0
+    const st = this.stroke
+    if (!st || st.id !== id || st.away || st.done) return
+    const clean = recognise(st.s)
+    if (!clean) return
+    st.s = clean; st.done = true
+    navigator.vibrate?.(12)
+    this.drawLive()
+  }
   private point(s: Stroke, q: { x: number; y: number }, pressure: number) {
     const p = s.p, n = p.length, nx = Math.round(q.x * 10), ny = Math.round(q.y * 10)
     if (!n || nx !== p[n - 3] || ny !== p[n - 2]) p.push(nx, ny, pressure)
@@ -515,11 +559,11 @@ export class Surface {
   private finishStroke() {
     const st = this.stroke
     if (!st) return
-    this.stroke = null
+    this.stroke = null; clearTimeout(this.hold); this.hold = 0
     if (!st.s.p.length) return this.clearLive()
     st.s.p = densify(st.s.p)
     // A line that was meant straight becomes one, with enough points that the eraser can still cut pieces out of it.
-    const line = straighten(st.s)
+    const line = !st.start && !st.done && tools().autoLine ? straighten(st.s, LONG) : null
     if (line) st.s = { ...line, p: densify(line.p) }
     const op = { page: st.page.key, add: [st.s], del: [], joined: st.joined || undefined }
     this.commit(op)
@@ -564,6 +608,7 @@ export class Surface {
     let hit = false
     const next: Stroke[] = []
     for (const s of er.page.strokes) {
+      if (tools().eraseMarker && s.t !== 'marker') { next.push(s); continue }
       const left = eraseFrom(s, er.x, er.y, q.x, q.y, r, tools().eraseWhole)
       if (!left) { next.push(s); continue }
       hit = true
@@ -619,7 +664,8 @@ export class Surface {
     if (!sel) return
     const c = this.layer(sel.page), k = this.view.k * sel.page.s * this.dpr
     c.fillStyle = 'rgba(59,124,255,.16)'
-    for (const s of sel.strokes) c.fill(outline(s))
+    c.strokeStyle = 'rgba(59,124,255,.3)'
+    for (const s of sel.strokes) layInk(c, s)
     const [x0, y0, x1, y1] = boxOf(sel.strokes)!.map(n => n / 10)
     c.strokeStyle = '#3b7cff'; c.lineWidth = 1.4 / k; c.setLineDash([8 / k, 6 / k])
     c.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10)
@@ -653,6 +699,25 @@ export class Surface {
     this.sel = { page: sel.page, strokes: copies }
     this.clearLive(); this.redraw(); this.tellSel(); this.drawSel()
   }
+  /** Changes what the lasso caught. It stays selected. */
+  private replaceSelection(f: (s: Stroke) => Stroke) {
+    const sel = this.sel
+    if (!sel) return
+    const next = sel.strokes.map(s => ({ ...f(s), id: newId() }))
+    this.commit({ page: sel.page.key, add: next, del: [...sel.strokes] })
+    this.sel = { page: sel.page, strokes: next }
+    this.clearLive(); this.redraw(); this.tellSel(); this.drawSel()
+  }
+  /** Highlighter keeps its own colours. */
+  recolourSelection(c: string) { this.replaceSelection(s => (s.t === 'marker' ? s : { ...s, c })) }
+  resizeSelection(f: number) {
+    const b = this.sel && boxOf(this.sel.strokes)
+    if (!b) return
+    // From the upper left corner, and never beyond the page.
+    const p = this.sel!.page, most = Math.min((p.w * 10 - b[0]) / Math.max(1, b[2] - b[0]), ((p.cut + p.vh / p.s) * 10 - b[1]) / Math.max(1, b[3] - b[1])), k = Math.min(f, most)
+    if (f > 1 && k < 1.01) return
+    this.replaceSelection(s => scaled(s, k, b[0], b[1]))
+  }
   deleteSelection() {
     const sel = this.sel
     if (!sel) return
@@ -670,10 +735,15 @@ export class Surface {
 
   private touchDown(e: PointerEvent, x: number, y: number, now: number) {
     // Palm rejection: nothing while the pen writes, and no large contacts once a pen is in use.
-    if (this.penDown || this.stroke || this.eraser) return
-    if (this.sawPen && Math.max(e.width, e.height) > PALM) return
+    if (this.penDown || this.stroke || this.eraser || this.lasso || this.dragSel) return
+    const pen = this.penXY, t = tools()
+    if (this.sawPen && tooWide(widest(e), t.strictPalm)) return
+    const under = this.sawPen && underHand({ dx: pen && x - pen.x, dy: pen && y - pen.y, ago: now - this.penAt }, t.strictPalm, t.hand)
+    // A hand that has been lying there is no second finger.
+    if (this.sawPen) for (const [id, o] of this.touches) if (!o.moving && isResting(now - o.born, 0)) this.touches.delete(id)
+    this.tap = this.touches.size ? { ...this.tap, n: this.tap.n + 1 } : { at: now, n: 1, still: true }
     this.capture(e)
-    this.touches.set(e.pointerId, { x, y, t: now, vx: 0, vy: 0, doubt: this.sawPen && now - this.penAt < REST })
+    this.touches.set(e.pointerId, { x, y, t: now, vx: 0, vy: 0, doubt: under || (this.sawPen && now - this.penAt < REST), sx: x, sy: y, born: now, moving: !this.sawPen })
     if (this.touches.size === 2) this.pinch = this.span()
   }
   private span() {
@@ -681,24 +751,32 @@ export class Surface {
     return { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }
   }
   private touchMove(e: PointerEvent, x: number, y: number) {
-    const t = this.touches.get(e.pointerId)!, now = performance.now()
+    const t = this.touches.get(e.pointerId)!, now = performance.now(), gone = Math.hypot(x - t.sx, y - t.sy)
+    if (gone > TRAVEL) this.tap.still = false
+    if (this.sawPen) {
+      // It landed on a small spot and spread out, or lay still before it moved: the hand, not a finger.
+      if (tooWide(widest(e), tools().strictPalm) || (!t.moving && this.touches.size === 1 && isResting(now - t.born, 0))) { this.touches.delete(e.pointerId); this.pinch = this.touches.size === 2 ? this.span() : null; return }
+      if (!t.moving && this.touches.size === 1) { Object.assign(t, { x, y, t: now }); if (gone >= TRAVEL) t.moving = true; return }
+    }
     const dx = x - t.x, dy = y - t.y, dt = Math.max(1, now - t.t)
     Object.assign(t, { x, y, t: now, vx: 0.7 * (dx / dt) + 0.3 * t.vx, vy: 0.7 * (dy / dt) + 0.3 * t.vy })
     if (this.touches.size === 2 && this.pinch) {
       const s = this.span(), all = [...this.touches.values()]
       // A palm often touches in two places. It stays a palm until the pen is gone for a moment.
-      if (all.some(t => t.doubt)) { if (now - this.penAt >= REST) for (const t of all) t.doubt = false; this.pinch = s; return }
+      if (all.some(t => t.doubt)) { if (now - this.penAt >= REST && all.some(t => Math.hypot(t.x - t.sx, t.y - t.sy) > FAR)) for (const t of all) t.doubt = false; this.pinch = s; return }
+      for (const t of all) t.moving = true
       this.view.x += s.cx - this.pinch.cx; this.view.y += s.cy - this.pinch.cy
       this.zoomAt(s.cx, s.cy, s.d / this.pinch.d)
       this.pinch = s
       this.changed()
-    } else if (this.touches.size === 1 && !t.doubt) { this.view.x += dx; this.view.y += dy; this.clamp(); this.changed() }
+    } else if (this.touches.size === 1 && !t.doubt && !(this.sawPen && tools().strictPalm)) { this.view.x += dx; this.view.y += dy; this.clamp(); this.changed() }
   }
   private touchUp(e: PointerEvent) {
     const t = this.touches.get(e.pointerId)!, one = this.touches.size === 1
     this.touches.delete(e.pointerId)
     this.pinch = null
-    if (!one || t.doubt || performance.now() - t.t > 60 || Math.hypot(t.vx, t.vy) < 0.25) return
+    if (one && tools().tapUndo && this.tap.still && !t.doubt && performance.now() - this.tap.at < 300 && this.tap.n > 1) { if (this.tap.n === 2) this.undo(); else if (this.tap.n === 3) this.redo(); return }
+    if (!one || t.doubt || !t.moving || (this.sawPen && tools().strictPalm) || performance.now() - t.t > 60 || Math.hypot(t.vx, t.vy) < 0.25) return
     let { vx, vy } = t, last = performance.now()
     const go = (now: number) => {
       const dt = Math.min(40, now - last); last = now

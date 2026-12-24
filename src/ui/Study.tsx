@@ -11,18 +11,19 @@ import { AkaButton } from './Chat'
 import { HomeButton } from './Main'
 import { Icon, Rich, ScoreStrip, Sheet } from './bits'
 import { PhoneBottom, PhoneTools, useNarrow, usePhone, useSwipeDown, type View } from './Phone'
-import { Toolbar } from './Toolbar'
+import { colourName, INKS, Toolbar } from './Toolbar'
 import { OtherFile } from './Viewer'
 import { go, useLive } from './hooks'
 import { back, cameFrom, pageOf } from './nav'
-import { inPoints, link, openAfter, topicProblems } from './steps'
+import { inPoints, lectureTopics, link, openAfter, topicProblems } from './steps'
 import { Explain } from './Explain'
 import { Left, QuotaPill, useQuota } from './Quota'
-import { modelName, Which } from './Which'
+import { modelName, PickModel, Which } from './Which'
 import { route, type By } from '../lib/local'
 import { checkResultWork } from '../lib/practice'
 import { pagesOf, printPages } from '../lib/export'
 import { Content } from './Reader'
+import { Lecture } from './Lecture'
 import { shownOf, zipTexts, type Shown } from '../lib/translate'
 import { isRtl } from '../lib/languages'
 import { SavedMark } from './Saved'
@@ -31,7 +32,7 @@ import { LanguageButton } from './Languages'
 import { useWriter } from './Generate'
 import { areaOf } from '../lib/match'
 import { setLook, useLook } from '../lib/theme'
-import { onItsWay, preferNow, repairTexts, writeNow } from '../lib/writer'
+import { onItsWay, preferNow, repairTexts, writeNow, type How } from '../lib/writer'
 import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
 
@@ -59,7 +60,7 @@ export function Board({ label, locked = false, late = false, pages, courseId, re
   useEffect(() => { const s = surface.current; if (s) { s.locked = locked; s.late = late } }, [locked, late, courseId])
   useEffect(() => { if (!pages) return; setError(''); surface.current?.setPages(pages, shown.current === resetKey); shown.current = resetKey }, [pages, resetKey])
   return <div className="board" role={label && 'group'} aria-label={label}><div ref={host} className="board-host" />
-    {sel > 0 && <div className="sel-actions" role="group" aria-label="What to do with the selected writing"><button onClick={() => mine.current?.copySelection()}>Copy</button><button className="danger" onClick={() => mine.current?.deleteSelection()}>Delete</button><button onClick={() => mine.current?.dropSelection()}>Done</button></div>}
+    {sel > 0 && <div className="sel-actions" role="group" aria-label="What to do with the selected writing"><button onClick={() => mine.current?.copySelection()}>Copy</button><button aria-label="Smaller" title="Smaller" onClick={() => mine.current?.resizeSelection(1 / 1.15)}>−</button><button aria-label="Bigger" title="Bigger" onClick={() => mine.current?.resizeSelection(1.15)}>+</button>{INKS.slice(0, 5).map(c => <button key={c} className="dot" aria-label={`Make it ${colourName(c).toLowerCase()}`} title={colourName(c)} style={{ '--c': c } as React.CSSProperties} onClick={() => mine.current?.recolourSelection(c)} />)}<button className="danger" onClick={() => mine.current?.deleteSelection()}>Delete</button><button onClick={() => mine.current?.dropSelection()}>Done</button></div>}
     {error && <p className="board-error bad">{error}</p>}</div>
 }
 
@@ -110,6 +111,9 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const solutions = linked.filter(f => f.category === 'solution'), hints = linked.filter(f => f.category === 'hint'), extras = linked.filter(f => f.category === 'supplement')
   const solution = solutions.find(f => f.mime === 'application/pdf') ?? null
   const [tab, setTab] = useState('problem')
+  // The lecture that belongs to this problem, unless another one was chosen.
+  const plan = useLive(() => db.get('plan', course.id), ['plan'], [course.id]), [chosen, setChosen] = useState('')
+  const lecture = plan && (plan.topics.find(t => t.id === chosen) ?? lectureTopics(plan.topics, problem, topicId)[0])
   // A phone shows one side at a time and starts with the problem.
   const phone = usePhone(), narrow = useNarrow() || phone, quota = useQuota(), [view, setView] = useState<View>('problem'), [menu, setMenu] = useState(false)
   const [left, setLeft] = useState<Surface | null>(null)
@@ -203,11 +207,11 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     try { await askHint(course, problem, work, solution, who) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount(); if (!given?.list.length) setTip(false) }
     setBusy('')
   }
-  async function solve(by?: By) {
+  async function solve(by?: By, model?: string) {
     const who = by ?? route('solve')
     if (who === 'ask') { setAsking('solve'); return }
     setAsking(''); setBusy('solve'); setError('')
-    try { await writeSolution(course, problem, who) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
+    try { await writeSolution(course, problem, who, model) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
   const [inked, setInked] = useState(0)
@@ -241,17 +245,18 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const home = pageOf(cameFrom() || list), leave = () => back(list, true), backTo = home.includes('/t/') ? 'Back to the topic' : home === `/c/${course.id}` ? 'Back to the course' : 'Back'
   const step = (p: Problem) => go(link(p, topicId && problems.includes(p) ? topicId : undefined), true), nameOf = (p: Problem) => `${p.file.id === file.id ? '' : shown.name(p.file) + ', '}${p.marker.label} ${shown.marker(p.file, p.marker)}`.trim()
   const next = at < problems.length - 1 ? null : open ? <button className="end" title={`Next open problem: ${nameOf(open)}`} aria-label={`Next open problem: ${nameOf(open)}`} onClick={() => step(open)}>{phone ? 'Next open problem' : 'Next open'}<Icon name="next" size={18} /></button> : finished && <button className="end" onClick={leave}>{backTo}</button>
-  const tabs: [string, string][] = [['problem', 'Problem'], ...(practice ? [] : [['sheet', file.category === 'exam' ? 'Whole exam' : file.part ? 'Whole chapter' : 'Whole sheet'] as [string, string]]), ['solution', 'Solution'], ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
+  const tabs: [string, string][] = [['problem', 'Problem'], ...(practice ? [] : [['sheet', file.category === 'exam' ? 'Whole exam' : file.part ? 'Whole chapter' : 'Whole sheet'] as [string, string]]), ['solution', 'Solution'], ...(plan?.topics.length ? [['lecture', 'Lecture'] as [string, string]] : []), ...(hints.length ? [['hint', 'Hints'] as [string, string]] : []), ...(checks?.length ? [['check', 'Check'] as [string, string]] : []), ...extras.map(f => ['x' + f.id, pretty(f.name)] as [string, string])]
   // The original decides what there is to read, the translation only how it reads.
   const read = useMemo(() => typeset && shown.typeset(typeset), [typeset, shown]), tongue = read !== typeset ? '@' + shown.lang : '', title = `${marker.label} ${shown.marker(file, marker)}`.trim()
   const both = !!course.side && !!shown.lang && !!read && (tab === 'problem' || tab === 'solution')
   const written = (tab === 'problem' && read?.text) || (tab === 'solution' && (practice || (solution && typeset?.solutionSha === solution.sha)) && read?.solution) || ''
   const reading = !!written && (practice || !(original ?? typeset!.doubt))
-  const text = reading || tab === 'check' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
+  const text = reading || tab === 'check' || tab === 'lecture' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
   const toggleHint = () => { if (tip) { setTip(false); setAsking('') } else if (given?.list.length) setTip(true); else void hint() }
   const markDone = () => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }
   const undoing = { canUndo: h.undo, canRedo: h.redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
   const sizes = <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>
+  const easier = <button className="text" aria-pressed={!!look.easier} title="Bigger text, more space between the lines" onClick={() => setLook({ easier: !look.easier })}>Easier</button>
   // For the study coach: what helped with this problem, and how long it was worked on.
   const solved = tab === 'solution' && (practice ? !!written : !!solution || !!ai)
   useEffect(() => { if (solved) evidence(course.id, problem.key, 'see') }, [solved, course.id, problem.key])
@@ -278,7 +283,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     <div className="panes" ref={box}>
       <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && <button className="text" aria-pressed={!!look.easier} title="Bigger text, more space between the lines" onClick={() => setLook({ easier: !look.easier })}>Easier</button>}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && easier}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
         {!phone && !practice && tab === 'problem' && <button className="text" disabled={making} onClick={() => void exportPdf()}>{making ? 'Preparing' : 'Export as PDF'}</button>}
         {reading && !both && <div className="read" dir={isRtl(shown.lang) ? 'rtl' : undefined} style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }}><Content text={written} images={typeset!.images} /></Explain></div>}
@@ -287,8 +292,9 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {ref.note && !text && <p className="pane-note">{ref.note}</p>}
         {!text && practice && <div className="read"><p>This problem is still syncing to this device.</p></div>}
         {!text && !practice && <Board label={tab === 'solution' ? 'Pages of the solution' : 'Pages of the sheet. You can write on them'} pages={ref.pages} resetKey={ref.key} courseId={course.id} onReady={setLeft} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={tab === 'problem' ? note : undefined} />}
+        {tab === 'lecture' && plan && <Lecture course={course} plan={plan} shown={shown} topic={lecture} size={size} onTopic={setChosen} tools={!phone && <>{easier}{sizes}<LanguageButton course={course} /></>} />}
         {tab === 'check' && <Explain place={`${problem.key}/check`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}` }}><Checks list={checks ?? []} points={marker.points} marker={marker.id} exams={exams ?? []} /></Explain>}
-        {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAsk={() => void solve()} ask={asking === 'solve' && <Which device="Works offline. Often makes mistakes in longer problems." onPick={by => void solve(by)} />} />}
+        {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAgain={how => void solve(how.by, how.model)} onAsk={() => void solve()} ask={asking === 'solve' && <Which device="Works offline. Often makes mistakes in longer problems." onPick={by => void solve(by)} />} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
         {!phone && tips}
       </section>
@@ -306,7 +312,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       {!practice && <button onClick={() => { setMenu(false); void exportPdf() }}><Icon name="file" size={18} />Export with your work as PDF</button>}
       {quota && <div className="menu-step"><span>Cloud AI today</span><QuotaPill /></div>}
       <div className="menu-step"><span>Language</span><LanguageButton course={course} /></div>
-      {reading && <div className="menu-step"><span>Text size</span>{sizes}</div>}
+      {(reading || tab === 'lecture') && <div className="menu-step"><span>Text size</span>{sizes}</div>}
       <Looks />
     </Sheet>}
   </main>
@@ -367,7 +373,7 @@ function Checks({ list, points, marker, exams }: { list: CheckRec[]; points: num
   </div>
 }
 
-function NoSolution({ ai, busy, blocked, onAsk, ask }: { ask: React.ReactNode; ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {
-  if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Explain place={`${ai.id}/ai`} where={{ courseId: ai.courseId, title: 'Solution' }}><Rich text={ai.text} /></Explain><p className="fine">Model: {modelName(ai.model)}</p>{ask || <button disabled={blocked} onClick={onAsk}>{busy ? 'Writing' : 'Write it again'}</button>}</div>
+function NoSolution({ ai, busy, blocked, onAsk, onAgain, ask }: { onAgain: (how: How) => void; ask: React.ReactNode; ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {
+  if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Explain place={`${ai.id}/ai`} where={{ courseId: ai.courseId, title: 'Solution' }}><Rich text={ai.text} /></Explain><p className="fine">Model: {modelName(ai.model)}</p><PickModel verb="Write it again" busy={busy || blocked} note="The new solution replaces this one." onPick={onAgain} /></div>
   return <div className="read"><h3>No official solution</h3><p>This course has none for this problem. The AI can write one for you, and it will be marked as unofficial.<Left before=" AI requests: " /></p>{ask || <button className="main" disabled={blocked} onClick={onAsk}>{busy ? 'Writing the solution' : 'Write a solution with AI'}</button>}</div>
 }

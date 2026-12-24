@@ -1,5 +1,5 @@
-import getStroke from 'perfect-freehand'
-import type { InkRec, Stroke } from '../lib/types'
+import getStroke, { type StrokeOptions } from 'perfect-freehand'
+import type { InkRec, Nib, Stroke } from '../lib/types'
 import * as db from '../lib/db'
 import { syncSoon } from '../lib/sync'
 
@@ -8,15 +8,55 @@ export const newId = () => { const b = crypto.getRandomValues(new Uint8Array(9))
 interface Shape { path: Path2D; x0: number; y0: number; x1: number; y1: number }
 const shapes = new WeakMap<Stroke, Shape>()
 
+/** These are drawn as a line of even width and not as a filled outline. */
+const isLine = (s: Stroke) => s.t === 'pen' && (s.n === 'line' || s.n === 'dash')
+const LOOKS: Partial<Record<Nib, (w: number) => StrokeOptions>> = {
+  ball: w => ({ size: w * 0.85, thinning: 0.12 }),
+  fountain: w => ({ size: w * 1.35, thinning: 0.8 }),
+  brush: w => ({ size: w * 1.7, thinning: 0.85, start: { cap: true, taper: w * 1.5 }, end: { cap: true, taper: w * 4 } }),
+  pencil: w => ({ size: w, thinning: 0.3 }),
+}
+/** A broad nib, held at 45 degrees: thin along its edge, wide across it. */
+function slant(pts: [number, number, number][]): [number, number, number][] {
+  return pts.map(([x, y, q], i) => {
+    const a = pts[Math.max(0, i - 2)], b = pts[Math.min(pts.length - 1, i + 2)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy)
+    return [x, y, 0.12 + 0.65 * (l ? Math.abs(dx + dy) / l / Math.SQRT2 : 0.5) + 0.23 * q]
+  })
+}
+/** The grain of the pencil, one tile per colour. */
+const grains = new Map<string, HTMLCanvasElement>()
+function grain(ctx: CanvasRenderingContext2D, colour: string): CanvasPattern | string {
+  let tile = grains.get(colour)
+  if (!tile) {
+    tile = document.createElement('canvas'); tile.width = tile.height = 128
+    const g = tile.getContext('2d')!
+    g.fillStyle = colour
+    // Always the same grain, so that a stroke does not change when it is drawn again.
+    let seed = 7
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; g.globalAlpha = 0.42 + 0.58 * ((seed >> 12) % 100) / 100; g.fillRect(x, y, 1, 1) }
+    if (grains.size > 24) grains.clear()
+    grains.set(colour, tile)
+  }
+  const p = ctx.createPattern(tile, 'repeat')
+  if (p && typeof DOMMatrix !== 'undefined') p.setTransform(new DOMMatrix([0.6, 0, 0, 0.6, 0, 0]))
+  return p ?? colour
+}
+
 /** Outline of a stroke in page units. */
 export function outline(s: Stroke, simulate = false): Path2D {
   const pts: [number, number, number][] = []
   for (let i = 0; i < s.p.length; i += 3) pts.push([s.p[i] / 10, s.p[i + 1] / 10, s.p[i + 2] / 100])
   const path = new Path2D()
+  if (isLine(s)) {
+    if (pts.length === 1) path.arc(pts[0][0], pts[0][1], s.w / 4, 0, 7)
+    else pts.forEach(([x, y], i) => { if (i) path.lineTo(x, y); else path.moveTo(x, y) })
+    return path
+  }
   if (s.t === 'marker') {
     if (pts.length === 1) { path.arc(pts[0][0], pts[0][1], s.w / 2, 0, 7); return path }
   }
-  const poly = getStroke(pts, { size: s.w, thinning: s.t === 'marker' ? 0 : 0.55, smoothing: 0.5, streamline: 0.32, simulatePressure: simulate, last: true, start: { cap: true }, end: { cap: true } })
+  const look = s.t === 'marker' ? { size: s.w, thinning: 0 } : (s.n && LOOKS[s.n]?.(s.w)) || { size: s.w, thinning: 0.55 }
+  const poly = getStroke(s.n === 'fountain' ? slant(pts) : pts, { smoothing: 0.5, streamline: 0.32, simulatePressure: simulate, last: true, start: { cap: true }, end: { cap: true }, ...look })
   if (!poly.length) { path.arc(pts[0][0], pts[0][1], s.w / 3, 0, 7); return path }
   path.moveTo(poly[0][0], poly[0][1])
   for (let i = 1; i < poly.length; i++) {
@@ -39,10 +79,20 @@ export function shapeOf(s: Stroke): Shape {
 /** Colour of everything written after the time of an exam was up. */
 export const LATE = '#c2570c'
 export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, path = shapeOf(s).path) {
-  ctx.fillStyle = s.late && s.t === 'pen' ? LATE : s.c
+  const colour = s.late && s.t === 'pen' ? LATE : s.c
+  ctx.fillStyle = s.t === 'pen' && s.n === 'pencil' ? grain(ctx, colour) : colour
+  if (isLine(s)) { ctx.strokeStyle = colour; layInk(ctx, s, path); return }
   if (s.t === 'marker') { ctx.globalAlpha = 0.38; ctx.globalCompositeOperation = 'multiply' }
   ctx.fill(path)
   if (s.t === 'marker') { ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over' }
+}
+
+/** Fills a stroke with whatever colour is set, or draws it if it is an even line. */
+export function layInk(ctx: CanvasRenderingContext2D, s: Stroke, path = shapeOf(s).path) {
+  if (!isLine(s)) return ctx.fill(path)
+  ctx.lineWidth = s.w * 0.85; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+  ctx.setLineDash(s.n === 'dash' ? [s.w * 3, s.w * 2.6] : [])
+  ctx.stroke(path); ctx.setLineDash([])
 }
 
 function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
