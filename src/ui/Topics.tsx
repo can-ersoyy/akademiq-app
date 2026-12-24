@@ -21,6 +21,7 @@ import { modelName, Which } from './Which'
 import { DepthTag, FirstLength, Longer } from './Length'
 import { localState, onLocal } from '../lib/local'
 import { Explain } from './Explain'
+import { FormulaPlay } from './FormulaLab'
 import { Content, Jump } from './Reader'
 import { go, useLive } from './hooks'
 import { back } from './nav'
@@ -95,7 +96,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       <Rewriting course={d.course} topicId={topicId} />
       {!d.lesson && <Unwritten course={d.course} topicId={topicId} problems={problems.length > 0} />}
       {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topicHere} />}
-      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }} edit={d.course!.archived || d.lesson!.missing?.length ? undefined : { kind: 'lesson', part: s.kind, id: d.lesson!.id, courseId, lang: d.tongue || undefined, title: topic.title }}><Content text={s.text} images={d.lesson!.images} lang={lang} /></Explain></section>)}
+      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }} edit={d.course!.archived || d.lesson!.missing?.length ? undefined : { kind: 'lesson', part: s.kind, id: d.lesson!.id, courseId, lang: d.tongue || undefined, title: topic.title }}><FormulaPlay all={s.kind === 'formulas'}><Content text={s.text} images={d.lesson!.images} lang={lang} /></FormulaPlay></Explain></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
       {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0], topic.id)}><b>{d.shown.name(ps[0].file)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p, topic.id)} title={d.shown.marker(p.file, p.marker)} aria-label={`${p.marker.label} ${d.shown.marker(p.file, p.marker)}${d.progress.get(p.key) === 'done' ? ', done' : d.progress.get(p.key) === 'started' ? ', started' : ''}`.trim()}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) ? <DropSet file={ps[0].file} /> : ps[0].file.mime === 'application/pdf' && <a className="apart" href={`#/c/${courseId}/split/${ps[0].file.id}`}>Split or change topics</a>}</div></li>)}</ul></section>}
       <Quizzes courseId={courseId} topicId={topicId} />

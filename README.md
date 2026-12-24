@@ -22,6 +22,7 @@
 - **Add topics:** put your own topics into any course, or let AI suggest what is missing and choose from it.
 - **Map of a course:** see which topic builds on which and how well you know each one, and change the links yourself.
 - **Manage topics:** rename, reorder, merge and delete the topics of a course. Merging keeps the texts, questions and problems of both.
+- **Break the formula:** open any formula that can be calculated, move its numbers on sliders, and see where the curve blows up, vanishes or has no value.
 - **Fix a passage:** select a part of a written text, such as a broken formula, and have only that part repaired or rewritten.
 - **AI on the device (experiment):** small models explain, draw, give hints and write courses without using cloud requests.
 - **Everywhere:** a web app that installs from the browser, works offline and syncs between devices.
