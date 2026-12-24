@@ -7,7 +7,7 @@ import { readText } from './pdftext'
 import { DEPTHS, enoughParts, partText, readParts, renumber, USUAL, wordCount, type PartPlan } from './depth'
 import { lookUp } from './web'
 import { cite, coverage, joinLesson, readPlan, readTypeset, sameNumbers, type LessonText } from './parse'
-import { keepOwn } from './assign'
+import { joinPlans } from './assign'
 import { areaOf, assign, CODE, misplaced } from './match'
 import { cleanVisuals, insertAfter, paragraphs } from './visuals'
 import { importing, separate, unsplit } from './separate'
@@ -349,7 +349,20 @@ export async function topicState(courseId: string, topicId: string): Promise<Top
 /** Every name that a topic of this course ever had, also of topics that are gone. */
 export async function topicIds(courseId: string): Promise<Set<string>> {
   const ids = [...(await db.listAll('lesson', courseId)).map(l => l.id), ...(await db.listAll('term', courseId)).map(t => t.place ?? ''), ...(await db.listAll('translation', courseId)).map(t => (t.what ?? '').replace(/^lesson\//, ''))].flatMap(id => (id.startsWith(`${courseId}/`) ? id.slice(courseId.length + 1).split(/[/@]/)[0] : []))
-  return new Set([...ids, ...(await db.listAll('file', courseId)).flatMap(f => f.topicIds ?? f.topicId ?? [])])
+  return new Set([...ids, ...Object.keys((await db.get('plan', courseId))?.removed ?? {}), ...(await db.listAll('file', courseId)).flatMap(f => f.topicIds ?? f.topicId ?? [])])
+}
+
+/** Drops what this device noted for the writing of topics that are gone. Otherwise they would still count as failed or in line. */
+export async function forgetTopics(courseId: string, topicIds: string[]) {
+  const ids = topicIds.map(t => `${courseId}/${t}`), about = (k: string) => ids.some(id => k === id || k.endsWith(`:${id}`) || k.endsWith(`/${id}`))
+  let some = false
+  for (const m of [`fails:${courseId}`, `later:${courseId}`]) if (Object.keys((await db.meta<object>(m)) ?? {}).some(about)) { some = true; await db.changeMeta<object>(m, x => Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => !about(k)))) }
+  const again = await againOf(courseId), scope = await scopeOf(courseId)
+  if (topicIds.some(t => again[t])) { some = true; await db.changeMeta<Again>(`again:${courseId}`, x => Object.fromEntries(Object.entries(x ?? {}).filter(([t]) => !topicIds.includes(t)))) }
+  if (scope && PARTS.some(k => Array.isArray(scope[k]) && (scope[k] as string[]).some(t => topicIds.includes(t)))) { some = true; await db.changeMeta<Scope | null>(`scope:${courseId}`, x => (x ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, Array.isArray(v) ? v.filter(t => !topicIds.includes(t)) : v])) : null)) }
+  for (const id of ids) for (const m of [`draft:${id}`, `earlier:${id}`]) if (await db.meta(m)) await db.setMeta(m, null)
+  if (first?.courseId === courseId && first.topic && topicIds.includes(first.topic)) first = null
+  if (some) poke()
 }
 
 /** `blocked` says which parts have to wait. Without it, the answer says if there is anything left at all. */
@@ -414,7 +427,7 @@ async function nextUnit(course: CourseRec, blocked: (id: string) => boolean = ()
 }
 
 const isFresh = (t: Topic, l: LessonRec | undefined) => !!l && !l.missing?.length && (!l.from || l.from === pagesKey(t))
-const pagesKey = (t: Topic) => t.sources.map(s => `${s.fileId}:${s.from}-${s.to}`).join()
+export const pagesKey = (t: Topic) => t.sources.map(s => `${s.fileId}:${s.from}-${s.to}`).join()
 /** Files added after the topics were planned. */
 function newFiles(plan: PlanRec, files: FileRec[]): FileRec[] {
   const known = new Set(plan.known ?? plan.topics.flatMap(t => [...t.sources.map(s => s.fileId), ...t.problems.map(k => k.slice(0, k.indexOf('/')))]))
@@ -540,8 +553,12 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
   // Files and problems at the end would be left out for good. If it never gets to the end, some topics are better than none.
   if (r.cut && !lastTry) throw new Error('unfinished plan')
   const known = [...new Set([...(old?.known ?? old?.topics.flatMap(t => [...t.sources.map(s => s.fileId), ...t.problems.map(k => k.slice(0, k.indexOf('/')))]) ?? []), ...lectures.map(f => f.id), ...sheets.map(f => f.id)])]
-  // The person may have added topics while the AI was planning.
-  await db.update('plan', course.id, now => ({ id: course.id, courseId: course.id, topics: keepOwn(topics, now?.topics), known, model: r.model, at: Date.now() } satisfies PlanRec))
+  // The person may have changed the topics while the AI was planning.
+  await db.update('plan', course.id, now => {
+    // It began with the topics as they were then, so what was renamed, moved, merged or deleted since is done to its answer too.
+    const next: PlanRec = { id: course.id, courseId: course.id, topics, known, ...(old?.removed ? { removed: old.removed } : {}), ...(old?.sorted ? { sorted: old.sorted } : {}), model: r.model, at: Date.now() }
+    return now?.topics ? joinPlans(next, now) : next
+  })
 }
 
 /** With `again` there already is a complete text. It stays until the new one is complete too. */
@@ -550,6 +567,8 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
   const save = async (l: Omit<LessonRec, 'id' | 'courseId' | 'at'>) => {
     // While the AI was writing, the person may have decided to keep the text, or another one arrived.
     if ((await db.get('lesson', id))?.at !== old?.at || (again && !wanted(await againOf(course.id), topic.id, old))) return
+    // Or the topic was deleted or merged.
+    if (!(await db.get('plan', course.id))?.topics.some(t => t.id === topic.id)) return
     if (again && old) await db.setMeta(`earlier:${id}`, old)
     await db.put('lesson', { id, courseId: course.id, ...l, at: Date.now() })
     if (again) await setAgain(course.id, topic.id, null)

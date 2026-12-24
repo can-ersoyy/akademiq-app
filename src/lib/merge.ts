@@ -1,4 +1,4 @@
-import { keepOwn } from './assign'
+import { joinPlans } from './assign'
 import { mergeDaily } from './mergeDaily'
 import { addedOnly, joinCells } from './notebook'
 import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, NotebookRec, QuizRec } from './types'
@@ -24,7 +24,7 @@ function mergeAttempt(mine: AttemptRec, theirs: AttemptRec): AttemptRec {
 }
 
 /** Fields that only make sense together: the version of a file with its problems, how it is sorted, where it lies. */
-const TOGETHER = [['sha', 'size', 'mime', 'markers', 'bands', 'splitByHand', 'splitTried', 'whole', 'intro', 'part'], ['category', 'forId', 'sortedByHand', 'sortedByAi'], ['path', 'name', 'folder']]
+const TOGETHER = [['sha', 'size', 'mime', 'markers', 'bands', 'splitByHand', 'splitTried', 'whole', 'intro', 'part'], ['category', 'forId', 'sortedByHand', 'sortedByAi'], ['path', 'name', 'folder'], ['topicId', 'topicIds']]
 /**
  * A course or file that both sides changed. `was` is what both began with, so what only the other device
  * changed is not undone by old values from here. If both changed the same, this device wins, as it always did.
@@ -43,7 +43,9 @@ function mergeFields(mine: any, theirs: any, was: any) {
 
 /** Joins two versions of a record. `was`, if known, is the version that this device had from the server before it changed it. */
 export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: any; dirty: boolean } {
-  if (kind === 'plan' && Array.isArray(mine.topics) && !mine.gone && !theirs.gone) return { data: { ...mine, topics: keepOwn(mine.topics, theirs.topics) }, dirty: true }
+  if (kind === 'plan' && Array.isArray(mine.topics) && Array.isArray(theirs.topics) && !mine.gone && !theirs.gone) return { data: joinPlans(mine, theirs), dirty: true }
+  // Deleted here, while another topic was merged into it on the other device: that text must not get lost.
+  if (kind === 'lesson' && mine.gone && !theirs.gone && Object.keys(theirs.took ?? {}).some(id => !(id in (mine.took ?? {})))) return { data: theirs, dirty: false }
   if (kind === 'daily') return { data: mergeDaily(mine, theirs), dirty: true }
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }

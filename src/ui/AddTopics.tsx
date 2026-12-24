@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
 import { DEPTHS, USUAL } from '../lib/depth'
@@ -15,9 +15,9 @@ import { Left } from './Quota'
 import { Which } from './Which'
 
 /** The button below the topics of a course. */
-export function AddTopics({ course, plan }: { course: CourseRec; plan: PlanRec | undefined }) {
+export function AddTopics({ course, plan, children }: { course: CourseRec; plan: PlanRec | undefined; /** Stands beside the button. */ children?: ReactNode }) {
   const [open, setOpen] = useState(false)
-  return <><p className="extras"><button onClick={() => setOpen(true)}><Icon name="plus" size={18} />Add topics</button><span className="fine">Type them in, or let AI suggest some.</span></p>
+  return <><p className="extras"><button onClick={() => setOpen(true)}><Icon name="plus" size={18} />Add topics</button>{children}<span className="fine">Type them in, or let AI suggest some.</span></p>
     {open && <Dialog course={course} plan={plan} onClose={() => setOpen(false)} />}</>
 }
 

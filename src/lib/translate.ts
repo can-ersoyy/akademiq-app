@@ -124,6 +124,25 @@ export async function piecesOf(course: CourseRec): Promise<Piece[]> {
 const idOf = (courseId: string, lang: string, what: string) => `${courseId}/${lang}/${what}`
 const done = async (courseId: string) => new Map((await db.list('translation', courseId)).map(t => [t.id, t]))
 
+/** Keeps what is translated already when a text gets new, moved or fewer pieces. `parts` are the texts it was made from. Where a piece is new, the original is shown. */
+async function carry(courseId: string, what: string, now: string[], parts: { what: string; texts: string[]; /** What changed in all of its pieces. */ fix?: Change }[]) {
+  const all = await db.list('translation', courseId), sig = mark(now), out: TranslationRec[] = []
+  for (const lang of new Set(all.map(t => t.lang))) {
+    const have = parts.map(p => { const sig = mark(p.texts); return all.find(t => t.lang === lang && t.what === p.what && t.sig === sig) })
+    // If one of the texts is not translated yet, the whole counts as not translated, so that it can still be done.
+    if (!now.length || !have.every((t): t is TranslationRec => !!t)) continue
+    const known = new Map(parts.flatMap(({ texts, fix = (s: string) => s }, n) => texts.flatMap((s, i) => { const t = have[n].texts[i]; return t == null ? [] : [[fix(s), fix(t)] as const] })))
+    out.push({ ...have[0], id: idOf(courseId, lang, what), what, sig, texts: now.map(s => known.get(s) ?? null), at: Date.now() })
+  }
+  if (out.length) await db.put('translation', ...out)
+}
+/** The names of the topics are translated together, so a change to one of them would hide all the others. */
+export async function carryPlan(course: CourseRec, was: PlanRec, now: PlanRec) {
+  const old = planTexts(course, was), next = planTexts(course, now)
+  if (mark(old) !== mark(next)) await carry(course.id, 'plan', next, [{ what: 'plan', texts: old }])
+}
+export const carryLesson = (now: LessonRec, parts: { rec: LessonRec; fix?: Change }[]) => carry(now.courseId, `lesson/${now.id}`, textsOf(now).texts, parts.map(p => ({ what: `lesson/${p.rec.id}`, texts: textsOf(p.rec).texts, fix: p.fix })))
+
 export interface LanguageState { lang: Lang; done: number; total: number; /** Being translated on this device right now. */ by?: By; /** Requests still needed in the cloud. */ requests: number }
 export async function languagesOf(course: CourseRec): Promise<{ list: LanguageState[]; fresh: number; total: number }> {
   const [pieces, have, on] = await Promise.all([piecesOf(course), done(course.id), pending(course.id)])

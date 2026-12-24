@@ -163,7 +163,7 @@ async function alter<K extends Kind>(kind: K, id: string, change: (old: Kinds[K]
 }
 
 /** Empties a record of generated content. The empty record syncs, so other devices drop it too. */
-export async function remove(kind: 'lesson' | 'typeset' | 'plan' | 'aisolution' | 'term', id: string) { await update(kind, id, old => ({ ...old!, gone: true }) as never) }
+export async function remove(kind: 'lesson' | 'typeset' | 'plan' | 'aisolution' | 'term' | 'review' | 'translation', id: string) { await update(kind, id, old => ({ ...old!, gone: true }) as never) }
 
 export async function dirtyRows(limit: number): Promise<Row[]> { return run(d => d.getAllFromIndex('records', 'dirty', 1, limit)) }
 export async function dirtyCount(): Promise<number> { return run(d => d.countFromIndex('records', 'dirty', 1)) }
