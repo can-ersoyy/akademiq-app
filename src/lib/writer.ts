@@ -348,7 +348,7 @@ export async function topicState(courseId: string, topicId: string): Promise<Top
 /** Every name that a topic of this course ever had, also of topics that are gone. */
 export async function topicIds(courseId: string): Promise<Set<string>> {
   const ids = [...(await db.listAll('lesson', courseId)).map(l => l.id), ...(await db.listAll('term', courseId)).map(t => t.place ?? ''), ...(await db.listAll('translation', courseId)).map(t => (t.what ?? '').replace(/^lesson\//, ''))].flatMap(id => (id.startsWith(`${courseId}/`) ? id.slice(courseId.length + 1).split(/[/@]/)[0] : []))
-  return new Set([...ids, ...(await db.listAll('file', courseId)).flatMap(f => f.topicId ?? [])])
+  return new Set([...ids, ...(await db.listAll('file', courseId)).flatMap(f => f.topicIds ?? f.topicId ?? [])])
 }
 
 /** `blocked` says which parts have to wait. Without it, the answer says if there is anything left at all. */

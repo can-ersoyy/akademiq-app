@@ -59,7 +59,8 @@ export function Generate({ course, tab, onClose }: { course: CourseRec; tab: str
       <p className="fine">{!any ? 'Choose at least one part.' : device ? 'The AI on this device writes the topics.' : <>Uses {plan ? 'a few' : `about ${count}`} AI {count === 1 && !plan ? 'request' : 'requests'}<Left kind="writes" before=", " />.</>}</p></>}
   </Sheet>
 }
-function Tick({ on, some, onChange, children }: { on: boolean; some?: boolean; onChange: (on: boolean) => void; children: React.ReactNode }) {
+/** A box to tick. `some`: only a part of what it stands for is chosen. */
+export function Tick({ on, some, onChange, children }: { on: boolean; some?: boolean; onChange: (on: boolean) => void; children: React.ReactNode }) {
   const box = useRef<HTMLInputElement>(null)
   useEffect(() => { box.current!.indeterminate = !!some && !on }, [some, on])
   return <label className="tick"><input ref={box} type="checkbox" checked={on} onChange={e => onChange(e.target.checked)} /><span className="tick-text">{children}</span></label>

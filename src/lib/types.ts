@@ -89,6 +89,8 @@ export interface FileRec {
   part?: { from: number; to: number }
   /** Written by AI for this topic: practice problems, with their text in the typeset records, or a notebook. */
   topicId?: string
+  /** All topics of a notebook that is about more than one. `topicId` is then the first of them. */
+  topicIds?: string[]
   /** A voice note, and the key of the problem it belongs to. */
   voice?: { problem: string; seconds: number; at: number; title?: string; text?: string }
   /** Set on a version that a newer zip replaced. */

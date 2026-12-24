@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as db from '../lib/db'
 import { problemsOf } from '../lib/course'
-import { deleteNotebook, isOwnNotebook, newNotebook, notebooksOf, renameNotebook, titleOf } from '../lib/notebooks'
+import { deleteNotebook, isOwnNotebook, newNotebook, notebooksOf, renameNotebook, titleOf, topicsOf } from '../lib/notebooks'
 import type { Shown } from '../lib/translate'
 import type { Category, FileRec, Topic } from '../lib/types'
 import { Icon } from './bits'
@@ -26,7 +26,7 @@ export function Notebooks({ courseId, shown }: { courseId: string; shown: Shown 
     {ai && data.course && !data.course.archived && <MakeNotebook course={data.course} plan={data.plan} shown={shown} />}
     {error && <p className="bad" role="alert">{error}</p>}
     {!data.own.length && <p className="fine">Write text with formulas and run Python, right here in the course.</p>}</section>
-    {data.own.length > 0 && <section><h2>Your notebooks</h2><ul className="nb-list">{data.own.map(f => <Own key={f.id} file={f} at={data.at.get(f.id)} topic={data.topics.find(t => t.id === f.topicId)} />)}</ul></section>}
+    {data.own.length > 0 && <section><h2>Your notebooks</h2><ul className="nb-list">{data.own.map(f => <Own key={f.id} file={f} at={data.at.get(f.id)} topics={data.topics} />)}</ul></section>}
     {data.others.length > 0 && <section><h2>From the course files</h2><ul className="nb-list">{data.others.map(f => {
       const sheet = f.forId ? data.files.get(f.forId) : undefined, first = sheet && problemsOf(sheet)[0], topics = data.topics.filter(t => t.sources.some(s => s.fileId === f.id))
       return <li key={f.id}><a className="nb-name" href={'#' + href(f)}><Icon name="file" /><b>{shown.name(f)}</b></a>
@@ -34,13 +34,22 @@ export function Notebooks({ courseId, shown }: { courseId: string; shown: Shown 
     })}</ul></section>}</>
 }
 
-function Own({ file: f, at, topic }: { file: FileRec; at?: number; /** The one that an AI wrote it for. */ topic?: Topic }) {
+function Own({ file: f, at, topics }: { file: FileRec; at?: number; /** All topics of the course. */ topics: Topic[] }) {
   const [naming, setNaming] = useState(false), [sure, setSure] = useState(false), [error, setError] = useState('')
   const failed = (e: unknown) => setError(db.why(e))
   if (naming) return <li><form className="row" onSubmit={e => { e.preventDefault(); setNaming(false); renameNotebook(f, String(new FormData(e.currentTarget).get('title') ?? '')).catch(failed) }}>
     <input autoFocus name="title" aria-label="Title of the notebook" maxLength={120} defaultValue={titleOf(f)} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Escape') setNaming(false) }} /><button className="main">Save</button><button type="button" onClick={() => setNaming(false)}>Cancel</button></form></li>
   return <li><a className="nb-name" href={'#' + href(f)}><Icon name="file" /><b>{titleOf(f)}</b></a>
-    <span className="nb-about">{at ? `Changed ${new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}{f.topicId && <>{at ? ', written' : 'Written'} by AI{topic && <> for <a href={`#/c/${f.courseId}/t/${topic.id}`}>{topic.title}</a></>}</>}</span>
+    <span className="nb-about">{at ? `Changed ${new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}{f.topicId && <>{at ? ', written' : 'Written'} by AI<For file={f} topics={topics} /></>}</span>
     <span className="nb-own"><button className="text" onClick={() => setNaming(true)}>Rename</button><button className="text danger" onClick={() => { if (sure) deleteNotebook(f).catch(failed); else setSure(true) }} onBlur={() => setSure(false)}>{sure ? 'Really delete?' : 'Delete'}</button></span>
     {error && <p className="bad" role="alert">{error}</p>}</li>
+}
+
+/** What an AI wrote a notebook for: some topics by name, or how many. */
+function For({ file: f, topics }: { file: FileRec; topics: Topic[] }) {
+  const ids = topicsOf(f), mine = topics.filter(t => ids.includes(t.id))
+  if (!mine.length) return null
+  if (mine.length > 1 && mine.length === topics.length) return <> for the whole course</>
+  if (mine.length > 3) return <span title={mine.map(t => t.title).join(', ')}> for {mine.length} topics</span>
+  return <> for {mine.map((t, i) => <span key={t.id}>{i > 0 && ', '}<a href={`#/c/${f.courseId}/t/${t.id}`}>{t.title}</a></span>)}</>
 }
