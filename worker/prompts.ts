@@ -30,7 +30,7 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   /** How long a chapter gets. Missing: short, written in one go. */
   depth?: Depth;
   /** Long chapters: plan its parts, or write one of them. Without it, what `only` names is written. */
-  stage?: 'plan' | 'part';
+  stage?: 'plan' | 'part' | 'more';
   /** How many lecture pages the material has. */
   pages?: number;
   /** The material has sources from the web beside the pages. */
@@ -70,6 +70,27 @@ A chart puts a few numbers next to their names, as bars. "unit" is optional. Use
 A diagram shows steps, parts, states or dependencies. 3 to 10 nodes with labels of 1 to 5 words. "strong" marks the one that matters most.
 
 Use a visual only where it shows something that is hard to say in words: the shape of a function, a comparison, a process, a structure. It must be correct and fit the text around it. Many topics need only one, some none. Labels and titles are plain text without LaTeX. The JSON must be valid.`
+
+/** Blocks of text that the app shows in a look of their own. */
+const BLOCKS = `Some kinds of content stand in a block of their own, so that the student recognises them at once. The first line inside can be a title. Use exactly these forms, on their own lines between paragraphs:
+
+\`\`\`proof
+TITLE: Why the gradient is zero at a minimum
+Text and formulas of the proof or derivation, every step with its reason.
+\`\`\`
+\`\`\`example
+TITLE: Two steps with numbers
+A concrete case, calculated completely.
+\`\`\`
+\`\`\`trick
+TITLE: Check the sign first
+A technique that makes a calculation or proof faster, and when it works.
+\`\`\`
+\`\`\`deep
+TITLE: What happens in infinite dimensions
+Background beyond what the course needs, for those who want to know more.
+\`\`\`
+Every proof, longer derivation, calculated example and trick belongs into its block, and only there. What everybody has to know stands in the normal text, never in a deep block. Between two blocks there is normal text. Inside a block, ${MATHS.charAt(0).toLowerCase()}${MATHS.slice(1)} No code, no drawings, no headings and no other block inside a block: an example that needs code is normal text under a heading.`
 
 /** How aka helps. The student switches this at any time, so earlier answers may follow another way. */
 const STYLE: Record<string, string> = {
@@ -356,28 +377,35 @@ ${a.pages ? `The material lists the pages of the lecture with numbers like #7. T
 - Do not plan parts for a summary, a list of formulas, exercises or typical mistakes: these come on their own afterwards.
 - ${WISH}
 
-Answer with these lines only, titles in ${language}:
-PART | title of 2 to 7 words | what it covers, in 1 to 3 sentences | ${a.pages ? '#1-#4, #9' : '-'} | English search phrase of 1 to 5 words that finds the best encyclopedia or textbook article for this part${a.pages ? '\nSKIP | #1, #30' : ''}`
+Answer with one line for every part and nothing else, titles in ${language}. There must be ${long.range} of these lines, at least ${long.least}. The form of a line:
+PART number | title of 2 to 7 words | what it covers, in 1 to 3 sentences | ${a.pages ? 'its pages' : '-'} | English search phrase of 1 to 5 words that finds the best encyclopedia or textbook article for this part
 
-  if (a.mode === 'lesson' && long && a.stage === 'part') return `You write one part of a long chapter of a university self-study course. The chapter is "${a.title}". ${SAFE}
-The material has the plan of the whole chapter, and says which part to write now. Write only this one, completely.
+An example of the form, about cooking. Never copy its content:
+PART 1 | Heat and food | What heat is, how it gets into food by conduction, convection and radiation. | ${a.pages ? '#2-#5' : '-'} | heat transfer
+PART 2 | Why food turns brown | The reaction of sugar and protein, its temperature, what slows it down. | ${a.pages ? '#6-#9, #12' : '-'} | Maillard reaction
+PART 3 | Boiling and steaming | Why water limits the temperature, and when that helps. | ${a.pages ? '#10-#11' : '-'} | boiling
+and so on, until PART ${long.least} or more${a.pages ? '\nSKIP | #1, #30' : ''}`
+
+  if (a.mode === 'lesson' && long && (a.stage === 'part' || a.stage === 'more')) return `You write one part of a long chapter of a university self-study course. The chapter is "${a.title}". ${SAFE}
+The material has the plan of the whole chapter, and says which part to write now. ${a.stage === 'more' ? 'A first version of this part is in the material under TEXT OF THIS PART SO FAR. It is too short. Write what comes after it: everything of the plan and the pages that it leaves out or only mentions, the derivations and reasons that are missing, and at least one more example. Do not repeat or summarise what is there.' : 'Write only this one, completely.'}
 
 ${BASIS(a)}
 ${a.web ? CITED : ''}
 How to write it:
-- ${long.words} words. Use the whole length: a student should understand the subject from this text alone, without the slides and without another book.
+- ${a.stage === 'more' ? '500 to 900 words, in at least 6 paragraphs' : `${long.words} words, in at least 10 full paragraphs under 3 to 5 subheadings`}. Use the whole length: a student should understand the subject from this text alone, without the slides and without another book.
 - ${a.pages ? 'Go through the pages of this part one by one. Every definition, formula, algorithm, example, figure and remark on them that teaches something has to be explained, not only mentioned. Slides are short: write out what the lecturer would say about them.' : 'Explain every definition, method and result that the plan names, not only mention it.'}
 - For each idea: why it is needed, what it is, how it works, and what it looks like in a small concrete case with numbers.
 - Derive results step by step and give the reason for every step. Never write "it is easy to see" or "one can show". If a full proof is too long, give its idea and say so.
 - Say when a method works, when it fails, and what the alternatives are.
 - Connect to the parts before it, and use exactly their notation. Do not repeat what they explain. Do not write an introduction to the chapter or a summary at the end.
-- Text in connected paragraphs, clear and direct. Lists only for real lists. Use #### subheadings.
+- Text in connected paragraphs, clear and direct. Lists only for real lists. Subheadings begin with ####.
 - ${WISH}
 Write in ${language}, in Markdown. ${MATHS}
 ${a.labels.length ? FIGURE + '\nUse the figures of the pages where they help, and explain in the text what they show.' : 'There are no images, so do not refer to figures.'}
 
 ${EXTRAS}
-Use 0 to 2 tips and 0 to 2 visuals in this part.${a.labels.length ? ' If a figure on the pages already shows it, use that figure instead.' : ''}
+${BLOCKS}
+Use 0 to 2 tips and 0 to 2 visuals in this part, at least one example block, a proof block for every proof or longer derivation, and up to ${a.depth === 'deep' ? 'two deep blocks' : 'one deep block'}.${a.labels.length ? ' If a figure on the pages already shows it, use that figure instead.' : ''}
 
 Answer in exactly this form:
 === PART ===
@@ -399,6 +427,7 @@ Write in ${language}, in Markdown, clear and direct, in short paragraphs. ${MATH
 ${a.labels.length ? FIGURE : 'There are no images, so do not refer to figures.'}
 
 ${EXTRAS}
+${BLOCKS}
 Use 1 to 4 tips and 0 to 3 visuals in the whole chapter, in the explanation, the formulas and the example.${a.labels.length ? ' If a figure on the pages already shows it, use that figure instead.' : ''}
 
 Use exactly these section markers, each on its own line:
@@ -409,7 +438,7 @@ The main part, about 600 to 1200 words, with ### subheadings. ${a.labels.length 
 === FORMULAS ===
 ${long ? 'All formulas of the chapter that a student has to know, in their order' : 'The formulas to know'}, each as a bullet: **name**: formula, then what the symbols mean and when it applies.
 === EXAMPLE ===
-${long ? `${a.depth === 'deep' ? 'Four' : 'Two'} worked examples in rising difficulty, the last one at the level of a hard exam question. For each: a #### heading, the full problem with all data, then the solution step by step with the reason for each step, then how to check the result. They must be different from the examples in the text and together cover the main methods of the chapter.` : 'One typical exam-style example, solved step by step.'}
+${long ? `${a.depth === 'deep' ? 'Four' : 'Two'} worked examples in rising difficulty, the last one at the level of a hard exam question. Each stands in its own example block with a title: the full problem with all data, then **Solution** step by step with the reason for each step, then how to check the result. They must be different from the examples in the text and together cover the main methods of the chapter.` : 'One typical exam-style example in an example block, solved step by step.'}
 === MISTAKES ===
 ${long ? (a.depth === 'deep' ? '8 to 12' : '5 to 8') : '3 to 6'} typical mistakes as bullets, each with how to avoid it${long ? ' and why it is wrong' : ''}.
 === CARDS ===

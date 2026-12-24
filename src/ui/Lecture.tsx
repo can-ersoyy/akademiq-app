@@ -5,6 +5,7 @@ import type { Shown } from '../lib/translate'
 import type { CourseRec, PlanRec, Topic } from '../lib/types'
 import { Explain } from './Explain'
 import { useLive } from './hooks'
+import { DepthTag } from './Length'
 import { Content, Jump } from './Reader'
 import { Rewriting, Unwritten, WriteAgain } from './Topics'
 
@@ -36,10 +37,10 @@ export function Lecture({ course, plan, shown, topic, size, tools, onTopic }: { 
     <div className="pane-tools"><select className="lecture-topic" aria-label="Topic of the lecture" value={topic?.id ?? ''} onChange={e => onTopic(e.target.value)}>{!topic && <option value="" disabled>Choose a topic</option>}{names.map((t, i) => <option key={t.id} value={t.id}>{i + 1}. {t.title}</option>)}</select>{lesson && tools}{lesson && shown.lang && !tongue && <span className="fine">Not translated yet.</span>}</div>
     <div key={id} ref={box} className="read lecture" lang={lang} dir={isRtl(lang) ? 'rtl' : undefined} style={{ fontSize: `${size}rem` }}>
       {!topic && <p>This problem is not linked to a topic. Choose one above to read its lecture.</p>}
-      {name && <div><h2>{name.title}</h2><p className="fine">{name.summary}</p></div>}
+      {name && <div><h2>{name.title}</h2>{lesson && <DepthTag depth={lesson.depth} />}<p className="fine">{name.summary}</p></div>}
       {topic && lesson && <Rewriting course={course} topicId={topic.id} />}
       {topic && d?.id === id && !lesson && <Unwritten course={course} topicId={topic.id} problems={false} />}
-      {lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h3>{HEADINGS[lang][s.kind]}</h3>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${id}/${s.kind}${tongue && '@' + tongue}`} where={{ courseId: course.id, title: name?.title ?? '' }}><Content text={s.text} images={lesson.images} /></Explain></section>)}
+      {lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h3>{HEADINGS[lang][s.kind]}</h3>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${id}/${s.kind}${tongue && '@' + tongue}`} where={{ courseId: course.id, title: name?.title ?? '' }}><Content text={s.text} images={lesson.images} lang={lang} /></Explain></section>)}
       {topic && lesson && <a href={`#/c/${course.id}/t/${encodeURIComponent(topic.id)}`}>Open the whole topic</a>}
       {topic && lesson && <WriteAgain course={course} topicId={topic.id} />}
     </div>

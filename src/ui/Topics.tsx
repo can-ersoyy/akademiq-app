@@ -15,7 +15,7 @@ import { LanguageButton } from './Languages'
 import { HomeButton } from './Main'
 import { Rich, Icon } from './bits'
 import { modelName, Which } from './Which'
-import { FirstLength, Longer } from './Length'
+import { DepthTag, FirstLength, Longer } from './Length'
 import { localState, onLocal } from '../lib/local'
 import { Explain } from './Explain'
 import { Content, Jump } from './Reader'
@@ -57,11 +57,11 @@ export function WriterPanel({ course, tab = '' }: { course: CourseRec; tab?: str
 }
 
 export function TopicList({ course, plan, files, done, lessons }: { course: CourseRec; plan: PlanRec; files: FileRec[]; done: Set<string>; lessons: Set<string> }) {
-  const parts = useParts(course.id), state = new Map(parts?.list.topics.map(t => [t.id, t]))
+  const parts = useParts(course.id), state = new Map(parts?.list.topics.map(t => [t.id, t])), depths = useLive(async () => new Map((await db.list('lesson', course.id)).map(l => [l.id, l.depth])), ['lesson'], [course.id])
   const known = new Set(files.filter(f => f.category === 'exercise' || f.category === 'exam').flatMap(problemsOf).map(p => p.key))
   return <ol className="topics">{plan.topics.map((t, i) => {
     const ps = [...t.problems.filter(k => known.has(k)), ...files.filter(f => f.topicId === t.id && isPractice(f)).flatMap(problemsOf).map(p => p.key)], n = ps.filter(k => done.has(k)).length, ready = lessons.has(`${course.id}/${t.id}`)
-    return <li key={t.id}><a href={`#/c/${course.id}/t/${t.id}`} className={ready ? '' : 'waiting'}><span className="no">{i + 1}</span><span className="what"><b>{t.title}</b><span>{t.summary}</span></span><span className="how">{ready ? `${n} of ${ps.length} problems done` : 'Not written yet'}</span></a>
+    return <li key={t.id}><a href={`#/c/${course.id}/t/${t.id}`} className={ready ? '' : 'waiting'}><span className="no">{i + 1}</span><span className="what"><b>{t.title}{ready && depths && <> <DepthTag depth={depths.get(`${course.id}/${t.id}`)} /></>}</b><span>{t.summary}</span></span><span className="how">{ready ? `${n} of ${ps.length} problems done` : 'Not written yet'}</span></a>
       {!ready && !course.archived && <MakePart part={state.get(t.id)} name={t.title} verb="Write" onMake={() => void writeTopic(course.id, t.id)} />}</li>
   })}</ol>
 }
@@ -82,12 +82,12 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
   return <main className="course" lang={lang} dir={isRtl(lang) ? 'rtl' : undefined}>
     <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => back(`/c/${courseId}`)}><Icon name="back" /></button><span className="grow" /><LanguageButton course={d.course} small /><button className="icon" aria-label="Previous topic" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)}><Icon name="back" /></button><span className="pos">{at + 1} / {d.plan.topics.length}</span><button className="icon" aria-label="Next topic" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)}><Icon name="next" /></button></header>
     <article className="lesson" key={topicId}>
-      <h1>{topic.title}</h1><p className="lead">{topic.summary}</p>
+      <h1>{topic.title}</h1>{d.lesson && <p className="depth-line"><DepthTag depth={d.lesson.depth} /></p>}<p className="lead">{topic.summary}</p>
       {d.lesson && d.shown.lang && !d.tongue && <p className="note">This topic is not translated yet, so you see the original.</p>}
       <Rewriting course={d.course} topicId={topicId} />
       {!d.lesson && <Unwritten course={d.course} topicId={topicId} problems={problems.length > 0} />}
       {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topicHere} />}
-      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} /></Explain></section>)}
+      {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }}><Content text={s.text} images={d.lesson!.images} lang={lang} /></Explain></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
       {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0], topic.id)}><b>{d.shown.name(ps[0].file)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p, topic.id)} title={d.shown.marker(p.file, p.marker)} aria-label={`${p.marker.label} ${d.shown.marker(p.file, p.marker)}${d.progress.get(p.key) === 'done' ? ', done' : d.progress.get(p.key) === 'started' ? ', started' : ''}`.trim()}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) && <DropSet file={ps[0].file} />}</div></li>)}</ul></section>}
       {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topicHere} first={!problems.length} />}

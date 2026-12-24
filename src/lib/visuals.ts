@@ -8,6 +8,8 @@
  * so every cloud AI that draws a plot goes through the exact same mechanism.
  */
 
+import { isBox, readBox } from './boxes'
+
 /** The version of the plot schema. Bump it when the format changes in a way that matters. */
 export const PLOT_SCHEMA_VERSION = '1'
 
@@ -38,8 +40,8 @@ export interface Diagram { title: string; down: boolean; nodes: { id: string; la
 export interface Chart { title: string; unit: string; bars: { name: string; value: number }[] }
 export type Visual = { kind: 'plot'; plot: Plot } | { kind: 'diagram'; diagram: Diagram } | { kind: 'chart'; chart: Chart }
 
-/** ```plot, ```diagram, ```chart and ```tip blocks in the text of a chapter. */
-export const BLOCK = /^[ \t]*```[ \t]*(plot|diagram|chart|tip)[ \t]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm
+/** Drawn blocks (```plot, ```diagram, ```chart) and blocks of text (```tip, ```proof and the others in boxes.ts) in a chapter. */
+export const BLOCK = /^[ \t]*```[ \t]*(plot|diagram|chart|tip|trick|proof|example|deep)[ \t]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/gm
 
 const FUNCTIONS: Record<string, (...a: number[]) => number> = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, arctan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, exp: Math.exp, ln: Math.log, log: Math.log, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, sign: Math.sign,
@@ -195,7 +197,10 @@ export function readVisual(kind: string, body: string): Visual | null {
   return { kind: 'diagram', diagram: { title: str(o.title, 120), down: o.dir === 'down', nodes, edges } }
 }
 /** Leaves out visuals that cannot be drawn. */
-export const cleanVisuals = (text: string) => text.replace(BLOCK, (all, kind: string, body: string) => (kind === 'tip' ? (body.trim() ? all : '') : readVisual(kind, body) ? all : '')).replace(/\n{3,}/g, '\n\n')
+export const cleanVisuals = (text: string) => text.replace(BLOCK, (all, kind: string, body: string) => (isBox(kind) ? (readBox(body).text ? all : '') : readVisual(kind, body) ? all : '')).replace(/\n{3,}/g, '\n\n')
+
+/** Without drawings. Blocks of text become part of the text around them. */
+export const onlyWords = (text: string) => text.replace(BLOCK, (_, kind: string, body: string) => { if (!isBox(kind)) return ''; const b = readBox(body); return (b.title ? `**${b.title}**\n\n` : '') + b.text })
 
 /** The one plot specification every cloud AI is shown, whether it draws a plot in chat, in a chapter, or on its own. */
 export function formatPlotPromptSpec(): string {

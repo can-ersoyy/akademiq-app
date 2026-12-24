@@ -6,6 +6,7 @@ import { syncSoon } from './sync'
 import { languageName } from './languages'
 import { answerLang } from './translate'
 import { block, FORMS, HOW, type Kind } from './drawing'
+import { isBox } from './boxes'
 import { BLOCK, cleanVisuals } from './visuals'
 import type { TermRec } from './types'
 
@@ -61,7 +62,7 @@ export async function drawTerm(t: TermRec, w: Where, kind: Kind, by: By): Promis
     drawn = block(kind, r.text)
   } else {
     const r = await backend.ai({ mode: 'draw', lang, title: t.term.slice(0, 300), kind, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `CHAPTER: ${w.title}`, `SELECTED: ${t.term}`, `EXPLANATION: ${words}`, `TEXT AROUND IT: ${t.around}`].join('\n') }, [])
-    drawn = [...cleanVisuals(String(r.text)).matchAll(BLOCK)].find(m => m[1] !== 'tip')?.[0].trim() ?? null
+    drawn = [...cleanVisuals(String(r.text)).matchAll(BLOCK)].find(m => !isBox(m[1]))?.[0].trim() ?? null
   }
   if (!drawn) throw new Error('nodrawing')
   await db.update('term', t.id, old => ({ ...(old ?? t), text: `${words}\n\n${drawn}`, at: Date.now() }))

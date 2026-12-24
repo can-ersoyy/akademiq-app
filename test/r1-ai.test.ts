@@ -5,7 +5,9 @@ import { getPlatformProxy } from 'wrangler'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { readJson } from '../worker/ai'
-import { partText, readParts } from '../src/lib/depth'
+import { readBox } from '../src/lib/boxes'
+import { enoughParts, partText, readParts, wordCount } from '../src/lib/depth'
+import { cleanVisuals, onlyWords } from '../src/lib/visuals'
 import { publicUrl } from '../worker/sources'
 import { joinLesson, readPlan, readTypeset, sameNumbers } from '../src/lib/parse'
 
@@ -336,10 +338,10 @@ it('an answer of an older server is understood', async () => {
 describe('long topics', () => {
   beforeAll(() => { fast = true })
   const LECTURE = { ...SHEET, id: 'l', name: 'Lecture.pdf', category: 'lecture', markers: [] }, long = { sources: [{ fileId: 'l', from: 1, to: 2 }] }
-  const PLAN = 'PART | First idea | what it is | #1 | first\nPART | Second idea | why | #2 | second\nPART | Third idea | limits | - | third', WORDS = 'This explains it in detail [S1]. '.repeat(20)
+  const PLAN = 'PART | First idea | what it is | #1 | first\nPART | Second idea | why | #2 | second\nPART | Third idea | limits | - | third', WORDS = 'This explains it in detail [S1]. '.repeat(130)
   const REST = '=== IDEA ===\ni\n=== FORMULAS ===\nf\n=== EXAMPLE ===\ne\n=== MISTAKES ===\nm\n=== CARDS ===\nQ: a\nA: b\n=== END ==='
   const step = (a: any) => a.stage ?? (a.only ? 'rest' : 'short'), idle = async () => { await until(async () => !(await W.isOn('c'))); await quiet() }
-  const reply = (b: any) => { const t = JSON.stringify(b); return t.includes('You plan one chapter') ? PLAN : t.includes('You write one part') ? `=== PART ===\n## 1. First idea\n${WORDS}\n\n# Deeper\n![x](fig:1:10,10,500,500)\n=== END ===` : REST }
+  const reply = (b: any) => { const t = JSON.stringify(b); return t.includes('You plan one chapter') ? (t.includes('at least 6') ? PLAN + PLAN.replace(/ idea/g, ' case').replace(/^/, '\n') : PLAN) : t.includes('You write one part') ? `=== PART ===\n## 1. First idea\n${WORDS}\n\n# Deeper\n![x](fig:1:10,10,500,500)\n=== END ===` : REST }
   const start = async (more = {}) => { await setup([topic(1, long)], [LECTURE]); await D.update('course', 'c', c => { const { depth: _, ...r } = c!; return { ...r, ...more } }) }
   /** Wikipedia and the others: one article about whatever was asked. */
   const web = async (u: string) => (/arxiv/.test(u) ? new Response('<feed></feed>') : /list=search/.test(u) ? Response.json({ query: { search: /wikipedia/.test(u) ? [{ pageid: 7 }] : [] } }) : Response.json({ query: { pages: [{ title: 'Article', fullurl: 'https://en.wikipedia.org/wiki/Article', extract: 'The first idea is described in this long paragraph of an article, which says what it is and why. '.repeat(3) }] } }))
@@ -377,6 +379,29 @@ describe('long topics', () => {
     await W.writeTopic('c', 't1', { depth: 'full', wish: '' }); await idle(); expect(asked.length).toBe(5); await go(); expect(asked.length).toBe(6)
     asked = []; await W.writeAllAgain('c', ['t1', 't2'], { by: 'cloud', depth: 'full' }); await idle(); expect(asked.length).toBe(10); expect((await D.list('lesson', 'c')).map(l => l.depth)).toEqual(['full', 'full'])
   }, 30000)
+  it('a model that plans only one part still gives a long topic', async () => {
+    await start({ web: false }); up = all((_, b) => (JSON.stringify(b).includes('You plan one chapter') ? gem('PART | Everything | all of it | #1-#2 | x') : gem(reply(b)))); await W.writeTopic('c', 't1', { depth: 'deep' }); await idle()
+    expect(asked.map(step)).toEqual(['plan', 'plan', ...Array(6).fill('part'), 'rest']); expect(asked[1].context).toContain('at least 6 lines'); expect((await D.get('lesson', 'c/t1'))!.sections.find(x => x.kind === 'explanation')!.text.match(/^### /gm)).toHaveLength(6)
+  }, 30000)
+  it('a part that is too short is continued once, and a longer text never gets shorter', async () => {
+    await start({ web: false }); const few = 'A short part with few words. '.repeat(20)
+    up = all((_, b) => (JSON.stringify(b).includes('You write one part') ? gem(`=== PART ===\n${JSON.stringify(b).includes('It is too short') ? 'Now more of it. ' + few : few}\n=== END ===`) : gem(reply(b)))); await go()
+    expect(asked.map(step)).toEqual(['plan', 'part', 'more', 'part', 'more', 'part', 'more', 'rest']); expect(asked[2].context).toContain('TEXT OF THIS PART SO FAR'); expect((await D.get('lesson', 'c/t1'))!.sections[1].text.match(/Now more of it/g)).toHaveLength(3)
+    // Three parts of 550 words are fine alone, but not if the text before had 3000.
+    await start({ web: false }); await D.put('lesson', { id: 'c/t1', courseId: 'c', sections: [{ kind: 'explanation', text: 'old words here '.repeat(1000) }], cards: [], images: [], from: 'l:1-2', model: 'm', at: 5 }); asked = []; up = all((_, b) => gem(reply(b)))
+    await W.writeAgain('c', 't1', { by: 'cloud', depth: 'full' }); await idle(); expect(asked.filter(a => a.stage === 'more').length).toBeGreaterThan(0); expect(wordCount((await D.get('lesson', 'c/t1'))!.sections[1].text)).toBeGreaterThan(3000)
+  }, 30000)
+  it('plans are read in the forms that small models use, and filled up', () => {
+    expect(readParts('PART 1: Terms | what | #1-#2 | a b\n2 | Proof | why | 3, 4 | c\n- **PART 3** | Limits | when it fails', 4).map(p => [p.title, p.pages, p.look])).toEqual([['Terms', [1, 2], 'a b'], ['Proof', [3, 4], 'c'], ['Limits', [], '']])
+    const few = enoughParts(readParts('PART | All | x | #1-#8 | a', 8), 6, 8, ['Start', 'Loss', 'Rule', 'Steps', 'Rates', 'Noise', 'Tricks', 'End'], 'en', 'T'); expect(few).toHaveLength(6); expect(few.flatMap(p => p.pages)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]); expect(new Set(few.map(p => p.title)).size).toBe(6)
+    expect(enoughParts([], 6, 0, [], 'de', 'T')).toHaveLength(6)
+  })
+  it('blocks keep their title and formulas when they are read, translated or used for practice', async () => {
+    const { mapText } = await import('../src/lib/translate')
+    const t = 'Before.\n\n```proof\nTITLE: Why it holds\nFirst step.\n\n$$\na=b\n$$\n\nLast step.\n```\n\nAfter.\n\n```plot\n{"x":1}\n```'
+    expect(readBox('**TITLE:** A\nb')).toEqual({ title: 'A', text: 'b' }); expect(readBox('only text')).toEqual({ title: '', text: 'only text' })
+    expect(mapText(t, x => x.toUpperCase())).toContain('```proof\nTITLE: WHY IT HOLDS\nFIRST STEP.\n\n$$\na=b\n$$\n\nLAST STEP.\n```'); expect(onlyWords(t)).toBe('Before.\n\n**Why it holds**\n\nFirst step.\n\n$$\na=b\n$$\n\nLast step.\n\nAfter.\n\n'); expect(cleanVisuals(t)).toContain('```proof')
+  })
   it('no page of a lecture gets lost', () => {
     expect(readParts('PART | A | x | #1-#3 | a\n**PART** | B | y | #6-7, #99 | b\nSKIP | #4', 9).map(p => p.pages)).toEqual([[1, 2, 3, 5], [6, 7, 8, 9]]); expect(readParts('no', 3)).toEqual([])
     expect(partText('x', 'T')).toBeNull(); expect(partText(`=== PART ===\n${'word '.repeat(80)}\n\`\`\`py\n# note\n\`\`\`\n## Sub\n$$a`, 'T')).toMatch(/^### T\n\n[\s\S]*\n# note\n[\s\S]*#### Sub$/)

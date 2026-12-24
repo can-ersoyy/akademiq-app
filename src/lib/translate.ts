@@ -4,6 +4,7 @@ import * as db from './db'
 import { isLang, LANGUAGES, languageName, type Lang } from './languages'
 import { askLocal, type By } from './local'
 import { syncSoon } from './sync'
+import { isBox, readBox, writeBox } from './boxes'
 import { BLOCK, paragraphs } from './visuals'
 import type { CourseRec, FileRec, LessonRec, Marker, PlanRec, TranslationRec, TypesetRec } from './types'
 
@@ -27,6 +28,8 @@ export function mapText(text: string, f: Change): string {
   for (const m of text.matchAll(BLOCK)) {
     plain(text.slice(at, m.index)); at = m.index + m[0].length
     if (m[1] === 'tip') { out.push(`\`\`\`tip\n${one(m[2], f)}\n\`\`\``); continue }
+    // A proof can be long, so it is translated paragraph by paragraph like the text around it.
+    if (isBox(m[1])) { const b = readBox(m[2]); out.push(writeBox(m[1], one(b.title, f) as string, paragraphs(b.text).map(p => (wordy(p) ? f(p.trim()) : p)).join('\n\n'))); continue }
     try {
       const o = JSON.parse(m[2]) as Record<string, any>
       for (const k of ['title', 'xlabel', 'ylabel']) if (k in o) o[k] = one(o[k], f)

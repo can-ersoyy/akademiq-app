@@ -6,7 +6,7 @@ import { readPractice, type PracticeProblem } from './parse'
 import { askLocal } from './local'
 import { answerLang } from './translate'
 import { languageName } from './languages'
-import { BLOCK, formula } from './visuals'
+import { formula, onlyWords } from './visuals'
 import { syncSoon } from './sync'
 import type { CheckRec, CourseRec, FileRec, Topic, TypesetRec } from './types'
 
@@ -35,7 +35,7 @@ export async function writePractice(course: CourseRec, topic: Topic, how: Hardne
   const texts = new Map(typeset.map(t => [t.id, t.text])), own = files.filter(f => f.topicId === topic.id && isPractice(f))
   const old = [...topic.problems, ...own.filter(f => !f.deleted).flatMap(f => problemsOf(f).map(p => p.key))].flatMap(k => texts.get(k)?.replace(/\s+/g, ' ').slice(0, 350) ?? []).slice(0, 30)
   const context = [`Number of problems: ${count}`, `Difficulty: ${HOW[how]}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, '',
-    ...(lesson ? ['THE CHAPTER:', lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(BLOCK, '').slice(0, 90_000)] : []),
+    ...(lesson ? ['THE CHAPTER:', onlyWords(lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '')).slice(0, 90_000)] : []),
     ...(old.length ? ['', 'PROBLEMS THAT ALREADY EXIST:', ...old.map(t => `- ${t}`)] : [])].join('\n')
   const r = await backend.ai({ mode: 'practice', lang: course.lang, title: topic.title, context, labels: [] }, [])
   const made = readPractice(r.text, r.cut)
@@ -60,7 +60,7 @@ RESULT: the final result, as one formula of numbers only, like RESULT: 12.5 or R
 ...the same again...
 === END ===
 Never write anything before, between or after these parts. Every problem needs a solution, and its final result on a RESULT line. Choose numbers that work out well. Write formulas in LaTeX between $ signs.`,
-    `Topic: ${topic.title}\nWhat it is about: ${topic.summary}\nDifficulty: ${HOW[how]}${lesson ? `\n\nWhat the chapter taught:\n${lesson.sections.map(s => s.text).join('\n\n').replace(BLOCK, '').slice(0, 8000)}` : ''}${old.length ? `\n\nProblems that already exist, do not repeat them:\n${old.join('\n')}` : ''}`,
+    `Topic: ${topic.title}\nWhat it is about: ${topic.summary}\nDifficulty: ${HOW[how]}${lesson ? `\n\nWhat the chapter taught:\n${onlyWords(lesson.sections.map(s => s.text).join('\n\n')).slice(0, 8000)}` : ''}${old.length ? `\n\nProblems that already exist, do not repeat them:\n${old.join('\n')}` : ''}`,
     1400)
   const made = readPractice(r.text, false)
   if (!made.length) throw new Error('no problems')

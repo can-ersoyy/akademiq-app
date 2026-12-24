@@ -16,6 +16,12 @@ export function PickDepth({ value, onChange, label = 'Length of each topic' }: {
     <small>{DEPTHS[value].about}. About {DEPTHS[value].requests} AI {DEPTHS[value].requests === 1 ? 'request' : 'requests'} per topic.</small></label>
 }
 
+/** Says how long the text of a topic is. Texts from before there was a choice are short. */
+export function DepthTag({ depth = 'short' }: { depth?: Depth }) {
+  const n = LIST.indexOf(depth) + 1
+  return <span className={`depth-tag ${depth}`} title={DEPTHS[depth].about}><svg width="14" height="12" viewBox="0 0 14 12" aria-hidden>{[0, 1, 2].map(i => <rect key={i} x="0" y={i * 4.5} width={14} height="2.6" rx="1" opacity={i < n ? 1 : 0.25} />)}</svg>{DEPTHS[depth].name}</span>
+}
+
 export interface Detail { depth: Depth; web: boolean; sites: Site[] }
 export const usualDetail = (): Detail => ({ depth: USUAL, web: true, sites: [] })
 export const detailOf = (c: CourseRec): Detail => ({ depth: c.depth ?? USUAL, web: c.web !== false, sites: c.sites ?? [] })

@@ -4,7 +4,7 @@ import * as db from './db'
 import { isPractice, problemsOf, pretty, type Problem } from './course'
 import { pdfOf } from './pdf'
 import { readText } from './pdftext'
-import { DEPTHS, partText, readParts, renumber, USUAL, type PartPlan } from './depth'
+import { DEPTHS, enoughParts, partText, readParts, renumber, USUAL, wordCount, type PartPlan } from './depth'
 import { lookUp } from './web'
 import { cite, coverage, joinLesson, readPlan, readTypeset, sameNumbers, type LessonText } from './parse'
 import { areaOf, assign, CODE, misplaced } from './match'
@@ -500,6 +500,11 @@ async function textOf(sha: string, from = 1, to = 400): Promise<DocText> {
 }
 /** The same for a lecture, which can also be the notes of a video. */
 const lectureText = async (f: FileRec, from?: number, to?: number): Promise<DocText> => (isVideoNotes(f) ? videoDoc(parseVideo(await (await openFile(f.sha)).text())) : textOf(f.sha, from, to))
+/** The heading of a page: its largest text. */
+function headOf(doc: DocText, page: number): string {
+  const on = doc.lines.filter(l => l.page === page && /[A-Za-zÄÖÜäöü]{3}/.test(l.text)), big = Math.max(0, ...on.map(l => l.size))
+  return big > doc.bodySize * 1.1 ? strip(on.filter(l => l.size === big).slice(0, 2).map(l => l.text).join(' ')) : ''
+}
 const strip = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[], old?: PlanRec, lastTry = false) {
@@ -596,7 +601,7 @@ const baseOf = (course: CourseRec, topic: Topic, text: boolean, pages: boolean) 
  * Long topics take several requests: the plan of the parts, every part, and the rest. Each call of `writeLong` is one of them.
  * What is done so far is kept on this device, so a pause, a crash or a busy model never costs more than one step.
  */
-interface Draft { /** What it was made for. Anything else begins anew. */ key: string; at: number; parts: (PartPlan & { text?: string })[]; web: { title: string; url: string }[]; model: string; /** The sections at the end, if they broke off. */ rest?: LessonText }
+interface Draft { /** What it was made for. Anything else begins anew. */ key: string; at: number; parts: (PartPlan & { text?: string; /** It was too short, and more was asked for once. */ more?: boolean })[]; web: { title: string; url: string }[]; model: string; /** The sections at the end, if they broke off. */ rest?: LessonText }
 const draftOf = async (id: string) => (await db.meta<Draft | null>(`draft:${id}`)) ?? null
 const stepsOf = (d: Draft): [number, number] => [1 + d.parts.filter(p => p.text).length, d.parts.length + 2]
 const REST = ['idea', 'formulas', 'example', 'mistakes', 'cards'] as const
@@ -611,12 +616,12 @@ async function writeLong(course: CourseRec, topic: Topic, files: FileRec[], dept
     // Every step that worked has its own chances to fail.
     const { [id]: _a, [`again:${id}`]: _b, ...fails } = await failsOf(course.id); await db.setMeta(`fails:${course.id}`, fails)
   }
-  const pages: { text: string; src?: Source }[] = []
+  const pages: { text: string; head: string; src?: Source }[] = []
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)
     if (!f) continue
     const doc = await lectureText(f, s.from, s.to), film = isVideoNotes(f)
-    for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) pages.push({ text: `[${film ? 'Video ' : ''}${pretty(f.name)}, ${film ? 'part' : 'page'} ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, 7000)}`, ...(film ? {} : { src: { sha: f.sha, page: p } }) })
+    for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) pages.push({ head: headOf(doc, p), text: `[${film ? 'Video ' : ''}${pretty(f.name)}, ${film ? 'part' : 'page'} ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, 7000)}`, ...(film ? {} : { src: { sha: f.sha, page: p } }) })
   }
   const images = pages.flatMap(p => p.src ?? []), base = baseOf(course, topic, pages.length > 0, images.length > 0)
   const head = [topic.summary, ...(wish ? [`WISH OF THE STUDENT: ${wish}`] : []), ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : [])]
@@ -631,33 +636,47 @@ async function writeLong(course: CourseRec, topic: Topic, files: FileRec[], dept
   if (!d) {
     say('planning its parts')
     // Slides with little text say more as pictures. Otherwise the text is enough to divide them.
-    const thin = pages.flatMap((p, i) => (p.src && p.text.length < 160 ? [i + 1] : [])), pics = thin.length > pages.length / 3 ? await draw(pages.map((_, i) => i + 1), 32, 800) : { shots: [], labels: [] }
+    const thin = images.length > 0 && pages.reduce((n, p) => n + p.text.length, 0) / pages.length < 500, pics = thin ? await draw(pages.map((_, i) => i + 1), 32, 800) : { shots: [], labels: [] }
     const room = Math.floor(100_000 / Math.max(1, pages.length)), context = [...head, ...(pages.length ? ['PAGES OF THE LECTURE:', ...pages.map((p, i) => `#${i + 1} ${p.text.slice(0, room)}`)] : []), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...titlesOf(topic, files)].join('\n')
     await still(course.id)
-    const r = await backend.ai({ ...ask, stage: 'plan', pages: pages.length || undefined, context, labels: pics.labels }, pics.shots), parts = readParts(r.text, pages.length)
-    if (!parts.length) throw new Error('no parts')
+    const { least } = DEPTHS[depth], plan = (note: string) => backend.ai({ ...ask, stage: 'plan', pages: pages.length || undefined, context: context + note, labels: pics.labels }, pics.shots)
+    let r = await plan(''), parts = readParts(r.text, pages.length)
+    if (parts.length < least) {
+      // Small models often stop after the first part.
+      await still(course.id)
+      const second = await plan(`\n\nA first plan had only ${parts.length} parts. That is not enough: write at least ${least} lines that begin with PART.`), better = readParts(second.text, pages.length)
+      if (better.length > parts.length) { r = second; parts = better }
+      parts = enoughParts(parts, least, pages.length, pages.map(p => p.head), course.lang, topic.title)
+    }
     return keep({ key, at: old?.at ?? 0, parts, web: [], model: r.model })
   }
 
-  const n = d.parts.findIndex(p => !p.text), done = d.parts.flatMap(p => p.text ?? [])
+  const { fewest } = DEPTHS[depth], words = d.parts.map(p => wordCount(p.text ?? ''))
+  let n = d.parts.findIndex((p, i) => !p.text || (words[i] < fewest && !p.more))
+  // Whoever asks for a longer text must not get a shorter one.
+  const before = again && old ? wordCount(old.sections.find(s => s.kind === 'explanation')?.text ?? '') : 0
+  if (n < 0 && words.reduce((a, b) => a + b, 0) < before * 1.25 && (!old?.depth || old.depth !== depth)) n = words.reduce((b, w, i) => (!d.parts[i].more && (b < 0 || w < words[b]) ? i : b), -1)
+  const done = d.parts.flatMap(p => p.text ?? [])
   if (n >= 0) {
-    const part = d.parts[n]
-    say(`part ${n + 1} of ${d.parts.length}: ${part.title}`)
+    const part = d.parts[n], more = !!part.text
+    say(`part ${n + 1} of ${d.parts.length}${more ? ', going deeper' : ''}: ${part.title}`)
     const web = await lookUp(course, part.look || (pages.length ? '' : topic.look ?? topic.title), `${part.title} ${part.about} ${part.look}`)
     const pics = await draw(part.pages, 16, 1200)
     const plan = d.parts.map((p, i) => `${i + 1}. ${p.title}: ${p.about}${i < n ? ' (written)' : i === n ? ' <- WRITE THIS PART NOW' : ' (comes later)'}`)
     const own = part.pages.length ? ['TEXT OF THE PAGES OF THIS PART:', ...part.pages.map(p => `#${p} ${pages[p - 1]?.text ?? ''}`)].join('\n').slice(0, 70_000) : ''
-    const before = done.join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(/ \[\d+(?:, \d+)*\](?!\()/g, d.web.length ? '' : '$&').slice(-24_000)
-    const request = (found: typeof web) => backend.ai({ ...ask, stage: 'part', pages: part.pages.length || undefined, web: found.length > 0 && base !== 'web', labels: pics.labels,
-      context: [...head, '', 'PLAN OF THE CHAPTER:', ...plan, '', own, ...(found.length ? ['', 'SOURCES:', ...found.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}\n`)] : base === 'web' ? ['No sources were found. Use well-established textbook knowledge only.'] : []), ...(before ? ['', 'WRITTEN SO FAR:', before] : [])].join('\n') }, pics.shots)
+    const read = done.join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(/ \[\d+(?:, \d+)*\](?!\()/g, d.web.length ? '' : '$&').slice(-24_000)
+    const request = (found: typeof web) => backend.ai({ ...ask, stage: more ? 'more' : 'part', pages: part.pages.length || undefined, web: found.length > 0 && base !== 'web', labels: pics.labels,
+      context: [...head, '', 'PLAN OF THE CHAPTER:', ...plan, '', own, ...(found.length ? ['', 'SOURCES:', ...found.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}\n`)] : base === 'web' ? ['No sources were found. Use well-established textbook knowledge only.'] : []), ...(more ? ['', 'TEXT OF THIS PART SO FAR:', part.text!] : read ? ['', 'WRITTEN SO FAR:', read] : [])].join('\n') }, pics.shots)
     await still(course.id)
     let used = web
     // Models refuse when an answer comes too close to a text on the web. Without the sources there is less of that.
     const r = await request(web).catch(async e => { if (!web.length || !(e instanceof ApiError) || e.message !== 'refused') throw e; await still(course.id); used = []; return request([]) })
     const text = partText(r.text, part.title)
+    // The part is good enough to stay, even if there is nothing to add to it.
+    if (!text && more) return keep({ ...d, parts: d.parts.map((p, i) => (i === n ? { ...p, more: true } : p)) })
     if (!text) throw new Error('unreadable part')
-    const c = cite([{ kind: 'explanation', text: cleanVisuals(renumber(text, pics.at)) }], used, d.web.map(s => used.find(w => w.url === s.url) ?? { ...s, text: '' }))
-    const next: Draft = { ...d, parts: d.parts.map((p, i) => (i === n ? { ...p, text: c.sections[0].text } : p)), web: c.used.map(s => ({ title: s.title, url: s.url })), model: r.model }
+    const c = cite([{ kind: 'explanation', text: cleanVisuals(renumber(more ? text.replace(/^### .*\n+/, '') : text, pics.at)) }], used, d.web.map(s => used.find(w => w.url === s.url) ?? { ...s, text: '' }))
+    const next: Draft = { ...d, parts: d.parts.map((p, i) => (i === n ? { ...p, text: more ? `${p.text}\n\n${c.sections[0].text}` : c.sections[0].text, ...(more ? { more } : {}) } : p)), web: c.used.map(s => ({ title: s.title, url: s.url })), model: r.model }
     await keep(next)
     // The first parts can be read while the others are written, unless there is a text already.
     if (!again && (!old || (old.missing?.length && old.depth))) await save({ sections: [{ kind: 'explanation', text: next.parts.flatMap(p => p.text ?? []).join('\n\n') }], cards: [], missing: ['explanation', ...REST], web: next.web, images, extras: true, depth, from: pagesKey(topic), model: r.model })
