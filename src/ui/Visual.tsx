@@ -7,7 +7,7 @@ import './visual.css'
 const HUES = ['var(--h0)', 'var(--h1)', 'var(--h2)', 'var(--h3)']
 const INK = 'var(--ink)', SOFT = 'var(--soft)', LINE = 'var(--grid)', PAPER = 'var(--paper)', FAINT = 'var(--faint)'
 
-function useWidth() {
+export function useWidth() {
   const ref = useRef<HTMLDivElement>(null), [w, setW] = useState(0)
   useLayoutEffect(() => { setW(ref.current?.clientWidth ?? 0) }, [])
   useEffect(() => { const ro = new ResizeObserver(() => setW(ref.current?.clientWidth ?? 0)); ro.observe(ref.current!); return () => ro.disconnect() }, [])
@@ -51,7 +51,7 @@ function PlotFrame({ plot }: { plot: Plot }) {
   </figure>
 }
 // The class lets a theme without colours tell the curves apart by their lines.
-const Swatch = ({ i, dash }: { i: number; dash: boolean }) => <svg width="22" height="8" aria-hidden><line className={`c${i}`} x1="1" x2="21" y1="4" y2="4" stroke={HUES[i]} strokeWidth="2.5" strokeDasharray={dash ? '5 4' : undefined} /></svg>
+export const Swatch = ({ i, dash }: { i: number; dash: boolean }) => <svg width="22" height="8" aria-hidden><line className={`c${i}`} x1="1" x2="21" y1="4" y2="4" stroke={HUES[i]} strokeWidth="2.5" strokeDasharray={dash ? '5 4' : undefined} /></svg>
 
 /** A few numbers that belong to names. */
 function ChartView({ c }: { c: Chart }) {
@@ -65,7 +65,7 @@ const nice = (span: number, n: number) => { const raw = span / n, p = 10 ** Math
 const ticks = (a: number, b: number, n: number) => { const s = nice(b - a, n), out: number[] = []; for (let t = Math.ceil(a / s - 1e-9) * s; t <= b + s * 1e-9; t += s) out.push(Math.abs(t) < s * 1e-9 ? 0 : t); return out }
 const short = (n: number) => (n === 0 ? '0' : Math.abs(n) >= 1e5 || Math.abs(n) < 1e-3 ? n.toExponential(1) : String(Number(n.toPrecision(4))))
 
-function PlotView({ p, w, base, hidden }: { p: Plot; w: number; base: [number, number]; hidden: number[] }) {
+export function PlotView({ p, w, base, hidden }: { p: Plot; w: number; base: [number, number]; hidden: number[] }) {
   const id = useId(), h = Math.round(Math.min(340, Math.max(210, w * 0.58))), N = 320, [at, setAt] = useState<number | null>(null)
   const { xs, ys } = useMemo(() => samplePlot(p, N), [p])
   const y = useMemo((): [number, number] => { const now = plotYRange(p, ys); return p.vars ? [Math.min(base[0], now[0]), Math.max(base[1], now[1])] : now }, [p, ys, base])

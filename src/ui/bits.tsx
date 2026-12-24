@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { marked } from 'marked'
 import katex from 'katex'
 import DOMPurify from 'dompurify'
+import { readFormula } from '../lib/formulaLab'
 
 const PATHS: Record<string, string> = {
+  alert: 'M12 4L2.500 20h19zM12 10v4.500M12 17.300v.01',
   eye: 'M2.5 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', eyeoff: 'M4 4l16 16M9.900 5.800A9.500 9.500 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a17 17 0 0 1-3 3.700M6 7.500A17 17 0 0 0 2.500 12S6 18.500 12 18.500c1.500 0 2.900-.4 4.100-1',
   moon: 'M20 14.2A8.3 8.3 0 1 1 9.8 4a6.6 6.6 0 0 0 10.2 10.2z',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9s1.200-6.400 3.800-9z',
@@ -26,17 +28,23 @@ export function Icon({ name, size = 20 }: { name: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={PATHS[name]} /></svg>
 }
 
+/** Which formulas below here can be opened in the playground (FormulaLab.tsx): all equations, only the ones on their own line, or none. */
+export const Playable = createContext<'all' | 'display' | null>(null)
+/** The button has no text of its own, because marks and explained terms are found by the text around them. */
+const explore = (display: boolean) => `<button type="button" class="explore no-print${display ? ' display' : ''}" data-explore aria-label="Explore this formula" title="Move its numbers and break it"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${PATHS.sliders}"></path></svg></button>`
+
 /** Markdown with LaTeX. AI text is untrusted, so the result is always sanitised. */
 export function Rich({ text, inline }: { text: string; inline?: boolean }) {
+  const play = useContext(Playable)
   const html = useMemo(() => {
     const maths: string[] = []
-    const hold = (tex: string, displayMode: boolean) => { maths.push(`<span data-tex="${tex.trim().replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}">${katex.renderToString(tex, { displayMode, throwOnError: false, output: 'html' })}</span>`); return `@@M${maths.length - 1}@@` }
+    const hold = (tex: string, displayMode: boolean) => { maths.push(`<span data-tex="${tex.trim().replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}">${katex.renderToString(tex, { displayMode, throwOnError: false, output: 'html' })}</span>${play && !inline && (displayMode || (play === 'all' && tex.includes('='))) && readFormula(tex.trim()) ? explore(displayMode) : ''}`); return `@@M${maths.length - 1}@@` }
     const src = text.replace(/(^|\n)\s*(\\begin\{(align|equation|gather|cases)\*?\}[\s\S]+?\\end\{\3\*?\})/g, (all, a, tex, _k, at) => (/\$\$\s*$/.test(text.slice(0, at)) ? all : `${a}$$${tex}$$`))
       .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => hold(t, true)).replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => hold(t, true))
       .replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => hold(t, false)).replace(/\$([^$\n]+(?:\n(?!\s*\n)[^$\n]+)?)\$/g, (_, t) => hold(t, false))
     const md = (inline ? marked.parseInline(src) : marked.parse(src)) as string
     return DOMPurify.sanitize(md.replace(/@@M(\d+)@@/g, (_, i) => maths[Number(i)]), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe'] })
-  }, [text, inline])
+  }, [text, inline, play])
   return inline ? <span data-rich dangerouslySetInnerHTML={{ __html: html }} /> : <div className="rich" data-rich dangerouslySetInnerHTML={{ __html: html }} />
 }
 

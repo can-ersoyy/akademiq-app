@@ -19,6 +19,7 @@
 - **Exam mode:** past exams against the clock, with points at the end.
 - **Explain and draw:** select any term to have it explained, or drawn as a plot or diagram.
 - **Add topics:** put your own topics into any course, or let AI suggest what is missing and choose from it.
+- **Break the formula:** open any formula that can be calculated, move its numbers on sliders, and see where the curve blows up, vanishes or has no value.
 - **Fix a passage:** select a part of a written text, such as a broken formula, and have only that part repaired or rewritten.
 - **AI on the device (experiment):** small models explain, draw, give hints and write courses without using cloud requests.
 - **Everywhere:** a web app that installs from the browser, works offline and syncs between devices.
