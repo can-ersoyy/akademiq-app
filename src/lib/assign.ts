@@ -1,4 +1,4 @@
-import type { Marker, PlanRec } from './types'
+import type { Marker, PlanRec, Topic } from './types'
 
 /** Which topics each problem of a sheet belongs to, by the ids of the problems. "all" is a sheet that is not separated. */
 export type Places = Map<string, string[]>
@@ -27,4 +27,9 @@ export function assignTo(plan: PlanRec, fileId: string, places: Places, order: s
     const own = order.filter(id => places.get(id)?.includes(t.id)).map(id => `${fileId}/${id}`), put = at < 0 ? rest.length : t.problems.slice(0, at).filter(k => !mine(k)).length
     return { ...t, problems: [...rest.slice(0, put), ...own, ...rest.slice(put)] }
   }) }
+}
+/** Two versions of the topics of a course: those of `mine`, and at the end what the person added only in the other one. */
+export function keepOwn(mine: Topic[], other: Topic[] = []): Topic[] {
+  const have = new Set(mine.map(t => t.id))
+  return [...mine, ...other.filter(t => t.own && !have.has(t.id))]
 }

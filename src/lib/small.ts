@@ -24,6 +24,16 @@ This is the form, with an example about cooking. Never copy its content:
     form({ title: text, topics: { type: 'array', minItems: Math.min(3, n), maxItems: n, items: form({ title: text, summary: text, article: text }) } }))
   return readTopics(r.text, what)
 }
+/** Topics that a course does not have yet. */
+export async function moreHere(title: string, context: string, topics: number, lang: 'de' | 'en'): Promise<DraftTopic[]> {
+  const n = Math.min(8, topics)
+  const r = await askLocal(`You suggest ${n} new ${n === 1 ? 'topic' : 'topics'} for a course that a student already has. Never repeat a topic that the course already has. If the student says what is wanted, follow that. Answer as JSON. "title" has 2 to 6 words. "summary" is one sentence about what the student learns. "article" is the name of the English Wikipedia article about it. Write title and summary in ${language(lang)}.
+
+This is the form, with an example about cooking. Never copy its content:
+{"topics":[{"title":"Frying","summary":"The student learns why food turns brown.","article":"Maillard reaction"}]}`,
+    `Course: ${title}\n${context}`, 900, form({ topics: { type: 'array', minItems: 1, maxItems: n, items: form({ title: text, summary: text, article: text }) } }))
+  return readTopics(r.text, title).topics
+}
 export function readTopics(answer: string, what: string): { title: string; topics: DraftTopic[] } {
   const o = parse<{ title: string; topics: { title?: string; summary?: string; article?: string }[] }>(answer), seen = new Set<string>()
   const topics = (Array.isArray(o.topics) ? o.topics : []).flatMap((t): DraftTopic[] => {

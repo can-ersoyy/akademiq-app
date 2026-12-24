@@ -235,7 +235,9 @@ export interface Topic { id: string; title: string; summary: string; sources: { 
   /** What to look up in open sources. */
   look?: string;
   /** Chosen for this topic alone: its length, and what the text should go into. */
-  depth?: Depth; wish?: string }
+  depth?: Depth; wish?: string;
+  /** The person added it to the course. It stays when AI or another device changes the topics at the same time. */
+  own?: boolean }
 export type Depth = 'short' | 'full' | 'deep'
 /** The table of contents that the AI made for a course. */
 export interface PlanRec { id: string; courseId: string; topics: Topic[];

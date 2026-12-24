@@ -18,6 +18,7 @@
 - **Languages:** any course can be translated into 15 languages, with a language menu for each course.
 - **Exam mode:** past exams against the clock, with points at the end.
 - **Explain and draw:** select any term to have it explained, or drawn as a plot or diagram.
+- **Add topics:** put your own topics into any course, or let AI suggest what is missing and choose from it.
 - **Fix a passage:** select a part of a written text, such as a broken formula, and have only that part repaired or rewritten.
 - **AI on the device (experiment):** small models explain, draw, give hints and write courses without using cloud requests.
 - **Everywhere:** a web app that installs from the browser, works offline and syncs between devices.
@@ -38,6 +39,7 @@
 | Courses from links: YouTube videos and arXiv papers | `src/lib/links.ts`, `video.ts` (the AI watches a video in pieces of 15 minutes and writes notes with times, which are read like lecture pages; the video is never stored), mode `watch` in `worker/` |
 | Inbox: links saved for later, from which courses are made | `src/lib/inbox.ts`, `src/ui/Inbox.tsx` (`#/inbox`, record kind `inbox`) |
 | Courses from a topic, book or papers | `src/ui/Create.tsx`, `src/lib/create.ts`, `book.ts`, `worker/sources.ts` |
+| Adding topics to a course, typed in or suggested by AI | `src/ui/AddTopics.tsx`, `src/lib/topics.ts`, mode `outline` with base `more` in `worker/prompts.ts` |
 | Explaining selected terms | `src/ui/Explain.tsx`, `src/lib/terms.ts` |
 | Rewriting a selected passage | `src/ui/Rework.tsx`, `src/lib/rework.ts`, `src/lib/passage.ts` |
 | AI on the device (experiment) | `src/lib/local.ts`, `local.worker.ts`, `bit.worker.ts` (models with 1 or 2 bits per weight), `store.ts` (their downloads) |

@@ -7,6 +7,7 @@ import { readText } from './pdftext'
 import { DEPTHS, enoughParts, partText, readParts, renumber, USUAL, wordCount, type PartPlan } from './depth'
 import { lookUp } from './web'
 import { cite, coverage, joinLesson, readPlan, readTypeset, sameNumbers, type LessonText } from './parse'
+import { keepOwn } from './assign'
 import { areaOf, assign, CODE, misplaced } from './match'
 import { cleanVisuals, insertAfter, paragraphs } from './visuals'
 import { importing, separate, unsplit } from './separate'
@@ -539,7 +540,8 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
   // Files and problems at the end would be left out for good. If it never gets to the end, some topics are better than none.
   if (r.cut && !lastTry) throw new Error('unfinished plan')
   const known = [...new Set([...(old?.known ?? old?.topics.flatMap(t => [...t.sources.map(s => s.fileId), ...t.problems.map(k => k.slice(0, k.indexOf('/')))]) ?? []), ...lectures.map(f => f.id), ...sheets.map(f => f.id)])]
-  await db.put('plan', { id: course.id, courseId: course.id, topics, known, model: r.model, at: Date.now() } satisfies PlanRec)
+  // The person may have added topics while the AI was planning.
+  await db.update('plan', course.id, now => ({ id: course.id, courseId: course.id, topics: keepOwn(topics, now?.topics), known, model: r.model, at: Date.now() } satisfies PlanRec))
 }
 
 /** With `again` there already is a complete text. It stays until the new one is complete too. */
