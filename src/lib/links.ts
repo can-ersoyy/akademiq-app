@@ -21,3 +21,17 @@ export function readLinks(s: string): { links: Link[]; bad: string[] } {
   }
   return { links, bad }
 }
+/** Makes an address complete. null: it is none. */
+export function address(s: string): string | null {
+  try { const u = new URL(/^[a-z]+:\/\//i.test(s.trim()) ? s.trim() : `https://${s.trim()}`); return /^https?:$/.test(u.protocol) && /\.[a-z]{2,}$/i.test(u.hostname) ? u.href : null } catch { return null }
+}
+/** Links that are already known to be whole, with spaces between them. Whatever is not a video or paper is a website. */
+export function splitLinks(s: string): { links: Link[]; sites: string[] } {
+  const links: Link[] = [], sites: string[] = []
+  for (const part of s.split(/\s+/).filter(Boolean)) {
+    const l = readLink(part), site = l ? null : address(part)
+    if (l && !links.some(x => x.kind === l.kind && x.id === l.id)) links.push(l)
+    if (site && !sites.includes(site)) sites.push(site)
+  }
+  return { links, sites }
+}

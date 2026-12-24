@@ -132,9 +132,10 @@ export const backend = {
   async sources(q: string, lang: 'de' | 'en', /** Also textbooks and courses, not only articles. */ wide = false): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}${wide ? '&wide=1' : ''}`)).json() },
   /** A public website or PDF, as it is. */
   async page(url: string): Promise<Blob> { return (await call('page', { method: 'POST', body: JSON.stringify({ url }), headers: { 'Content-Type': 'application/json' } })).blob() },
+  async arxivTitle(id: string): Promise<string> { return (await (await call(`arxiv?id=${encodeURIComponent(id)}`)).json()).title ?? '' },
   async arxiv(id: string): Promise<{ title: string; blob: Blob }> {
-    const [info, pdf] = await Promise.all([call(`arxiv?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ title: '' })), call(`arxiv/pdf?id=${encodeURIComponent(id)}`)])
-    return { title: info.title, blob: new Blob([await pdf.arrayBuffer()], { type: 'application/pdf' }) }
+    const [title, pdf] = await Promise.all([this.arxivTitle(id).catch(() => ''), call(`arxiv/pdf?id=${encodeURIComponent(id)}`)])
+    return { title, blob: new Blob([await pdf.arrayBuffer()], { type: 'application/pdf' }) }
   },
   /** What YouTube says about a public video. */
   async video(id: string): Promise<{ id: string; title: string; channel: string; seconds: number }> { return (await call(`video?id=${encodeURIComponent(id)}`)).json() },

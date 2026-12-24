@@ -26,15 +26,16 @@
 | Part | Where |
 |---|---|
 | Import: unpack, sort, match solutions, split into problems | `src/lib/importer.ts`, `classify.ts`, `split.ts` (on the device, no AI) |
-| Chrome extension for Moodle: sends chosen files of a course, no zip | `extension/`, packed by `scripts/pack-extension.mjs`; in the app `src/lib/receive.ts`, `src/ui/Receive.tsx` (`#/receive`) |
+| Chrome extension: sends chosen files of a Moodle course, no zip, and saves YouTube videos, arXiv papers and websites in the inbox | `extension/`, packed by `scripts/pack-extension.mjs`; in the app `src/lib/receive.ts`, `src/ui/Receive.tsx` (`#/receive`) |
 | AI course writing: topics, lessons, typeset problems | `src/lib/writer.ts`, `parse.ts`, prompts in `worker/prompts.ts` |
 | Choosing what AI writes: single topics, sheets, practice or tips | `src/ui/Generate.tsx`, scopes in `writer.ts` |
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
 | Screens | `src/ui/` |
 | Page for new visitors, also at `#/welcome` | `src/ui/Landing.tsx`, `src/landing.css` |
-| Main menu (Courses, Analytics, later parts) | `src/ui/Main.tsx` |
+| Main menu (Courses, Inbox, Daily, Analytics, later parts) | `src/ui/Main.tsx` |
 | Exam mode: clock, fresh paper, copy at the end of the time, points | `src/lib/exam.ts`, `src/ui/Exam.tsx` |
 | Courses from links: YouTube videos and arXiv papers | `src/lib/links.ts`, `video.ts` (the AI watches a video in pieces of 15 minutes and writes notes with times, which are read like lecture pages; the video is never stored), mode `watch` in `worker/` |
+| Inbox: links saved for later, from which courses are made | `src/lib/inbox.ts`, `src/ui/Inbox.tsx` (`#/inbox`, record kind `inbox`) |
 | Courses from a topic, book or papers | `src/ui/Create.tsx`, `src/lib/create.ts`, `book.ts`, `worker/sources.ts` |
 | Explaining selected terms | `src/ui/Explain.tsx`, `src/lib/terms.ts` |
 | AI on the device (experiment) | `src/lib/local.ts`, `local.worker.ts`, `bit.worker.ts` (models with 1 or 2 bits per weight), `store.ts` (their downloads) |

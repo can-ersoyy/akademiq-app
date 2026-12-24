@@ -8,6 +8,7 @@ import { outlineHere } from './small'
 import { syncSoon } from './sync'
 import { startWriting, topicIds } from './writer'
 import type { DocText } from './split'
+import { MAX_SITES, type Site } from './web'
 import { VIDEO } from './video'
 import type { CourseRec, FileRec, Topic } from './types'
 
@@ -80,6 +81,19 @@ export async function addSources(course: CourseRec, sources: { name: string; blo
   await startWriting(course.id)
   syncSoon(200)
   return files.length
+}
+
+/** Topics for a course that has only websites. They are written with these sites at hand. */
+export function suggestForSites(sites: { title: string; text: string }[], level: Level, lang: 'de' | 'en') {
+  const room = Math.floor(30_000 / sites.length)
+  return suggestTopics(sites.map(s => s.title).join('; ').slice(0, 280), sites.map(s => `WEBSITE "${s.title}":\n${s.text}`.slice(0, room)).join('\n\n'), level, 'normal', lang)
+}
+/** Websites that AI reads from now on when it writes for this course. Returns how many had no room. */
+export async function addSites(courseId: string, sites: Site[]): Promise<number> {
+  let left = 0
+  await db.update('course', courseId, c => { const all = [...new Map([...(c!.sites ?? []), ...sites].map(s => [s.url, s])).values()]; left = Math.max(0, all.length - MAX_SITES); return { ...c!, sites: all.slice(0, MAX_SITES) } })
+  syncSoon(200)
+  return left
 }
 
 export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; topics: DraftTopic[]; files: { name: string; blob: Blob; mime?: string; key?: string }[]; exercises?: Exercises; depth?: CourseRec['depth']; web?: boolean; sites?: CourseRec['sites'] }

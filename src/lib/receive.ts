@@ -3,6 +3,7 @@ import type { Sent } from './importer'
 /*
  * Takes in the files that the Chrome extension sends from a Moodle course. The extension talks to the page with
  * window.postMessage (extension/bridge.js), and every message gets one answer: hello, start, file in pieces, done or stop.
+ * A link to a video, a paper or a website comes in one message and goes into the inbox.
  */
 export const CHANNEL = 'akademiq-moodle'
 export type Message =
@@ -11,6 +12,8 @@ export type Message =
   | { kind: 'file'; path: string; name: string; type: string; size: number; at: number; part: number; bytes: ArrayBuffer }
   | { kind: 'done'; missed: Missed[] }
   | { kind: 'stop'; note: string; missed: Missed[] }
+  | LinkMessage
+export interface LinkMessage { kind: 'link'; url: string; title: string }
 export interface Missed { name: string; why: string }
 export interface Arriving { state: 'waiting' | 'coming' | 'done' | 'stopped'; sent: Sent; of: number; part: number; name: string; note: string; missed: Missed[] }
 export const nothing: Arriving = { state: 'waiting', sent: { title: '', moodleKey: '', files: [] }, of: 0, part: 0, name: '', note: '', missed: [] }
@@ -47,4 +50,10 @@ export function receiver(change: (a: Arriving) => void, busy: () => boolean = ()
     set({ state: m.kind === 'done' ? 'done' : 'stopped', part: 1, missed: missedOf(m.missed), note: m.kind === 'stop' ? text(m.note, 300) : '' })
     return { ok: true }
   }
+}
+
+/** Saves one link that the extension sends. What it leads to is read from the address here, not taken from the message. */
+export async function takeLink<T>(m: { url?: unknown; title?: unknown }, save: (url: string, title: string) => Promise<T | null>): Promise<{ ok: boolean; error?: string; saved?: T }> {
+  if (typeof m.url !== 'string' || !/^https?:\/\//i.test(m.url) || m.url.length > 4000) return { ok: false, error: 'wrong' }
+  try { const saved = await save(m.url, text(m.title, 300)); return saved ? { ok: true, saved } : { ok: false, error: 'wrong' } } catch { return { ok: false, error: 'store' } }
 }

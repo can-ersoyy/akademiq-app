@@ -299,6 +299,12 @@ export interface QuizQuestion { type: 'one' | 'many' | 'true' | 'number' | 'word
 export interface QuizTry { id: string; at: number; seconds: number; limit: number; right: number; of: number; wrong: number[] }
 export interface QuizRec { id: string; courseId: string; topicId: string; title: string; questions: QuizQuestion[]; tries: QuizTry[]; model: string; at: number; deleted?: boolean }
 
+/** A link that was saved for later. It belongs to no course. The id names what it leads to, see inbox.ts. */
+export interface InboxRec { id: string; url: string; /** Empty until it is known. */ title: string; kind: 'youtube' | 'arxiv' | 'web';
+  note?: string; noteAt?: number;
+  /** When it was saved, and when it was deleted. The later one counts, so a deleted link can be saved again. */
+  at: number; removedAt?: number }
+
 export interface Kinds {
   plan: PlanRec
   lesson: LessonRec
@@ -322,5 +328,6 @@ export interface Kinds {
   daily: DailyRec
   notebook: NotebookRec
   quiz: QuizRec
+  inbox: InboxRec
 }
 export type Kind = keyof Kinds

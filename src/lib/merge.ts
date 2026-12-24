@@ -1,6 +1,6 @@
 import { mergeDaily } from './mergeDaily'
 import { addedOnly, joinCells } from './notebook'
-import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, Kind, NotebookRec, QuizRec } from './types'
+import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, NotebookRec, QuizRec } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
 export function mergeInk(a: InkRec, b: InkRec): InkRec {
@@ -65,6 +65,10 @@ export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: an
   if (kind === 'notes') {
     const a = mine as NotesRec, b = theirs as NotesRec, removed = [...new Set([...a.removed, ...b.removed])], off = a.off
     return { data: { ...b, off, mode: a.mode ?? b.mode, removed, notes: off ? [] : [...new Map([...b.notes, ...a.notes].map(n => [n.id, n])).values()].filter(n => !removed.includes(n.id)).sort((x, y) => x.at - y.at) }, dirty: true }
+  }
+  if (kind === 'inbox') {
+    const a = mine as InboxRec, b = theirs as InboxRec, [older, newer] = a.at >= b.at ? [b, a] : [a, b], noted = (a.noteAt ?? 0) >= (b.noteAt ?? 0) ? a : b, removedAt = Math.max(a.removedAt ?? 0, b.removedAt ?? 0)
+    return { data: { ...older, ...newer, title: newer.title || older.title, ...(noted.noteAt ? { note: noted.note, noteAt: noted.noteAt } : {}), ...(removedAt ? { removedAt } : {}) }, dirty: true }
   }
   if (kind === 'time') return { data: mine.seconds >= theirs.seconds ? mine : theirs, dirty: mine.seconds > theirs.seconds }
   if (kind === 'log') {

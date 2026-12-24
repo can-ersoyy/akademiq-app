@@ -13,6 +13,7 @@ import { Daily } from './Daily'
 import { Aka } from './Chat'
 import { Admin } from './Admin'
 import { Home } from './Home'
+import { Inbox } from './Inbox'
 import { Landing, setStarted, started } from './Landing'
 import { BookCourse, LinkCourse, TopicCourse } from './Create'
 import { Lab } from './Lab'
@@ -44,7 +45,7 @@ export function App() {
   const route = useRoute()
   // New visitors first see what this is. Whoever has an account, a course or the installed app goes straight in.
   const [known, setKnown] = useState<boolean | null>(() => (user || started() || matchMedia('(display-mode: standalone)').matches ? true : null))
-  useEffect(() => { if (known === null) void db.list('course').then(l => setKnown(l.some(c => !c.deleted)), () => setKnown(true)) }, [known])
+  useEffect(() => { if (known === null) void Promise.all([db.list('course'), db.list('inbox')]).then(([l, links]) => setKnown(l.some(c => !c.deleted) || links.length > 0), () => setKnown(true)) }, [known])
   const enter = () => { setStarted(); setKnown(true); go('/'); scrollTo(0, 0) }
 
   useEffect(() => {
@@ -90,15 +91,16 @@ export function App() {
   if (a === 'welcome' || (route === '/' && known === false)) page = <Landing onStart={enter} onSignIn={user ? undefined : () => setDialog('account')} />
   if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
   if (a === 'daily') page = <Daily key={key} user={user} onAccount={() => setDialog('account')} />
+  if (a === 'inbox') page = <Inbox key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
-  if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'link' || id === 'papers' ? LinkCourse : NewCourse; page = <New key={key + id} onAccount={() => setDialog('account')} /> }
+  if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'link' || id === 'papers' ? LinkCourse : NewCourse; page = New === LinkCourse ? <LinkCourse key={key + id + (b ?? '')} links={b} onAccount={() => setDialog('account')} /> : <New key={key + id} onAccount={() => setDialog('account')} /> }
   if (a === 'receive') page = <Receive key={key} />
   if (a === 'lab') page = <Lab />
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
     if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} topicId={topic} onAccount={() => setDialog('account')} />
     else if (b === 'chapters') page = <BookCourse key={key + id} courseId={id} onAccount={() => setDialog('account')} />
-    else if (b === 'link') page = <LinkCourse key={key + id} courseId={id} onAccount={() => setDialog('account')} />
+    else if (b === 'link') page = <LinkCourse key={key + id + (c ?? '')} courseId={id} links={c} onAccount={() => setDialog('account')} />
     else if (b === 'x' && c) page = <ExamStart key={key + c} courseId={id} fileId={c} />
     else if (b === 'a' && c) page = <ExamPage key={key + c} courseId={id} attemptId={c} markerId={d} onAccount={() => setDialog('account')} />
     else if (b === 't') page = <TopicPage key={key + c} courseId={id} topicId={c} />

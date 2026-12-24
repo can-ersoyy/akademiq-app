@@ -9,10 +9,6 @@ export const MAX_SITES = 12
 interface Read { title: string; text: string }
 const known = new Map<string, Promise<Read>>()
 
-/** Makes an address complete. null: it is none. */
-export function address(s: string): string | null {
-  try { const u = new URL(/^[a-z]+:\/\//i.test(s.trim()) ? s.trim() : `https://${s.trim()}`); return /^https?:$/.test(u.protocol) && /\.[a-z]{2,}$/i.test(u.hostname) ? u.href : null } catch { return null }
-}
 /** The words of a page without menus. Formulas come back as LaTeX where the page still has it. Nothing of the page is run or shown. */
 export function wordsOf(html: string): Read {
   const d = new DOMParser().parseFromString(html, 'text/html'), title = d.title.replace(/\s+/g, ' ').trim().slice(0, 200)

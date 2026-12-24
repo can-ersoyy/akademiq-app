@@ -10,3 +10,4 @@ fieldset { border:0; padding:0; min-width:0; display:grid; gap:4px } legend { pa
 fieldset .part { font-weight:600 } fieldset .tick:not(.part) { padding-left:20px } small { color:var(--soft) }
 button { font:inherit; padding:10px 16px; border:1.5px solid var(--rule); border-radius:4px; background:var(--paper); color:inherit; cursor:pointer } button.main { background:var(--blue); border-color:var(--blue); color:var(--on); font-weight:600 } button:disabled { opacity:.5; cursor:default }
 :focus-visible { outline:3px solid var(--blue); outline-offset:2px } progress { width:100%; accent-color:var(--blue) } #work { display:grid; gap:6px } #label { color:var(--soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#link { display:grid; gap:2px; padding:12px; background:var(--paper); border-radius:4px } #url { color:var(--soft); overflow-wrap:anywhere }

@@ -286,3 +286,9 @@ export async function localCourseCount(): Promise<number> {
   // Handwriting without its course comes from a window that was still open, signed out, when the course moved.
   return courses.filter(r => !(r.data as { deleted?: boolean }).deleted).length || (rows.some(r => r.kind === 'ink' && !courses.some(c => c.id === r.courseId)) ? 1 : 0)
 }
+/** How many links of the inbox were saved without an account. */
+export async function localLinkCount(): Promise<number> {
+  if (indexedDB.databases && !(await indexedDB.databases()).some(d => d.name === 'akademiq-local')) return 0
+  const rows: Row<'inbox'>[] = await run(d => d.getAllFromIndex('records', 'kind', 'inbox'), signedOut())
+  return rows.filter(r => (r.data.removedAt ?? 0) < r.data.at).length
+}

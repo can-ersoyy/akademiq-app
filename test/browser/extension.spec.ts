@@ -52,7 +52,7 @@ async function popup(moodle: Page): Promise<Page> {
 
 test('sends the files of a course into akademiq, and new ones into the same course', async () => {
   const moodle = await context.newPage(); await moodle.goto(`${home}/course/view.php?id=77`)
-  const app = await context.newPage(); await app.goto('http://127.0.0.1:4173/#/settings'); await expect(app.getByRole('link', { name: 'Chrome Extension (Moodle)' })).toBeVisible()
+  const app = await context.newPage(); await app.goto('http://127.0.0.1:4173/#/settings'); await expect(app.getByRole('link', { name: 'Chrome Extension (Moodle, YouTube, arXiv)' })).toBeVisible()
   let p = await popup(moodle); await expect(p.getByRole('heading', { name: 'Control Engineering' })).toBeVisible()
   await expect(p.locator('#list input[data-n]')).toHaveCount(6); await expect(p.locator('#list')).not.toContainText('News'); await expect(p.locator('#list')).not.toContainText('another course')
   await p.getByRole('button', { name: 'Send to Akademiq' }).click()
@@ -75,4 +75,23 @@ test('says when Moodle has signed out, before akademiq opens', async () => {
   const moodle = await context.newPage(); await moodle.goto(`${home}/course/view.php?id=77`); const p = await popup(moodle); await expect(p.locator('#list')).toBeVisible()
   signedIn = false; await p.getByRole('button', { name: 'Send to Akademiq' }).click(); await expect(p.getByText('Moodle has signed you out')).toBeVisible()
   expect(context.pages().filter(x => x.url().includes('/receive'))).toEqual([]); await expect(p.getByRole('button', { name: 'Send to Akademiq' })).toBeEnabled()
+})
+
+test('saves a video and a paper in the inbox, without making a course', async () => {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker'), app = await context.newPage(); await app.goto('http://127.0.0.1:4173/#/settings')
+  const on = async (url: string, title: string) => {
+    const p = await context.newPage()
+    await p.addInitScript(t => { const c = (globalThis as any).chrome, all = c.tabs.query.bind(c.tabs); c.tabs.query = async (q: any) => (q.active ? [{ id: 1, ...t }] : all(q)) }, { url, title })
+    await p.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`); return p
+  }
+  let p = await on('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s', '(2) Eigenvalues - YouTube')
+  await expect(p.getByRole('heading', { name: 'Eigenvalues', exact: true })).toBeVisible(); await expect(p.locator('#link')).toContainText('YouTubehttps://www.youtube.com/watch?v=dQw4w9WgXcQ'); await expect(p.locator('#send')).toBeHidden()
+  await p.getByRole('button', { name: 'Save to Akademiq' }).click()
+  await expect(app.getByRole('heading', { name: 'Saved to Inbox' })).toBeVisible({ timeout: 20_000 }); await expect(p.getByText('Saved to your inbox in akademiq.')).toBeVisible(); await p.close()
+  p = await on('https://arxiv.org/abs/1706.03762', '[1706.03762] Attention Is All You Need'); await expect(p.locator('#type')).toHaveText('arXiv'); await p.getByRole('button', { name: 'Save to Akademiq' }).click()
+  await expect(app.getByText('Attention Is All You Need')).toBeVisible({ timeout: 20_000 }); await p.close()
+  p = await on('https://youtu.be/dQw4w9WgXcQ', 'Eigenvalues - YouTube'); await p.getByRole('button', { name: 'Save to Akademiq' }).click(); await expect(app.getByRole('heading', { name: 'Already in your Inbox' })).toBeVisible({ timeout: 20_000 }); await p.close()
+  await app.getByRole('button', { name: 'View Inbox' }).click(); await expect(app.locator('.inbox-list li')).toHaveCount(2); await expect(app.getByRole('button', { name: 'Create new course' })).toBeDisabled()
+  await app.getByLabel('Select all').check(); await app.getByRole('button', { name: 'Create new course' }).click(); await expect(app.getByRole('heading', { name: 'Course from links' })).toBeVisible()
+  await app.close()
 })

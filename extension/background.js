@@ -1,5 +1,5 @@
 /*
- * Moves the files from the Moodle tab to akademiq. This is not in the popup, because Chrome closes a popup as soon as
+ * Moves the files from the Moodle tab to akademiq, and links to videos, papers and other pages. This is not in the popup, because Chrome closes a popup as soon as
  * another window comes to the front, and akademiq comes to the front here.
  */
 const CHANNEL = 'akademiq-moodle', APP = 'https://akademiq.app/', OURS = ['https://akademiq.app/*', 'http://localhost/*', 'http://127.0.0.1/*']
@@ -11,6 +11,7 @@ const WHY = {
   silent: 'akademiq does not answer. Open it, install its newest version in the settings and try again.',
   busy: 'akademiq is still adding other files. Wait until that is done.',
   stopped: 'Stopped.',
+  store: 'akademiq could not save the link. Open it to see why, then try again.',
 }
 const MISSED = { media: 'video or audio', large: 'larger than 100 MB', none: 'no file found', http: 'Moodle did not give it out' }
 const wait = ms => new Promise(r => setTimeout(r, ms))
@@ -23,6 +24,7 @@ chrome.runtime.onMessage.addListener((m, sender, answer) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) return
   if (m.kind === 'state') answer(job)
   if (m.kind === 'stop') { stop = true; answer(true) }
+  if (m.kind === 'link') { if (job.state !== 'busy') void sendLink(m.url, m.title); answer(true) }
   if (m.kind === 'send') { if (job.state !== 'busy') void send(m.tabId, m.course, m.items); answer(true) }
 })
 
@@ -109,4 +111,15 @@ async function send(tabId, course, items) {
     if (app) await post(app, { kind: 'stop', note, missed })
     tell({ state: 'error', note })
   } finally { clearInterval(alive); void moodle(tabId, 'drop').catch(() => {}) }
+}
+
+/** One link for the inbox of akademiq. */
+async function sendLink(url, title) {
+  stop = false; job = { state: 'busy', link: true, note: '' }; tell({})
+  try {
+    const r = await post(await openApp(), { kind: 'link', url, title })
+    // A version of akademiq without an inbox does not know this message.
+    if (!r?.ok) throw new Error(r?.error === 'store' ? 'store' : 'silent')
+    tell({ state: 'done', note: 'Saved to your inbox in akademiq.' })
+  } catch (e) { tell({ state: 'error', note: WHY[e.message] ?? 'That did not work. Try once more.' }) }
 }

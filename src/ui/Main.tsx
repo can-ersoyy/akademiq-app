@@ -8,7 +8,7 @@ import { QuotaPill } from './Quota'
 import { ThemeButton } from './Theme'
 
 /** The parts of akademiq. A new part needs an entry here and its page in App.tsx. */
-const PARTS = [['/', 'Courses'], ['/daily', 'Daily'], ['/analytics', 'Analytics']] as const
+const PARTS = [['/', 'Courses'], ['/inbox', 'Inbox'], ['/daily', 'Daily'], ['/analytics', 'Analytics']] as const
 
 /** The top of every main page, with the menu between the parts. */
 export function MainTop({ at, user, onAccount }: { at: (typeof PARTS)[number][0]; user: User | null; onAccount: () => void }): ReactNode {
