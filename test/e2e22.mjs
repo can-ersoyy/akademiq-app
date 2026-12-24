@@ -13,7 +13,7 @@ await c.route('**/api/**', async r => {
   const n = [...a.context.matchAll(/PROBLEM (\d+) is/g)].map(m => m[1])
   return r.fulfill({ json: { model: 'fake', cut: false, text: a.mode === 'typeset' ? n.map(i => `=== PROBLEM ${i} ===\nText of the problem.`).join('\n') + '\n=== END ===' : '=== IDEA ===\nThe idea.\n=== EXPLANATION ===\nThe text.\n=== CARDS ===\nQ: a\nA: b\n=== END ===' } }).catch(() => {})
 })
-await p.addInitScript(() => { localStorage.setItem('akademiq-token', 'x'); localStorage.setItem('akademiq-user', JSON.stringify({ id: 'u', email: 'a@b.de' })) })
+await p.addInitScript(() => { window.locks = { on: 0, asked: 0 }; Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { locks.on++; locks.asked++; const f = [], l = { released: false, addEventListener: (_, g) => f.push(g), release: async () => { if (l.released) return; l.released = true; locks.on--; f.forEach(g => g()) } }; window.lastLock = l; return l } } }); localStorage.setItem('akademiq-token', 'x'); localStorage.setItem('akademiq-user', JSON.stringify({ id: 'u', email: 'a@b.de' })) })
 await p.goto(U); await p.waitForTimeout(800)
 await p.evaluate(async pdf => {
   const db = await new Promise(r => { const q = indexedDB.open('akademiq-u'); q.onsuccess = () => r(q.result) }), tx = db.transaction(['records', 'blobs', 'meta'], 'readwrite'), now = Date.now()
@@ -33,6 +33,9 @@ await p.goto(U + '#/c/c1'); await p.reload(); await p.waitForSelector('.writer')
 await p.click('.writer button:text-is("Write everything")'); let t = Date.now(); await p.waitForSelector('button:text-is("Pause")'); console.log('started after', Date.now() - t, 'ms')
 await p.waitForFunction(() => /Typesetting|Writing/.test(document.querySelector('.writer').innerText)); t = Date.now(); await p.click('button:text-is("Pause")'); await p.waitForSelector('text=not finished yet'); console.log('paused after', Date.now() - t, 'ms |', (await p.locator('.writer p').first().innerText())); await shot('paused')
 t = Date.now(); await p.click('.writer button:text-is("Write everything")'); await p.waitForSelector('button:text-is("Pause")'); console.log('continued after', Date.now() - t, 'ms'); await p.click('button:text-is("Pause")'); await settle(); slow = 500
+// The screen stays on while AI works, comes back after a look at another app, and may go off afterwards.
+await p.waitForTimeout(5000); const before = await p.evaluate(() => locks.on); await p.click('[aria-label="Write: Nearest neighbours"]'); await p.waitForTimeout(150); const during = await p.evaluate(() => locks.on)
+await p.evaluate(() => { void lastLock.release(); document.dispatchEvent(new Event('visibilitychange')) }); await p.waitForTimeout(100); const back = await p.evaluate(() => locks.on); await settle(); await p.waitForTimeout(5000); console.log('screen kept on: before', before, '| during', during, '| after coming back', back, '| at the end', await p.evaluate(() => locks.on))
 // One topic alone.
 let n = asks.length; await p.click('[aria-label="Write: Support vector machines"]'); await settle(); console.log('one topic:', asks.slice(n).join(' | '))
 // The dialog, from the exercises.

@@ -1,3 +1,4 @@
+import { stayAwake } from './awake'
 import { hasModel, loadName, localState, MODELS, open, precision, sleep, type Size } from './local'
 import { dropFiles } from './store'
 import { FORMS, HOW, read, right, TASKS, type Kind } from './drawing'
@@ -86,7 +87,7 @@ async function ask(kind: Kind, task: string, what: string): Promise<{ answer: st
 export async function test(k: Rival): Promise<void> {
   const run: Run = { at: Date.now(), start: 0, drawn: [], end: 'stopped' }
   // A screen that switches off would end it.
-  const awake = await (navigator as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen').catch(() => null)
+  const done = stayAwake()
   try {
     run.start = await start(k)
     keep(k, { ...run })
@@ -101,7 +102,7 @@ export async function test(k: Rival): Promise<void> {
     if (why === 'stopped') return
     run.end = why === 'slow' ? 'took more than 3 minutes for one drawing' : why.slice(0, 220)
     keep(k, { ...run }); report(k, run); stop(`${MODELS[k].name}: ${run.end}`)
-  } finally { void awake?.release().catch(() => {}) }
+  } finally { done() }
 }
 /** Draws something else with the model that is ready. */
 export async function draw(kind: Kind, task: string): Promise<{ answer: string; ms: number }> {

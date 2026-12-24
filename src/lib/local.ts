@@ -1,3 +1,4 @@
+import { stayAwake } from './awake'
 import { backend } from './backend'
 import { dropFiles, hasFiles } from './store'
 
@@ -123,7 +124,7 @@ export async function turnOn(size: Size): Promise<void> {
   // Courses and handwriting live in the same storage, so a model may never fill it up. Parts of an earlier download count as used.
   if (free < (MODELS[size].gb + 0.3) * 1e9 && !(await hasModel(size))) { set({ state: 'off', note: `The browser gives this website only ${(free / 1e9).toFixed(1)} GB more, and ${(MODELS[size].gb + 0.3).toFixed(1)} GB are needed. This is a limit of the browser, not the free space of your device. A private window has the least.` }); return }
   // A phone that switches its screen off would interrupt the download.
-  const awake = await (navigator as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen').catch(() => null)
+  const done = stayAwake()
   // Answers once right away: if this device is too weak, that shows here and not in the middle of studying.
   try { await wake(size); await put('You explain terms in one short sentence.', 'Explain: derivative'); localStorage.setItem(KEY, size); set({ size }); rest() } catch (e) {
     const why = (e as Error).message
@@ -131,7 +132,7 @@ export async function turnOn(size: Size): Promise<void> {
     const full = /quota/i.test(why)
     if (full) await dropModels()
     set({ note: why === 'unsupported' ? 'The browser on this device cannot run it.' : full ? 'The browser ran out of room for this website. The download was removed again, your courses are untouched.' : !navigator.onLine ? 'You are offline. The download needs the internet once.' : /exceeds limit|f16|GPU|WebGPU|adapter|device/i.test(why) ? `The graphics chip of this device cannot run it. Details: ${why.slice(0, 220)}` : `It could not be started. Try again: finished parts are kept. Details: ${why.slice(0, 220)}` })
-  } finally { void awake?.release().catch(() => {}) }
+  } finally { done() }
 }
 /** Removes the model. The library keeps it in caches of its own, apart from the courses. */
 export async function turnOff(note = '') {
@@ -157,6 +158,7 @@ export async function askLocal(system: string, user: string, max = 400, schema?:
   const size = now.size
   if (!size) throw new Error('local')
   let late = 0
+  const done = stayAwake()
   try {
     const text = await Promise.race([
       wake(size).then(() => put(system, user, max, schema)),
@@ -171,7 +173,7 @@ export async function askLocal(system: string, user: string, max = 400, schema?:
     // Stopped by someone else: another start may be running, and sleeping now would end that one too.
     if ((e as Error).message !== 'stopped') sleep()
     throw new Error('local')
-  } finally { clearTimeout(late) }
+  } finally { clearTimeout(late); done() }
 }
 
 if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {

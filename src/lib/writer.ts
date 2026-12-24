@@ -1,3 +1,4 @@
+import { stayAwake } from './awake'
 import { ApiError, backend } from './backend'
 import * as db from './db'
 import { isPractice, problemsOf, pretty, type Problem } from './course'
@@ -26,7 +27,14 @@ let state: WriterState = { courseId: null, label: '', until: 0, note: '' }
 const subs = new Set<() => void>()
 export const writerState = () => state
 export const onWriter = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
-const set = (s: Partial<WriterState>) => { state = { ...state, ...s }; subs.forEach(f => f()) }
+const set = (s: Partial<WriterState>) => { state = { ...state, ...s }; hold(); subs.forEach(f => f()) }
+/** The screen stays on while it writes, also between two steps and in short waits. Waiting for hours or until tomorrow would only empty the battery. */
+const SHORT = 10 * 60_000
+let letGo: (() => void) | null = null
+function hold() {
+  const on = !!state.courseId && state.until - Date.now() <= SHORT
+  if (on) letGo ??= stayAwake(); else { letGo?.(); letGo = null }
+}
 
 type Unit = { id: string; label: string; run: () => Promise<unknown>; /** Cannot be divided any further. false: it can. */ last?: boolean }
 export interface Progress { planned: boolean; topics: number; topicsDone: number; problems: number; problemsDone: number; failed: number; /** Parts that did not work and come again later. */ waiting: number; /** Topics that get practice problems, and those that have them. */ sets: number; setsDone: number; /** Topics that get tips and visuals later on, and those that have them. */ extras: number; extrasDone: number }

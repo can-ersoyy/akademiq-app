@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as db from '../lib/db'
 import { backend } from '../lib/backend'
+import { awakeFor } from '../lib/awake'
 import { emptyCourse, importFiles } from '../lib/importer'
 import { startWriting } from '../lib/writer'
 import { syncSoon } from '../lib/sync'
@@ -36,7 +37,7 @@ export function NewCourse({ onAccount }: { onAccount: () => void }) {
       if (!files.length) { const id = await emptyCourse(title, info.trim(), lang || 'en'); syncSoon(200); go(`/c/${id}`, true); return }
       setStep({ label: 'Opening the files', part: 0 })
       const types = new Map(files.filter(f => f.type).map(f => [f.file.name.normalize('NFC').replace(/[/\\]/g, '_').replace(/\.[a-z0-9]+$/i, ''), f.type as Category]))
-      const r = await importFiles(files.map(f => f.file), null, (label, part) => setStep({ label, part }), new Set(), title, write, { info: info.trim(), lang: lang || undefined, types })
+      const r = await awakeFor(() => importFiles(files.map(f => f.file), null, (label, part) => setStep({ label, part }), new Set(), title, write, { info: info.trim(), lang: lang || undefined, types }))
       if (write && signedIn) await startWriting(r.courseId)
       syncSoon(200)
       go(`/c/${r.courseId}${r.byName ? '/sort' : ''}`, true)

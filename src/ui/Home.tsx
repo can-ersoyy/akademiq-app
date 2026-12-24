@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as db from '../lib/db'
 import { backend, type User } from '../lib/backend'
+import { awakeFor } from '../lib/awake'
 import { startWriting } from '../lib/writer'
 import { importFiles, readSelection, type ImportResult, type ZipInfo } from '../lib/importer'
 import { isPractice, problemsOf } from '../lib/course'
@@ -120,9 +121,7 @@ export function ImportDialog({ files: chosen, into, onClose }: { files: File[]; 
   async function run() {
     setError(''); setMade(target === 'new')
     try {
-      const wake = await (navigator as any).wakeLock?.request('screen').catch(() => null)
-      const r = await importFiles(chosen, courses?.find(c => c.id === target) ?? null, (label, part) => setStep({ label, part }), skip, target === 'new' ? name.trim() : '', write)
-      wake?.release()
+      const r = await awakeFor(() => importFiles(chosen, courses?.find(c => c.id === target) ?? null, (label, part) => setStep({ label, part }), skip, target === 'new' ? name.trim() : '', write))
       if (write && backend.signedIn()) await startWriting(r.courseId)
       setDone(r); syncSoon(200)
     } catch (e) { setStep(null); setError(e instanceof Error && e.name === 'QuotaExceededError' ? 'This device has too little free space for the course.' : e instanceof Error ? e.message : String(e)) }

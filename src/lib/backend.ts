@@ -1,3 +1,4 @@
+import { stayAwake } from './awake'
 import type { Kind } from './types'
 import { hearQuota, setQuota, setProviders, type Quota } from './quota'
 
@@ -85,7 +86,7 @@ export const backend = {
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
     if (!token) throw new ApiError('signin', 401)
-    const line = watched()
+    const line = watched(), done = stayAwake()
     try {
     const res = await call('ai', { signal: line.signal, method: 'POST', body: [JSON.stringify({ v: 3, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
     hearQuota(res.headers.get('X-AI-Used'))
@@ -94,7 +95,7 @@ export const backend = {
     if (r.used) hearQuota(r.used)
     if (r.error) throw new ApiError(r.why === 'setup' ? r.why : r.error, 502, r.retryAt, r.why)
     return r
-    } catch (e) { throw line.signal.aborted ? new TypeError('The connection broke') : e } finally { line.end() }
+    } catch (e) { throw line.signal.aborted ? new TypeError('The connection broke') : e } finally { line.end(); done() }
   },
   /** Open sources about a topic. */
   async sources(q: string, lang: 'de' | 'en'): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}`)).json() },

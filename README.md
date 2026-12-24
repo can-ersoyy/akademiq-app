@@ -44,6 +44,7 @@
 | AI practice problems | `src/lib/practice.ts` |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |
 | Analytics and study time | `src/ui/Analytics.tsx`, `src/lib/stats.ts`, `clock.ts` |
+| Keeping the screen on while AI works | `src/lib/awake.ts` |
 | Local database and sync | `src/lib/db.ts`, `sync.ts`, `merge.ts` |
 | Server: accounts, sync, files, AI | `worker/` (Cloudflare Worker, D1, R2) |
 
