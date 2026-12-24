@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { backend } from '../lib/backend'
 import type { How } from '../lib/writer'
+import { modelsOf, nameOfOwn } from '../lib/own'
+import { useOwn } from './OwnAi'
 import { Left } from './Quota'
 import { localState, MODELS, onLocal, type By } from '../lib/local'
 
@@ -18,17 +20,19 @@ export const modelName = (m: string) => (m.startsWith('device:') ? `${m.slice(7)
 
 type Offer = { id: string; until?: number }
 let known: Offer[] = []
-const plain = (id: string) => { const name = id.slice(id.indexOf(':') + 1); return name === 'openrouter/free' ? 'Any free model (OpenRouter)' : name.replace(/^.*\//, '') }
+const plain = (id: string) => { if (id.startsWith('own:')) return nameOfOwn(id.slice(4)); const name = id.slice(id.indexOf(':') + 1); return name === 'openrouter/free' ? 'Any free model (OpenRouter)' : name.replace(/^.*\//, '') }
 /** Lets the person choose the model for one task. The cloud list holds what the owner allows in the admin panel. */
 export function PickModel({ verb, note, busy, kind = 'checks', onPick }: { verb: string; note?: string; busy?: boolean; kind?: 'checks' | 'writes'; onPick: (how: How) => void }) {
   const s = useSyncExternalStore(onLocal, localState), cloud = backend.signedIn()
   const [list, setList] = useState(known), [pick, setPick] = useState(cloud ? '' : 'device')
   useEffect(() => { if (cloud) backend.models().then(l => { known = l; setList(l) }, () => {}) }, [cloud])
+  const mine = useOwn(), use = mine.use[kind], owned = modelsOf(mine)
   const rests = list.find(m => m.id === pick)?.until
   return <div className="pick-model"><label>AI model<select value={pick} onChange={e => setPick(e.target.value)}>
-    {cloud && <option value="">Automatic: the first free one that answers</option>}
+    {cloud && <option value="">{use ? `As in the settings: ${nameOfOwn(use)}` : 'Automatic: the first free one that answers'}</option>}
     {cloud && list.map(m => <option key={m.id} value={m.id}>{plain(m.id)}{m.until ? ', busy now' : ''}</option>)}
+    {owned.length > 0 && <optgroup label="Your own">{owned.map(m => <option key={m.id} value={`own:${m.id}`}>{nameOfOwn(m.id)}</option>)}</optgroup>}
     {s.size && <option value="device">This device: {MODELS[s.size].name}</option>}</select></label>
     <button className="main" disabled={busy} onClick={() => onPick(pick === 'device' ? { by: 'device' } : { by: 'cloud', ...(pick ? { model: pick } : {}) })}>{busy ? 'Writing' : verb}</button>
-    <p className="fine">{rests ? `This model is busy or used up until about ${new Date(rests).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` : ''}{pick === 'device' ? 'Works offline, and makes mistakes more often. ' : <><Left kind={kind} before="Requests: " />. </>}{note}</p></div>
+    <p className="fine">{rests ? `This model is busy or used up until about ${new Date(rests).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` : ''}{pick === 'device' ? 'Works offline, and makes mistakes more often. ' : pick.startsWith('own:') ? 'Uses none of your requests here. ' : <><Left kind={kind} before="Requests: " />. </>}{note}</p></div>
 }

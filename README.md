@@ -43,6 +43,9 @@
 | aka, the chat of a course | `src/lib/tutor.ts` (what it knows), `chat.ts`, `src/ui/Chat.tsx`, mode `chat` in `worker/prompts.ts` |
 | How long topics get, written part by part | `src/lib/depth.ts`, `writeLong` in `writer.ts`, `src/ui/Length.tsx` |
 | Websites and open textbooks as sources | `src/lib/web.ts`, `worker/sources.ts` |
+| Own API keys (Gemini, OpenRouter, OpenAI, Claude) | `src/lib/own.ts`, `withOwnKey` in `worker/ai.ts`, `src/ui/OwnAi.tsx` |
+| Ollama, asked straight from the browser | `src/lib/ollama.ts` |
+| Blocks for proofs, examples, tricks and deep dives | `src/lib/boxes.ts`, `src/ui/Reader.tsx` |
 | Tips, plots and diagrams in topics | `src/lib/visuals.ts`, `src/ui/Visual.tsx` |
 | AI practice problems | `src/lib/practice.ts` |
 | Study page and exam mode on phones | `src/ui/Phone.tsx` |

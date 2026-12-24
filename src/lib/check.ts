@@ -18,12 +18,16 @@ export const AI_ERRORS: Record<string, string> = {
   setup: 'The AI models are not set up correctly right now. The admin panel shows the reason.',
   daily: 'You have used up today’s AI requests. The limit resets tomorrow.',
   nomodel: 'This course is written by the AI on a device, and none is turned on here. Turn one on in the settings, or let the cloud AI write the rest.',
-  model: 'This model is no longer offered. Choose another one.',
+  model: 'This model is no longer offered. Choose another one, also in the settings if it is your own.',
   busy: 'All free AI models are busy right now. Your work is saved, so try again in a few minutes.',
   blocked: 'This account is paused. Ask the person who runs akademiq.',
   notext: 'This problem is still syncing to this device. Try again in a moment.',
   local: 'The AI on this device could not answer. Try the cloud AI instead.',
   scan: 'This problem has no readable text, so only the cloud AI can work on it.',
+  ownkey: 'The provider does not accept your API key. Check it in the settings, under “Your own AI”.',
+  owncredit: 'Your account with the AI provider has no credit left, or no payment set up.',
+  ollama: 'Ollama does not answer. Start it on this computer, and check that it allows akademiq.app (see the settings).',
+  novision: 'This Ollama model cannot see pictures, and this task needs them. Choose one that can, such as a vision model, or use another AI for it.',
   size: 'These pages are too large to send together.',
 }
 export const aiError = (e: unknown) => {

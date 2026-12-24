@@ -1,6 +1,9 @@
 import type { User } from './auth'
-import { HttpError, json, readBytes } from './http'
-import { prompt, type Ask, type Mode } from './prompts'
+import { HttpError, json, readBytes, readText } from './http'
+import { clean } from '../src/lib/answers'
+import { piecesOf, WRITING, type Ask, type Mode } from './prompts'
+export { clean, readJson } from '../src/lib/answers'
+export { WRITING } from './prompts'
 import { readSettings, learnCap, type Level, type Settings } from './settings'
 
 /*
@@ -8,7 +11,6 @@ import { readSettings, learnCap, type Level, type Settings } from './settings'
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
 export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'simplify', 'extras', 'draw', 'translate', 'chat', 'watch']
-export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'extras', 'translate', 'watch'])
 type Part = { text: string } | { image: Uint8Array }
 export interface Clip { id: string; from: number; to: number }
 /** Only a checked id and whole seconds go into the address. */
@@ -116,89 +118,23 @@ export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait
     const d = await ask({ max_completion_tokens: 16_000, chat_template_kwargs: { enable_thinking: think ? think === 'medium' || think === 'high' : deep } }).catch(e => { if (e instanceof Failed && e.kind === 'no') return ask({}); throw e })
     return { ...read(d as Chat), model }
   }
+  if (provider === 'anthropic') {
+    if (!env.ANTHROPIC_API_KEY) throw new Failed('no key', 'setup')
+    const parts = jpeg(p, t => JSON.stringify({ type: 'text', text: t }), '{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"', '"}}')
+    const d = JSON.parse(await send('https://api.anthropic.com/v1/messages', { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, new Blob([`{"model":${JSON.stringify(model)},"max_tokens":16000,"messages":[{"role":"user","content":[`, parts, ']}]}']), wait)) as { model?: string; stop_reason?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } }
+    const text = (d.content ?? []).filter(c => c.type === 'text').map(c => c.text ?? '').join(''), why = d.stop_reason ?? ''
+    if (why === 'refusal' || !text) throw new Failed(`empty answer (${why})`, why === 'refusal' ? 'no' : 'other')
+    return { text, model: d.model ?? model, cut: why === 'max_tokens', why: why === 'max_tokens' ? 'MAX_TOKENS' : undefined, tin: d.usage?.input_tokens ?? 0, tout: d.usage?.output_tokens ?? 0 }
+  }
+  if (provider === 'openai') {
+    if (!env.OPENAI_API_KEY) throw new Failed('no key', 'setup')
+    const parts = jpeg(p, t => JSON.stringify({ type: 'text', text: t }), '{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,', '"}}')
+    return read(JSON.parse(await send('https://api.openai.com/v1/chat/completions', { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, new Blob([`{"model":${JSON.stringify(model)},"messages":[{"role":"user","content":[`, parts, ']}]}']), wait)) as Chat)
+  }
   if (provider !== 'openrouter') throw new Failed('unknown provider', 'setup')
   if (!env.OPENROUTER_API_KEY) throw new Failed('no OpenRouter key set', 'setup')
   const parts = jpeg(p, t => JSON.stringify({ type: 'text', text: t }), '{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,', '"}}')
   return read(JSON.parse(await send('https://openrouter.ai/api/v1/chat/completions', { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'X-Title': 'akademiq' }, new Blob([`{"model":${JSON.stringify(model)},"messages":[{"role":"user","content":[`, parts, ']}]}']), wait)) as Chat)
-}
-
-/*
- * Reads JSON whose LaTeX was escaped badly. Works inside string values only, one escape at a time.
- * \b, \f and \r before a letter are never meant as control characters. \n and \t can be, so there the
- * whole command name decides, and for names that also read as a line break plus a word, the $ signs do.
- */
-const N = new Set('nabla neg not notin nonumber newline nolimits nearrow nwarrow nexists nleq ngeq nless ngtr nmid nparallel nsubseteq nsupseteq nrightarrow nleftarrow nRightarrow nLeftarrow nLeftrightarrow ncong nsim nprec nsucc nvdash nvDash notag natural'.split(' '))
-const IN_MATHS = new Set(['ne', 'neq', 'ni', 'nu'])
-const T = /^(?:to|top|tau|tan|tanh|tag|text[a-z]*|tfrac|tbinom|theta|thickapprox|thicksim|therefore|tilde|times|tiny|triangle[a-z]*|twoheadrightarrow|tt)$/
-const ENV = /\\begin\{(?:[a-zA-Z]*matrix|cases|aligned|align|alignat|array|gather|gathered|split|smallmatrix)\*?\}/g, END = /\\end\{(?:[a-zA-Z]*matrix|cases|aligned|align|alignat|array|gather|gathered|split|smallmatrix)\*?\}/g
-
-function mend(body: string): string {
-  // Some lone backslash that JSON cannot have meant: then "\\" can be a line break of a matrix too.
-  const poor = /(?<!\\)(?:\\\\)*\\(?:[^"\\/bfnrtu\n]|[bf][a-zA-Z]|u(?![0-9a-fA-F]{4}))/.test(body)
-  let out = '', inside = false, maths = false, start = 0
-  for (let i = 0; i < body.length; i++) {
-    const c = body[i]
-    if (!inside) { if (c === '"') { inside = true; maths = false; start = out.length + 1 } out += c; continue }
-    if (c === '"') { inside = false; out += c; continue }
-    if (c === '$') { maths = !maths; if (body[i + 1] === '$') { out += c; i++ } out += '$'; continue }
-    // Real line breaks and tabs are not allowed in a JSON string.
-    if (c < ' ') { out += c === '\n' ? '\\n' : c === '\t' ? '\\t' : c === '\r' ? '' : ' '; continue }
-    if (c !== '\\') { out += c; continue }
-    const d = body[i + 1] ?? '', word = /^[a-zA-Z]+/.exec(body.slice(i + 1, i + 40))?.[0] ?? ''
-    if (d === '\\') {
-      const before = out.slice(start), rows = (before.match(ENV)?.length ?? 0) > (before.match(END)?.length ?? 0)
-      out += poor && rows && body[i + 2] !== '\\' && !/[a-zA-Z,;!{}|%&_#$:]/.test(body[i + 2] ?? '') ? '\\\\\\\\' : '\\\\'
-      i++; continue
-    }
-    const keep = d === '"' || d === '/' || (d === 'u' && /^u[0-9a-fA-F]{4}/.test(body.slice(i + 1, i + 6)))
-      || (d === 'n' && !N.has(word) && !(maths && IN_MATHS.has(word))) || (d === 't' && !T.test(word)) || (d === 'r' && !word.slice(1)) || ((d === 'b' || d === 'f') && word.length < 2)
-    if (d === "'") { out += "'"; i++; continue }
-    if (keep) { out += c + d; i++ } else if (d === '$') { out += '\\\\$'; i++ } else out += '\\\\'
-  }
-  return out
-}
-/** From the first "{" that opens an object to the bracket that closes it. Text around it does not matter. */
-function cutOut(text: string): string {
-  for (let from = text.search(/\{\s*"/); from >= 0;) {
-    let depth = 0, inside = false
-    for (let i = from; i < text.length; i++) {
-      const c = text[i]
-      if (inside) { if (c === '\\') i++; else if (c === '"') inside = false } else if (c === '"') inside = true; else if (c === '{') depth++; else if (c === '}' && !--depth) return text.slice(from, i + 1)
-    }
-    const next = text.slice(from + 1).search(/\{\s*"/); from = next < 0 ? -1 : from + 1 + next
-  }
-  throw new SyntaxError('no JSON in the answer')
-}
-export function readJson(text: string): Record<string, unknown> {
-  const fixed = mend(cutOut(text))
-  try { return JSON.parse(fixed) as Record<string, unknown> } catch { return JSON.parse(fixed.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, s) => s ?? '')) as Record<string, unknown> }
-}
-
-export function clean(text: string, max = 5, labels: string[] = []) {
-  const raw = readJson(text)
-  const str = (v: unknown) => (typeof v === 'string' ? v : '').slice(0, 3000)
-  const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
-  const score = typeof raw.score === 'number' || typeof raw.score === 'string' ? Number(raw.score) : NaN
-  if (!Number.isFinite(score)) throw new Failed('no score in the answer')
-  // The places of the feedback, drawn by hand. Only marks on pages that were sent survive, and only whole ones.
-  // The model may count the image among the work pages alone, or give the number that stands in its label over all images. Both are accepted.
-  const marks = arr(raw.marks).flatMap(m => {
-    const o = (m ?? {}) as { image?: unknown; box?: unknown; shape?: unknown; note?: unknown; kind?: unknown }
-    const image = Math.round(Number(o.image)), b = String(o.box ?? '').split(',').map(n => Number(n)), note = str(o.note).slice(0, 60)
-    const shape = o.shape === 'circle' || o.shape === 'underline' ? o.shape : 'box'
-    const work = labels.filter(l => /WORK/.test(l)).length
-    const global = /WORK/.test(labels[image - 1] ?? '') ? labels.slice(0, image - 1).filter(l => /WORK/.test(l)).length : -1
-    const index = image >= 1 && image <= work ? image - 1 : global
-    if (!(index >= 0) || b.length !== 4 || b.some(n => !Number.isFinite(n)) || !note) return []
-    const box = b.map(n => Math.round(Math.min(1000, Math.max(0, n)))) as [number, number, number, number]
-    return [{ image: index, box, shape, note, kind: o.kind === 'good' ? 'good' : 'wrong' }]
-  }).slice(0, 8)
-  return {
-    score: Math.round(Math.min(max, Math.max(0, score)) * 2) / 2, summary: str(raw.summary),
-    good: arr(raw.good).map(str).filter(Boolean).slice(0, 6),
-    wrong: arr(raw.wrong).map(w => { const o = (w ?? {}) as { what?: unknown; fix?: unknown }; return { what: str(o.what), fix: str(o.fix) } }).filter(w => w.what).slice(0, 12),
-    marks,
-  }
 }
 
 /** Splits the body into its first line and the images, without copying them. */
@@ -209,6 +145,72 @@ function open(body: Uint8Array): { head: string; images: Uint8Array[] } {
   while (at >= 0) { const next = body.indexOf(10, at + 1); images.push(body.subarray(at + 1, next < 0 ? undefined : next)); at = next }
   return { head, images }
 }
+
+/*
+ * Requests with a key of the person. It comes with every request, is used for this one and forgotten: it is never saved,
+ * and because providers repeat parts of a key in their errors, nothing about these requests is written to the log.
+ */
+const OWN = { gemini: 'GEMINI_API_KEY', openrouter: 'OPENROUTER_API_KEY', openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' } as const
+export type OwnProvider = keyof typeof OWN
+function ownEnv(req: Request, provider: string): Env {
+  const key = req.headers.get('X-Own-Key') ?? ''
+  if (!Object.hasOwn(OWN, provider) || !/^[\x21-\x7e]{10,400}$/.test(key)) throw new HttpError(400, 'ownkey')
+  return { [OWN[provider as OwnProvider]]: key } as unknown as Env
+}
+/** What went wrong, in words that the app knows. */
+export function ownError(e: unknown, now = Date.now()): { error: string; retryAt?: number; why?: string } {
+  const f = e instanceof Failed ? e : new Failed('')
+  if (/^402|insufficient_quota|credit balance|billing|payment/i.test(f.message) || /insufficient_quota/.test(f.raw ?? '')) return { error: 'owncredit' }
+  if (/^40[13]|^400: .*api[_ ]key/i.test(f.message)) return { error: 'ownkey' }
+  if (/^404/.test(f.message)) return { error: 'model' }
+  if (f.kind === 'no') return { error: 'refused' }
+  return { error: 'busy', retryAt: f.rest || now + 30_000, why: f.kind === 'slow' ? 'slow' : 'own' }
+}
+async function withOwnKey(req: Request, a: Ask, images: Uint8Array[], ctx: ExecutionContext): Promise<Response> {
+  const id = String(a.own)
+  if (!/^[a-z]+:[\w.\-/:]{1,160}$/.test(id) || (a.mode === 'watch' && !id.startsWith('gemini:'))) throw new HttpError(400, 'model')
+  const env = ownEnv(req, id.slice(0, id.indexOf(':')))
+  const work = async (): Promise<object> => {
+    try {
+      const r = await run(env, id, piecesOf(a, images), a.mode === 'check', WRITING.has(a.mode) ? 420_000 : 150_000, undefined, false, a.mode === 'watch' ? a.video : undefined)
+      return a.mode === 'check' ? { ...clean(r.text, a.exam ? Number(a.points) : 5, a.labels), model: r.model } : { text: r.text.slice(0, 400_000), model: r.model, cut: r.cut, why: r.why }
+    } catch (e) { return ownError(e) }
+  }
+  return alive(work(), {}, ctx)
+}
+/** Long answers: sends a space now and then, so that no connection on the way gives up waiting. */
+function alive(work: Promise<object>, headers: Record<string, string>, ctx: ExecutionContext): Response {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  const out = writable.getWriter(), enc = new TextEncoder()
+  const beat = setInterval(() => { out.write(enc.encode(' ')).catch(() => {}) }, 8000)
+  ctx.waitUntil(work.then(async r => { clearInterval(beat); await out.write(enc.encode(JSON.stringify(r))); await out.close() }).catch(() => clearInterval(beat)))
+  return new Response(readable, { headers: { 'Content-Type': 'application/json', ...headers } })
+}
+/** The models that a key of the person can use. This is also how a key is checked. */
+export async function ownModels(req: Request): Promise<Response> {
+  if (req.method !== 'POST') throw new HttpError(405, 'method')
+  let provider = ''
+  try { provider = String((JSON.parse(await readText(req, 1000)) as { provider?: unknown }).provider) } catch { throw new HttpError(400, 'request') }
+  const env = ownEnv(req, provider), wait = AbortSignal.timeout(20_000)
+  const get = async <T>(url: string, headers: Record<string, string>): Promise<T> => {
+    const r = await fetch(url, { headers, signal: wait }).catch(() => { throw new HttpError(502, 'busy') })
+    if (!r.ok) { const text = await r.text(); throw new HttpError([400, 401, 403].includes(r.status) ? 400 : 502, [400, 401, 403].includes(r.status) ? 'ownkey' : /quota|credit|billing/i.test(text) ? 'owncredit' : 'busy') }
+    return r.json<T>()
+  }
+  let list: { id: string; name: string }[] = []
+  if (provider === 'gemini') list = readGemini(await get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { 'x-goog-api-key': env.GEMINI_API_KEY! }))
+  if (provider === 'anthropic') list = ((await get<{ data?: { id: string; display_name?: string }[] }>('https://api.anthropic.com/v1/models?limit=100', { 'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' })).data ?? []).map(m => ({ id: m.id, name: m.display_name ?? m.id }))
+  if (provider === 'openai') list = ((await get<{ data?: { id: string }[] }>('https://api.openai.com/v1/models', { Authorization: `Bearer ${env.OPENAI_API_KEY}` })).data ?? []).filter(m => /^(?:gpt-|o\d|chatgpt-)/.test(m.id) && !/audio|realtime|image|tts|transcribe|search|instruct|codex|embedding|moderation|-pro\b|gpt-3/.test(m.id)).map(m => ({ id: m.id, name: m.id })).sort((x, y) => y.id.localeCompare(x.id, 'en', { numeric: true }))
+  if (provider === 'openrouter') {
+    // The list is public, so the key is checked on its own.
+    await get('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` })
+    list = ((await get<{ data?: { id: string; name: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] } }[] }>('https://openrouter.ai/api/v1/models', {})).data ?? []).filter(m => m.architecture?.input_modalities?.includes('image') && (m.architecture.output_modalities ?? ['text']).includes('text')).map(m => ({ id: m.id, name: m.name })).sort((x, y) => x.name.localeCompare(y.name))
+  }
+  return json({ models: list.map(m => ({ id: `${provider}:${m.id}`, name: m.name })) })
+}
+type GeminiList = { models?: { name: string; displayName?: string; supportedGenerationMethods?: string[] }[] }
+/** Those that can read and write text. */
+export const readGemini = (d: GeminiList) => (d.models ?? []).filter(m => m.supportedGenerationMethods?.includes('generateContent') && !/(tts|image|audio|live|embedding|robotics|computer|transcribe|veo|lyria)/i.test(m.name)).map(m => ({ id: m.name.replace(/^models\//, ''), name: m.displayName ?? m.name }))
 
 /** Every model that the owner put on a list, those for writing first. People can choose among them. */
 export const offered = (env: Env, set: Settings) => [...new Set([...(set.routes?.lesson ?? []), ...set.write, ...set.check, ...Object.values(set.routes ?? {}).flat()])].filter(m => usable(env, m))
@@ -233,6 +235,8 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if (a.mode === 'chat' && (typeof a.question !== 'string' || !a.question.trim())) throw new HttpError(400, 'request')
   if (a.mode === 'watch' && !goodClip(a.video)) throw new HttpError(400, 'request')
   if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l))) throw new HttpError(400, 'empty')
+
+  if (a.own !== undefined) return withOwnKey(req, a, images, ctx)
 
   // Apps from before version 3 wait as a whole when they hear "busy", so for them one refusal still ends a request.
   const now = Date.now(), writing = WRITING.has(a.mode), modern = (a.v ?? 0) >= 3
@@ -261,11 +265,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if (!used) return json({ error: 'daily', retryAt: Date.parse(new Date(now + 86_400_000).toISOString().slice(0, 10)) + 60_000 }, 429)
   const count = (n: number) => `${writing ? 'writes' : 'checks'};${n};${most === Infinity ? '' : most}`
 
-  const p: Part[] = [{ text: prompt(a) }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
-  if (a.context) p.push({ text: `MATERIAL:\n"""\n${String(a.context).slice(0, writing ? 160_000 : a.mode === 'chat' ? 90_000 : 20_000)}\n"""` })
-  if (a.mode === 'hint' && Array.isArray(a.earlier) && a.earlier.length) p.push({ text: `MATERIAL: hints the student already has, oldest first:\n${a.earlier.slice(-6).map((h, i) => `${i + 1}. ${String(h).slice(0, 800)}`).join('\n')}` })
-  images.forEach((image, i) => p.push({ text: `IMAGE ${i + 1}: ${String(a.labels[i]).slice(0, 80)}` }, { image }))
-  if (a.mode === 'chat') p.push({ text: `THE QUESTION OF THE STUDENT, answer this:\n${String(a.question ?? '').slice(0, 5000)}` })
+  const p: Part[] = piecesOf(a, images)
 
   const work = async (): Promise<object> => {
     const until = Date.now() + (writing ? 420_000 : 150_000), log: D1PreparedStatement[] = []
@@ -324,10 +324,5 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   }
 
   if (!a.v) { const r = await settled(); return json(r, r.error ? 502 : 200) }
-  // Long answers: send a space now and then, so that no connection on the way gives up waiting.
-  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
-  const out = writable.getWriter(), enc = new TextEncoder()
-  const beat = setInterval(() => { out.write(enc.encode(' ')).catch(() => {}) }, 8000)
-  ctx.waitUntil(settled().then(async r => { clearInterval(beat); await out.write(enc.encode(JSON.stringify(r))); await out.close() }).catch(() => clearInterval(beat)))
-  return new Response(readable, { headers: { 'Content-Type': 'application/json', 'X-AI-Used': count(used.n) } })
+  return alive(settled(), { 'X-AI-Used': count(used.n) }, ctx)
 }

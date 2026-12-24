@@ -1,6 +1,6 @@
 import { account, userOf, type User } from './auth'
 import { admin } from './admin'
-import { ai, models } from './ai'
+import { ai, models, ownModels } from './ai'
 import { files } from './files'
 import { HttpError, json, readText } from './http'
 import { aiToday, limitsOf, providerUsage, usageOf } from './limits'
@@ -57,6 +57,7 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
     case 'records': return records(req, env, user, url)
     case 'files': return files(req, env, user, path.slice(1))
     case 'models': return models(env)
+    case 'own': return ownModels(req)
     case 'ai': return ai(req, env, user, ctx)
     case 'sources': return sources(url)
     case 'page': return page(req)

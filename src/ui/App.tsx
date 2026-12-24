@@ -26,6 +26,7 @@ import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
 import { TopicPage } from './Topics'
 import { Viewer } from './Viewer'
+import { forgetOwn } from '../lib/own'
 import { notNow, updateNow, useVersion } from '../lib/version'
 import { go, useRoute } from './hooks'
 import { watchPages } from './nav'
@@ -65,6 +66,7 @@ export function App() {
   async function signOut() {
     await flush()
     await backend.signOut()
+    forgetOwn()
     localStorage.removeItem(LAST)
     startSync(null); db.openAccount('local'); setUser(null)
     location.hash = '/'

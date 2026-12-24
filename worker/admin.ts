@@ -1,5 +1,5 @@
 import type { User } from './auth'
-import { MODES, run } from './ai'
+import { MODES, readGemini, run } from './ai'
 import { HttpError, json, readText } from './http'
 import { providerUsage } from './limits'
 import { LEVELS, readSettings, type Level, type Settings } from './settings'
@@ -37,7 +37,7 @@ export async function admin(req: Request, env: Env, user: User, [what]: string[]
     let quota: unknown = null
     if (env.GEMINI_API_KEY) {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': env.GEMINI_API_KEY }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
-      if (r?.ok) for (const m of (await r.json<{ models?: { name: string; displayName?: string; supportedGenerationMethods?: string[] }[] }>()).models ?? []) if (m.supportedGenerationMethods?.includes('generateContent') && !/(tts|image|audio|live|embedding|robotics|computer|transcribe|veo|lyria)/i.test(m.name)) out.push({ id: 'gemini:' + m.name.replace(/^models\//, ''), name: m.displayName ?? m.name })
+      if (r?.ok) for (const m of readGemini(await r.json())) out.push({ id: 'gemini:' + m.id, name: m.name })
     }
     if (env.OPENROUTER_API_KEY) {
       const [r, k] = await Promise.all([fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(15_000) }).catch(() => null), fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null)])

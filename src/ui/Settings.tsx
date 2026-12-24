@@ -8,6 +8,7 @@ import { builtAt, checkNow, updateNow, useVersion } from '../lib/version'
 import { makeBackup, restoreBackup, backupName, type Backup as BackupFile } from '../lib/backup'
 import { install, useInstall } from '../lib/install'
 import { Looks } from './Theme'
+import { OwnAi } from './OwnAi'
 import { HomeButton } from './Main'
 import { Icon } from './bits'
 import { go, useSync } from './hooks'
@@ -64,9 +65,10 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <section><h2>Pen</h2><PenSettings /></section>
       <section><h2>Version</h2><Version /><p><a href="#/welcome">What akademiq can do</a></p></section>
       <section><h2>Web app</h2><InstallWeb /></section>
+      <section><h2>Your own AI</h2><OwnAi /></section>
       <section><h2>AI on this device (experiment)</h2><OnDevice /></section>
       <section><h2>Speech on this device (experiment)</h2><SpeechOn /></section>
-      <section><h2>AI</h2><p>Free models from Google Gemini, with OpenRouter as a backup. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
+      <section><h2>Free AI of akademiq</h2><p>Free models from Google Gemini, with OpenRouter as a backup, unless you chose your own AI above. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
     </div>
   </main>
 }

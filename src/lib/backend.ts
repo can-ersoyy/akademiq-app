@@ -1,4 +1,7 @@
 import { stayAwake } from './awake'
+import { askOllama } from './ollama'
+import { ownFor, keyOf } from './own'
+import type { Ask } from '../../worker/prompts'
 import type { Kind } from './types'
 import { hearQuota, setQuota, setProviders, type Quota } from './quota'
 
@@ -7,7 +10,8 @@ export interface RemoteRow { kind: Kind; id: string; rev: number; data: any }
 export interface PushItem { kind: Kind; id: string; base: number; data: any }
 export interface PushResult { kind: Kind; id: string; rev: number; conflict?: boolean; data?: any }
 export interface User { id: string; email: string; owner?: boolean }
-export class ApiError extends Error { constructor(message: string, public status: number, public retryAt = 0, /** More about "busy": rest, slow. */ public why = '') { super(message) } }
+import { ApiError } from './apierror'
+export { ApiError }
 
 const ROOT = '/api/'
 const TOKEN = 'akademiq-token'
@@ -108,10 +112,12 @@ export const backend = {
   },
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
+    const { model, ...rest } = ask as Ask, own = ownFor(rest.mode, model)
+    if (own?.startsWith('ollama:')) { const done = stayAwake(); try { return await askOllama(own.slice(7), rest as Ask, images) } finally { done() } }
     if (!token) throw new ApiError('signin', 401)
     const line = watched(), done = stayAwake()
     try {
-    const res = await call('ai', { signal: line.signal, method: 'POST', body: [JSON.stringify({ v: 3, ...ask }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain' } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
+    const res = await call('ai', { signal: line.signal, method: 'POST', body: [JSON.stringify({ v: 3, ...(own ? { ...rest, own } : ask) }), ...images].join('\n'), headers: { 'Content-Type': 'text/plain', ...(own ? { 'X-Own-Key': keyOf(own) } : {}) } }).catch(e => { if (e instanceof ApiError && e.message === 'daily') void backend.limits().catch(() => {}); throw e })
     hearQuota(res.headers.get('X-AI-Used'))
     const r = JSON.parse(await line.read(res)) as any
     // A request without an answer was not counted after all.
@@ -120,6 +126,8 @@ export const backend = {
     return r
     } catch (e) { throw line.signal.aborted ? new TypeError('The connection broke') : e } finally { line.end(); done() }
   },
+  /** The models that a key can use. Throws if it is wrong. */
+  async ownModels(provider: string, key: string): Promise<{ id: string; name: string }[]> { return (await (await call('own', { method: 'POST', body: JSON.stringify({ provider }), headers: { 'Content-Type': 'application/json', 'X-Own-Key': key } })).json()).models },
   /** Open sources about a topic. */
   async sources(q: string, lang: 'de' | 'en', /** Also textbooks and courses, not only articles. */ wide = false): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}${wide ? '&wide=1' : ''}`)).json() },
   /** A public website or PDF, as it is. */

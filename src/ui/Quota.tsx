@@ -1,10 +1,11 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { leftOf, onQuota, quota, quotaText, type Count, type Kind } from '../lib/quota'
+import { onOwn, own } from '../lib/own'
 import { Icon, Sheet } from './bits'
 
 export const useQuota = () => useSyncExternalStore(onQuota, quota)
 /** "32 left today", for use inside a sentence or button. */
-export function Left({ kind = 'checks', before = '' }: { kind?: Kind; before?: string }) { const q = useQuota(); return q ? <>{before}{quotaText(q[kind])}</> : null }
+export function Left({ kind = 'checks', before = '' }: { kind?: Kind; before?: string }) { const q = useQuota(), mine = useSyncExternalStore(onOwn, own).use[kind]; return mine ? <>{before}not counted, with your {mine.startsWith('ollama:') ? 'Ollama' : 'own key'}</> : q ? <>{before}{quotaText(q[kind])}</> : null }
 
 const shareOf = (c: Count) => (c.limit === null ? 1 : c.limit > 0 ? Math.min(1, leftOf(c)! / c.limit) : 0)
 /** What is left, as a ring that empties. Without a limit it only frames what is inside. */
@@ -38,7 +39,7 @@ export function QuotaPill() {
   </button>
     {open && <Sheet title="Cloud AI today" onClose={() => setOpen(false)}>
       <dl className="quota-list"><Tile name="Questions" note="Checks, hints, terms, solutions and aka" count={q.checks} /><Tile name="Writing" note="Courses, videos and practice problems" count={q.writes} /></dl>
-      <p>Starts again at {reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, in about {hours} {hours === 1 ? 'hour' : 'hours'}. AI on your device uses none of this.</p>
+      <p>Starts again at {reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, in about {hours} {hours === 1 ? 'hour' : 'hours'}. AI on your device, Ollama and your own keys use none of this. <a href="#/settings" onClick={() => setOpen(false)}>Use your own AI</a></p>
       {shared || gemini.length ? <section className="quota-shared"><h3>Free models</h3><p className="fine">Shared by everyone who uses akademiq.</p><dl className="quota-list">
         {gemini.map(g => <Bar key={g.model} name={g.model.replace(/^gemini:/, '')} used={g.used} limit={g.cap!} note={g.exact ? 'The real daily limit, as the model said when it ran out.' : 'Counted by akademiq against the limit in AI Studio.'} />)}
         {shared && <Bar name="OpenRouter" used={shared.used} limit={shared.limit} note="As reported by OpenRouter." />}</dl></section>
