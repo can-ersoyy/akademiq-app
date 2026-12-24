@@ -15,7 +15,8 @@ import { hasLocal } from './local'
 import { nextBatch, queue, waiting } from './translate'
 import type { Lang } from './languages'
 import type { By } from './local'
-import { syncSoon } from './sync'
+import { openFile, syncSoon } from './sync'
+import { isVideoNotes, parseVideo, videoDoc } from './video'
 import type { CourseRec, FileRec, LessonRec, PlanRec, Source, Topic, TypesetRec } from './types'
 
 /*
@@ -293,7 +294,7 @@ async function pause(ms: number, note: string) {
 async function shelf(courseId: string) {
   const files = (await db.list('file', courseId)).filter(f => !f.deleted && !f.replacedBy).sort((a, b) => a.order - b.order)
   const pdf = (f: FileRec) => f.mime === 'application/pdf'
-  return { files, sheets: files.filter(f => pdf(f) && f.category === 'exercise'), exams: files.filter(f => pdf(f) && f.category === 'exam'), lectures: files.filter(f => pdf(f) && f.category === 'lecture'), solutionOf: (s: FileRec) => files.find(f => f.forId === s.id && f.category === 'solution' && pdf(f)) ?? null }
+  return { files, sheets: files.filter(f => pdf(f) && f.category === 'exercise'), exams: files.filter(f => pdf(f) && f.category === 'exam'), lectures: files.filter(f => (pdf(f) || isVideoNotes(f)) && f.category === 'lecture'), solutionOf: (s: FileRec) => files.find(f => f.forId === s.id && f.category === 'solution' && pdf(f)) ?? null }
 }
 const current = (t: TypesetRec | undefined, p: Problem, solution: FileRec | null) => !!p.marker.was || (!!t && t.sha === p.file.sha && (!t.area || t.area === areaOf(p.file, p.index)) && t.solutionSha === (solution?.sha ?? '') && !t.half)
 
@@ -484,6 +485,8 @@ async function textOf(sha: string, from = 1, to = 400): Promise<DocText> {
   if (!t) { t = some ? await readText(pdf, to - from + 1, from) : await readText(pdf); if (texts.size > 6) texts.clear(); texts.set(key, t) }
   return t
 }
+/** The same for a lecture, which can also be the notes of a video. */
+const lectureText = async (f: FileRec, from?: number, to?: number): Promise<DocText> => (isVideoNotes(f) ? videoDoc(parseVideo(await (await openFile(f.sha)).text())) : textOf(f.sha, from, to))
 const strip = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[], old?: PlanRec, lastTry = false) {
@@ -492,7 +495,7 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
   for (const f of lectures) {
     set({ label: `Reading ${pretty(f.name)}` })
     let doc: DocText
-    try { doc = await textOf(f.sha) } catch { continue }
+    try { doc = await lectureText(f) } catch { continue }
     files.push({ id: f.id, pages: doc.pages })
     lines.push(`File ${files.length}: "${f.name}" in folder "${f.folder}", ${doc.pages} pages`)
     if (doc.pages < 2) continue
@@ -536,17 +539,17 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)
     if (!f) continue
-    const doc = await textOf(f.sha, s.from, s.to)
-    for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) { pages.push({ sha: f.sha, page: p }); text.push(`[${pretty(f.name)}, page ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, 1800)}`) }
+    const doc = await lectureText(f, s.from, s.to), film = isVideoNotes(f)
+    for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) { if (!film) pages.push({ sha: f.sha, page: p }); text.push(`[${film ? 'Video ' : ''}${pretty(f.name)}, ${film ? 'part' : 'page'} ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, film ? 7000 : 1800)}`) }
   }
-  const web = topic.look && !pages.length ? await backend.sources(topic.look, course.lang).catch(e => { if (e instanceof ApiError && e.message !== 'signin') return []; throw e }) : []
+  const web = topic.look && !text.length ? await backend.sources(topic.look, course.lang).catch(e => { if (e instanceof ApiError && e.message !== 'signin') return []; throw e }) : []
   const MAX = 32, step = Math.max(1, pages.length / MAX)
   const images = pages.length <= MAX ? pages : Array.from({ length: MAX }, (_, i) => pages[Math.floor(i * step)])
   const shots: string[] = []
   for (const i of images) shots.push(await shoot(i, 1000, 0.6))
   const problems = topic.problems.slice(0, 40).map(k => { const [fileId, id] = [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1)]; const f = files.find(x => x.id === fileId); return f?.markers.find(m => m.id === id)?.title }).filter(Boolean)
-  const context = [topic.summary, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), web.length ? `SOURCES:\n${web.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}`).join('\n\n')}` : topic.look ? 'No sources were found. Use well-established textbook knowledge only.' : pages.length ? 'TEXT OF THE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
-  const base = topic.look && !pages.length ? 'web' : course.from === 'book' || course.from === 'paper' ? course.from : 'lecture'
+  const context = [topic.summary, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), web.length ? `SOURCES:\n${web.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}`).join('\n\n')}` : topic.look ? 'No sources were found. Use well-established textbook knowledge only.' : text.length ? 'TEXT OF THE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
+  const base = topic.look && !text.length ? 'web' : text.length && !pages.length ? 'video' : course.from === 'link' ? 'paper' : course.from === 'book' || course.from === 'paper' ? course.from : 'lecture'
   // A chapter that broke off goes on where it stopped, if it was made from the same pages.
   const part = !again && old?.missing?.length && old.from === pagesKey(topic) ? old : null
   let chapter: LessonText | null = part && { sections: part.sections, cards: part.cards, missing: [...part.missing!] }, sources = part?.web ?? [], model = part?.model ?? '', better = false

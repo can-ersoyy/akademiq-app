@@ -8,7 +8,7 @@
 
 ## What it does
 
-- **Courses from anything:** a Moodle zip, PDFs and photos, a book, research papers, or only a topic.
+- **Courses from anything:** a Moodle zip, PDFs and photos, a book, YouTube videos, research papers, or only a topic.
 - **Written by AI:** topics with explanations, examples, tips, exact plots and diagrams, and all problems as clean text.
 - **Room to write:** a pen area next to every problem, with zoom, palm rejection and a pressure eraser.
 - **Feedback:** hints, checked handwriting with points, solutions where no official one exists, and AI practice problems.
@@ -33,6 +33,7 @@
 | Page for new visitors, also at `#/welcome` | `src/ui/Landing.tsx`, `src/landing.css` |
 | Main menu (Courses, Analytics, later parts) | `src/ui/Main.tsx` |
 | Exam mode: clock, fresh paper, copy at the end of the time, points | `src/lib/exam.ts`, `src/ui/Exam.tsx` |
+| Courses from links: YouTube videos and arXiv papers | `src/lib/links.ts`, `video.ts` (the AI watches a video in pieces of 15 minutes and writes notes with times, which are read like lecture pages; the video is never stored), mode `watch` in `worker/` |
 | Courses from a topic, book or papers | `src/ui/Create.tsx`, `src/lib/create.ts`, `book.ts`, `worker/sources.ts` |
 | Explaining selected terms | `src/ui/Explain.tsx`, `src/lib/terms.ts` |
 | AI on the device (experiment) | `src/lib/local.ts`, `local.worker.ts`, `bit.worker.ts` (models with 1 or 2 bits per weight), `store.ts` (their downloads) |

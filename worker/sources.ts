@@ -2,7 +2,8 @@ import { HttpError, json } from './http'
 
 /*
  * Open sources for courses that start from a topic: Wikipedia articles and arXiv abstracts, and the
- * PDFs of arXiv papers. Only these two hosts are ever called, with an address built here.
+ * PDFs of arXiv papers. For a video, YouTube says its title and length.
+ * Only these hosts are ever called, with an address built here.
  */
 export interface WebSource { title: string; url: string; text: string; kind: 'wikipedia' | 'arxiv' }
 const AGENT = { 'User-Agent': 'akademiq/1.0 (https://akademiq.app; study app)' }
@@ -57,4 +58,19 @@ export async function paper(url: URL, part: string | undefined): Promise<Respons
   if (!r.ok || !r.body || !/pdf/.test(r.headers.get('Content-Type') ?? '')) throw new HttpError(502, 'nopaper')
   if (Number(r.headers.get('Content-Length') ?? 0) > MAX_PDF) throw new HttpError(413, 'size')
   return new Response(r.body, { headers: { 'Content-Type': 'application/pdf' } })
+}
+
+/** The title, channel and length of a public YouTube video. The length is not part of the official answer, so it can be missing (0): the app then asks for it. */
+export async function video(url: URL): Promise<Response> {
+  const id = url.searchParams.get('id') ?? ''
+  if (!/^[\w-]{11}$/.test(id)) throw new HttpError(400, 'request')
+  const page = `https://www.youtube.com/watch?v=${id}`
+  const [info, seconds] = await Promise.all([
+    get(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(page)}`),
+    get(page, 8000).then(async r => (r.ok ? Number(/"lengthSeconds":"(\d{1,6})"/.exec(await r.text())?.[1] ?? 0) : 0)).catch(() => 0),
+  ])
+  if ([400, 401, 403, 404].includes(info.status)) throw new HttpError(404, 'novideo')
+  if (!info.ok) throw new HttpError(502, 'youtube')
+  const d = await info.json<{ title?: string; author_name?: string }>()
+  return json({ id, title: String(d.title ?? '').slice(0, 200) || 'YouTube video', channel: String(d.author_name ?? '').slice(0, 100), seconds })
 }

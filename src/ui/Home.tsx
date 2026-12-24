@@ -81,14 +81,6 @@ function Archive({ list }: { list: CourseCard[] }) {
     <ul>{list.map(({ course, title, all, done }) => <li key={course.id}><a href={`#/c/${course.id}`}><b>{title}</b><span className="fine">{all > 0 ? `${done} of ${all} problems done, archived` : 'Archived'} {new Date(course.archived!).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</span></a><button onClick={() => void archive(course.id, false)} aria-label={`Bring back ${title}`}>Bring back</button></li>)}</ul></details>
 }
 
-export function SyncBadge({ user, onAccount }: { user: User | null; onAccount: () => void }) {
-  const s = useSync()
-  if (!user) return <button className="text" onClick={onAccount}>Sign in</button>
-  if (s.state === 'off') return <button className="text" onClick={onAccount}>Sign in again</button>
-  const text = s.state === 'busy' ? s.note : s.state === 'offline' ? 'Offline, saved here' : s.state === 'error' ? 'Sync problem' : 'Synced'
-  return <button className={'sync ' + s.state} title={s.note} onClick={() => { if (s.state === 'error') alert(s.note); void syncNow() }}><Icon name="cloud" size={18} />{text}</button>
-}
-
 const MB = (n: number) => `${Math.round(n / 1024 ** 2)} MB`
 
 function Options({ onZip }: { onZip: () => void }) {
@@ -96,7 +88,7 @@ function Options({ onZip }: { onZip: () => void }) {
     <button className="option" onClick={onZip}><b>From a Moodle zip</b><span>Everything from the Download Center at once. Sorted by itself.</span></button>
     <a className="option" href="#/new/topic"><b>From a topic</b><span>Enter what you want to learn, or paste a syllabus. AI writes the course.</span></a>
     <a className="option" href="#/new/book"><b>From a book</b><span>Choose chapters of a PDF. Its exercises become problems.</span></a>
-    <a className="option" href="#/new/papers"><b>From papers</b><span>PDFs or arXiv links, explained with the background you need.</span></a>
+    <a className="option" href="#/new/link"><b>From a link</b><span>YouTube videos and arXiv papers, also several together. PDFs of papers work too.</span></a>
     <a className="option" href="#/new"><b>Create manually</b><span>Name the course and upload single files: PDFs, photos, notes.</span></a>
   </div>
 }

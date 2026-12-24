@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { canRun, localState, MODELS, onLocal } from '../lib/local'
-import { backend } from '../lib/backend'
+import { awakeFor } from '../lib/awake'
+import { ApiError, backend } from '../lib/backend'
 import { chaptersFromText, outlineOf, toChapters, topicsOf, type Chapter } from '../lib/book'
 import { aiError } from '../lib/check'
 import { guessLang } from '../lib/classify'
-import { addChapters, chapterExercises, createCourse, LEVELS, suggestForPapers, suggestHere, suggestTopics, type Level, type PaperFile, type Room, type SIZES } from '../lib/create'
+import { addChapters, addSources, chapterExercises, createCourse, sourceId, LEVELS, suggestForPapers, suggestHere, suggestTopics, type Level, type PaperFile, type Room, type SIZES } from '../lib/create'
 import * as db from '../lib/db'
 import type { DraftTopic } from '../lib/parse'
 import { loadPdf, type Pdf } from '../lib/pdf'
@@ -12,6 +13,8 @@ import { readText } from '../lib/pdftext'
 import type { DocText } from '../lib/split'
 import { openFile } from '../lib/sync'
 import type { CourseRec, FileRec, PlanRec } from '../lib/types'
+import { readLinks } from '../lib/links'
+import { clock, forgetWatched, LONGEST, PIECE, piecesOf, readLength, VIDEO, videoBlob, videoDoc, watch, watchAt, type VideoInfo } from '../lib/video'
 import { Icon } from './bits'
 import { go, useLive } from './hooks'
 import { HomeButton } from './Main'
@@ -20,10 +23,10 @@ const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 ** 2))} MB`
 const plainName = (s: string) => s.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim()
 type Lang = 'de' | 'en'
 
-function Page({ title, busy, back, children }: { title: string; busy?: string; back?: string; children: ReactNode }) {
+function Page({ title, busy, part, back, children }: { title: string; busy?: string; /** How much of it is done, if that is known. */ part?: number; back?: string; children: ReactNode }) {
   return <main className="course">
     <header className="bar"><HomeButton disabled={!!busy} />{back && <button className="icon" aria-label="Back to the course" disabled={!!busy} onClick={() => go(back)}><Icon name="back" /></button>}</header>
-    <div className="course-in narrow new"><h1>{title}</h1>{busy ? <div role="status" className="working"><div className="meter"><i /></div><p>{busy}</p><p className="fine">Keep akademiq open until this finishes.</p></div> : children}</div>
+    <div className="course-in narrow new"><h1>{title}</h1>{busy ? <div role="status" className={part === undefined ? 'working' : 'stack'}><div className="meter"><i style={part === undefined ? undefined : { width: `${Math.max(2, part * 100)}%`, background: 'var(--blue)' }} /></div><p>{busy}</p><p className="fine">Keep akademiq open until this finishes.</p></div> : children}</div>
   </main>
 }
 /** These courses need AI, so an account comes first. Also says if there is room for one more course. */
@@ -42,12 +45,12 @@ function LevelAndLang({ level, onLevel, lang, onLang }: { level: Level; onLevel:
 }
 
 /** The suggested topics. Nothing is written before the person agrees with them. */
-function Outline({ topics, onChange, places }: { topics: DraftTopic[]; onChange: (t: DraftTopic[]) => void; places?: string[] }) {
+function Outline({ topics, onChange, places, films }: { topics: DraftTopic[]; onChange: (t: DraftTopic[]) => void; places?: string[]; /** The notes of the videos among them: these have times instead of pages. */ films?: (DocText | null)[] }) {
   const set = (i: number, t: Partial<DraftTopic>) => onChange(topics.map((x, n) => (n === i ? { ...x, ...t } : x)))
   const move = (i: number, d: number) => { const t = [...topics]; t.splice(i + d, 0, ...t.splice(i, 1)); onChange(t) }
   return <section><h2>Topics</h2><p className="fine">Rename, remove or reorder them. AI only writes what is on this list.</p>
     <ol className="outline">{topics.map((t, i) => <li key={i}><span className="no">{i + 1}</span>
-      <div><input aria-label={`Topic ${i + 1}`} value={t.title} onChange={e => set(i, { title: e.target.value })} />{(t.summary || t.pages.length > 0) && <p className="fine">{t.summary}{t.pages.map((p, n) => <span key={n}>{n || t.summary ? ' ' : ''}{places && places.length > 1 ? `${places[p.file]}, ` : ''}{p.from === p.to ? `Page ${p.from}.` : `Pages ${p.from} to ${p.to}.`}</span>)}</p>}</div>
+      <div><input aria-label={`Topic ${i + 1}`} value={t.title} onChange={e => set(i, { title: e.target.value })} />{(t.summary || t.pages.length > 0) && <p className="fine">{t.summary && t.pages.length ? t.summary.replace(/([^.!?…])$/, '$1.') : t.summary}{t.pages.map((p, n) => <span key={n}>{n || t.summary ? ' ' : ''}{places && places.length > 1 ? `${places[p.file]}, ` : ''}{films?.[p.file] ? `${places!.length > 1 ? 'from' : 'From'} ${films[p.file]!.lines.find(l => l.page === p.from)?.text.split(' ')[0]}.` : `${places && places.length > 1 ? 'p' : 'P'}${p.from === p.to ? `age ${p.from}` : `ages ${p.from} to ${p.to}`}.`}</span>)}</p>}</div>
       <span className="moves"><button type="button" className="icon" aria-label="Move up" disabled={!i} onClick={() => move(i, -1)}><Icon name="up" size={18} /></button><button type="button" className="icon" aria-label="Move down" disabled={i === topics.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={18} /></button><button type="button" className="icon" aria-label={`Remove ${t.title || 'topic'}`} onClick={() => onChange(topics.filter((_, n) => n !== i))}><Icon name="close" size={18} /></button></span></li>)}</ol>
     {!places && <button type="button" onClick={() => onChange([...topics, { title: '', summary: '', pages: [] }])}><Icon name="plus" size={18} />Add topic</button>}
   </section>
@@ -85,36 +88,77 @@ export function TopicCourse({ onAccount }: { onAccount: () => void }) {
       <Finish device={by} topics={named(plan.topics).length} practice={practice && !by} onPractice={by ? undefined : setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Change what I entered</button></>}</Page>
 }
 
-const ARXIV = /(?:arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d{1,2})?)/i
-export function PaperCourse({ onAccount }: { onAccount: () => void }) {
-  const [papers, setPapers] = useState<PaperFile[]>([]), [link, setLink] = useState(''), [level, setLevel] = useState<Level>('Bachelor'), [lang, setLang] = useState<Lang>('en')
-  const [plan, setPlan] = useState<{ title: string; topics: DraftTopic[] } | null>(null), [practice, setPractice] = useState(false), [busy, setBusy] = useState(''), [error, setError] = useState('')
+type Entry = { key: string } & ({ kind: 'paper'; paper: PaperFile } | { kind: 'video'; info: VideoInfo; notes?: PaperFile })
+const linkError = (e: unknown, kind: 'arxiv' | 'youtube') => {
+  const m = e instanceof ApiError ? e.message : ''
+  if (kind === 'youtube') return m === 'novideo' ? 'YouTube does not show this video to everyone. It has to be public.' : 'YouTube could not be reached. Try again in a moment.'
+  return m === 'nopaper' ? 'This paper is not on arXiv. Check the address.' : 'This paper could not be loaded from arXiv. Download the PDF there and add it as a file.'
+}
+/** A course from addresses: YouTube videos and arXiv papers, all through one field. With `courseId` they are added to a course that exists. */
+export function LinkCourse({ onAccount, courseId }: { onAccount: () => void; courseId?: string }) {
+  const [items, setItems] = useState<Entry[]>([]), [link, setLink] = useState(''), [level, setLevel] = useState<Level>('Bachelor'), [lang, setLang] = useState<Lang>('en'), [lengths, setLengths] = useState<Record<string, string>>({})
+  const [plan, setPlan] = useState<{ title: string; topics: DraftTopic[]; files: PaperFile[] } | null>(null), [practice, setPractice] = useState(false), [busy, setBusy] = useState(''), [part, setPart] = useState<number | undefined>(), [error, setError] = useState('')
   const pick = useRef<HTMLInputElement>(null), { room, full, free } = useRoom()
-  const size = papers.reduce((n, p) => n + p.blob.size, 0)
-  async function add(name: string, blob: Blob) {
-    const pdf = await loadPdf(blob)
-    try { const doc = await readText(pdf, 120); setPapers(l => [...l, { name, blob, doc }]) } finally { void pdf.loadingTask.destroy() }
-  }
-  const files = async (list: FileList | null) => { setError(''); for (const f of [...(list ?? [])]) { setBusy(`Reading ${f.name}`); try { await add(plainName(f.name), new Blob([await f.arrayBuffer()], { type: 'application/pdf' })) } catch { setError(`${f.name} is not a readable PDF.`) } } setBusy('') }
+  const own = useLive(async () => ({ course: courseId ? await db.get('course', courseId) : undefined, files: courseId ? (await db.list('file', courseId)).filter(f => !f.deleted).map(f => f.id) : [] }), ['course', 'file'], [courseId])
+  const papers = items.flatMap(x => (x.kind === 'paper' ? [x.paper] : [])), videos = items.flatMap(x => (x.kind === 'video' ? [x] : [])), size = papers.reduce((n, p) => n + p.blob.size, 0)
+  const lengthOf = (v: VideoInfo) => v.seconds || readLength(lengths[v.id] ?? ''), requests = videos.reduce((n, v) => n + (v.notes ? 0 : piecesOf(lengthOf(v.info)).length), 0)
+  const tooLong = videos.find(v => lengthOf(v.info) > LONGEST), open = videos.some(v => !lengthOf(v.info))
+  async function paperOf(name: string, blob: Blob): Promise<PaperFile> { const pdf = await loadPdf(blob); try { return { name, blob, doc: await readText(pdf, 120) } } finally { void pdf.loadingTask.destroy() } }
+  const put = (e: Entry) => setItems(l => (l.some(x => x.key === e.key) ? l : [...l, e]))
+  const files = async (list: FileList | null) => { setError(''); for (const f of [...(list ?? [])]) { setBusy(`Reading ${f.name}`); try { put({ key: `${f.name} ${f.size}`, kind: 'paper', paper: await paperOf(plainName(f.name), new Blob([await f.arrayBuffer()], { type: 'application/pdf' })) }) } catch { setError(`${f.name} is not a readable PDF.`) } } setBusy('') }
   const fetchIt = async () => {
-    const id = ARXIV.exec(link.trim())?.[1]
-    if (!id) { setError('This is not an arXiv address. It looks like arxiv.org/abs/1706.03762.'); return }
-    setError(''); setBusy('Getting the paper from arXiv')
-    try { const r = await backend.arxiv(id); await add(r.title || `arXiv ${id}`, r.blob); setLink('') } catch { setError('This paper could not be loaded from arXiv. Download the PDF there and add it as a file.') }
-    setBusy('')
+    const { links, bad } = readLinks(link), left = [...bad]
+    const wrong = bad.length ? [ `${bad.length === 1 ? 'This is not an address of a video or paper' : 'These are not addresses of videos or papers'}: ${bad.join(', ').slice(0, 200)}. They look like youtube.com/watch?v=… or arxiv.org/abs/1706.03762.`] : []
+    setError('')
+    for (const l of links) {
+      setBusy(l.kind === 'youtube' ? 'Looking up the video' : 'Getting the paper from arXiv')
+      try {
+        if (l.kind === 'youtube') {
+          if (own?.files.includes(await sourceId(courseId ?? '', `yt:${l.id}`))) { wrong.push('This video is already in the course.'); continue }
+          put({ key: `yt:${l.id}`, kind: 'video', info: await backend.video(l.id) })
+        } else { const r = await backend.arxiv(l.id); put({ key: `arxiv:${l.id}`, kind: 'paper', paper: await paperOf(r.title || `arXiv ${l.id}`, r.blob) }) }
+      } catch (e) { wrong.push(linkError(e, l.kind)); left.push(l.kind === 'youtube' ? watchAt(l.id) : `arxiv.org/abs/${l.id}`) }
+    }
+    setLink(left.join(' ')); setError([...new Set(wrong)].join(' ')); setBusy('')
   }
-  const suggest = async () => { setBusy('AI is reading the papers'); setError(''); try { setPlan(await suggestForPapers(papers, level, lang)) } catch (e) { setError(problemOf(e)) } setBusy('') }
-  const create = async () => { setBusy('Creating the course'); try { go(`/c/${await createCourse({ title: plan!.title, lang, level, from: 'paper', practice, topics: named(plan!.topics), files: papers })}`, true) } catch (e) { setError(problemOf(e)); setBusy('') } }
-  return <Page title="Course from papers" busy={busy}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full ? <Full room={room} /> : !plan ? <>
-    <section><div className="drop"><p>PDFs of one or more papers. With several, the course also compares them.</p><button type="button" onClick={() => pick.current?.click()}>Choose PDFs</button></div>
-      <form className="row join" onSubmit={e => { e.preventDefault(); void fetchIt() }}><input aria-label="arXiv address" value={link} onChange={e => setLink(e.target.value)} placeholder="Or paste an arXiv link" /><button disabled={!link.trim()}>Add</button></form>
-      {papers.length > 0 && <ul className="picked papers">{papers.map((p, i) => <li key={i}><span>{p.name}<small>{p.doc.pages} pages, {mb(p.blob.size)}{p.doc.lines.length < 20 ? '. No text found, so this looks like a scan' : ''}</small></span><button className="icon" aria-label={`Remove ${p.name}`} onClick={() => setPapers(papers.filter((_, n) => n !== i))}><Icon name="close" /></button></li>)}</ul>}</section>
-    <LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} />
-    <p className="fine">You first get the background you need, then the idea, the method, and what the results show.</p>
+  /** Everything as text. The videos are watched for this, which is the long part. */
+  async function read(): Promise<PaperFile[]> {
+    const out: PaperFile[] = []
+    let gone = 0
+    for (const x of items) {
+      if (x.kind === 'paper') { out.push({ ...x.paper, key: x.key }); continue }
+      if (x.notes) { out.push(x.notes); continue }
+      const info = { ...x.info, seconds: lengthOf(x.info) }
+      const notes = await watch(info, courseId ? own!.course!.lang : lang, (done, all, note) => { setBusy(note ?? `AI is watching “${info.title}”${all > 1 ? `, part ${done + 1} of ${all}` : ''}`); setPart(requests ? (gone + done) / requests : undefined) })
+      gone += piecesOf(info.seconds).length
+      const file: PaperFile = { name: info.title, blob: videoBlob(notes), doc: videoDoc(notes), mime: VIDEO, key: x.key }
+      setItems(l => l.map(i => (i.key === x.key && i.kind === 'video' ? { ...i, notes: file } : i)))
+      out.push(file)
+    }
+    setPart(undefined)
+    return out
+  }
+  const failed = (e: unknown) => { setError(e instanceof Error && e.message === 'nonotes' ? 'AI found nothing to learn in this video.' : e instanceof ApiError && e.message === 'refused' && videos.some(v => !v.notes) ? 'The AI could not open a video. It has to be public, not unlisted, and without an age limit. Remove it or try another one.' : problemOf(e)); setBusy(''); setPart(undefined) }
+  const forget = () => videos.forEach(v => void forgetWatched({ ...v.info, seconds: lengthOf(v.info) }))
+  const suggest = () => awakeFor(async () => { setError(''); try { const got = await read(); setBusy('AI is planning the topics'); setPlan({ ...(await suggestForPapers(got, level, lang)), files: got }) } catch (e) { failed(e); return } setBusy('') })
+  const create = async () => { setBusy('Creating the course'); try { const id = await createCourse({ title: plan!.title, lang, level, from: videos.length ? 'link' : 'paper', practice, topics: named(plan!.topics), files: plan!.files }); forget(); go(`/c/${id}`, true) } catch (e) { failed(e) } }
+  const add = () => awakeFor(async () => { setError(''); try { const got = await read(); setBusy('Adding to the course'); await addSources(own!.course!, got); forget(); go(`/c/${courseId}`, true) } catch (e) { failed(e) } })
+  if (courseId && own && (!own.course || own.course.deleted)) return <Page title="Add links"><p>This course is not on this device.</p></Page>
+  return <Page title={courseId ? 'Add links' : 'Course from links'} busy={busy} part={part} back={courseId && `/c/${courseId}`}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full && !courseId ? <Full room={room} /> : !plan ? <>
+    <section><form className="stack" onSubmit={e => { e.preventDefault(); void fetchIt() }}><label htmlFor="address">YouTube or arXiv address</label><div className="row join"><input id="address" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={link} onChange={e => setLink(e.target.value)} placeholder="Paste one or more links" /><button disabled={!link.trim()}>Add</button></div></form>
+      {items.length > 0 && <ul className="picked papers">{items.map(x => <li key={x.key}><Icon name={x.kind === 'video' ? 'play' : 'file'} />
+        <span>{x.kind === 'video' ? x.info.title : x.paper.name}<small>{x.kind === 'video' ? [x.info.channel, x.info.seconds ? clock(x.info.seconds) : '', x.notes ? 'Watched' : ''].filter(Boolean).join(', ') : `${x.paper.doc.pages} pages, ${mb(x.paper.blob.size)}${x.paper.doc.lines.length < 20 ? '. No text found, so this looks like a scan' : ''}`}</small>
+          {x.kind === 'video' && !x.info.seconds && <label className="length">Length of the video<input value={lengths[x.info.id] ?? ''} onChange={e => setLengths({ ...lengths, [x.info.id]: e.target.value })} placeholder="For example 45:10" /></label>}</span>
+        <button className="icon" aria-label={`Remove ${x.kind === 'video' ? x.info.title : x.paper.name}`} onClick={() => setItems(items.filter(i => i !== x))}><Icon name="close" /></button></li>)}</ul>}
+      <p className="fine">You can mix videos and papers. <button type="button" className="text inline" onClick={() => pick.current?.click()}>Choose PDFs</button> works too.</p></section>
+    {!courseId && <LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} />}
+    {videos.length > 0 && <p className="fine">AI watches the videos and takes notes with times, so every topic leads back to its place in the video. {requests > 0 && `This needs ${requests} AI ${requests === 1 ? 'request' : 'requests'}, one for every ${PIECE / 60} minutes.`}</p>}
+    {courseId ? <p className="fine">What is new goes into the topics where it fits, or becomes topics of its own. Your handwriting and progress stay.</p> : <p className="fine">You see the topics before anything is written.</p>}
+    {tooLong && <p className="bad">“{tooLong.info.title}” is longer than {LONGEST / 3600} hours, which is too much for one video.</p>}
     {size > free && <p className="bad">These papers need {mb(size)}, and {mb(free)} are free.</p>}{error && <p className="bad" role="alert">{error}</p>}
-    <button className="main" disabled={!papers.length || size > free} onClick={() => void suggest()}>Suggest topics</button></>
-    : <><label>Course name<input value={plan.title} onChange={e => setPlan({ ...plan, title: e.target.value })} /></label><Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} places={papers.map(p => p.name)} />
-      <Finish topics={named(plan.topics).length} practice={practice} onPractice={setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Back to the papers</button></>}
+    <button className="main" disabled={!items.length || size > free || open || !!tooLong || (!!courseId && !own?.course)} onClick={() => void (courseId ? add() : suggest())}>{courseId ? 'Add to the course' : 'Suggest topics'}</button></>
+    : <><label>Course name<input value={plan.title} onChange={e => setPlan({ ...plan, title: e.target.value })} /></label><Outline topics={plan.topics} onChange={topics => setPlan({ ...plan, topics })} places={plan.files.map(p => p.name)} films={plan.files.map(p => (p.mime === VIDEO ? p.doc : null))} />
+      <Finish topics={named(plan.topics).length} practice={practice} onPractice={setPractice} blocked={false} error={error} onGo={() => void create()} /><button className="text start" onClick={() => setPlan(null)}>Back to the links</button></>}
     <input ref={pick} type="file" multiple accept=".pdf,application/pdf" hidden onChange={e => { void files(e.target.files); e.target.value = '' }} /></Page>
 }
 

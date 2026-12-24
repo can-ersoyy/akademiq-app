@@ -3,7 +3,7 @@ import type { User } from '../lib/backend'
 import { Icon } from './bits'
 import { go } from './hooks'
 import { PullToSync } from './PullToSync'
-import { SyncBadge } from './Home'
+import { SyncBadge } from './Sync'
 import { QuotaPill } from './Quota'
 import { ThemeButton } from './Theme'
 

@@ -29,7 +29,7 @@ export interface CourseRec {
   /** Place on the main page. Missing until the person sorts the courses. */
   position?: number
   /** How the course began, if not from course files. */
-  from?: 'topic' | 'book' | 'paper'
+  from?: 'topic' | 'book' | 'paper' | 'link'
   /** AI adds tips and visuals to topics that were written without. */
   extras?: boolean
   /** AI adds practice problems to every topic. */

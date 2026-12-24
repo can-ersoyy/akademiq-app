@@ -7,9 +7,12 @@ import { readSettings, learnCap, type Level, type Settings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'simplify', 'extras', 'draw', 'translate', 'chat']
-export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'extras', 'translate'])
+export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'explain', 'simplify', 'extras', 'draw', 'translate', 'chat', 'watch']
+export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'split', 'extras', 'translate', 'watch'])
 type Part = { text: string } | { image: Uint8Array }
+export interface Clip { id: string; from: number; to: number }
+/** Only a checked id and whole seconds go into the address. */
+export const goodClip = (v: unknown): v is Clip => { const c = v as Clip | undefined; return !!c && typeof c.id === 'string' && /^[\w-]{11}$/.test(c.id) && Number.isInteger(c.from) && Number.isInteger(c.to) && c.from >= 0 && c.to > c.from && c.to - c.from <= 1200 && c.to <= 6 * 3600 }
 interface Answer { text: string; model: string; cut: boolean; /** Why it stopped, if it did not simply finish. */ why?: string; tin: number; tout: number }
 /** no: this model will not or cannot do it. setup: a wrong key or a model that is gone. The others may work later. */
 type Kind = 'no' | 'setup' | 'limit' | 'overload' | 'slow' | 'other'
@@ -74,15 +77,21 @@ function workersError(e: unknown): Failed {
   return new Failed(m, [3003, 3006, 5004, 5005, 5006].includes(code) ? 'no' : 'other')
 }
 
+/** A video that is private or gone is refused with the same codes as a wrong key. That must not put the model to rest for everyone. */
+export const aboutVideo = (e: unknown) => (e instanceof Failed && e.kind === 'setup' && /^40[034]/.test(e.message) && !/api[_ ]key|location is not supported|billing|models?\//i.test(e.message) ? new Failed(e.message, 'no') : e)
+
 /** Thinking levels that a model did not accept, as long as this instance lives. */
 const refusedLevels = new Set<string>()
 
-export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait: number, think?: Level, deep = false): Promise<Answer> {
+export async function run(env: Env, id: string, p: Part[], asJson: boolean, wait: number, think?: Level, deep = false, clip?: Clip): Promise<Answer> {
   const at = id.indexOf(':'), provider = id.slice(0, at), model = id.slice(at + 1)
   if (provider === 'gemini') {
     if (!env.GEMINI_API_KEY) throw new Failed('no Gemini key set', 'setup')
-    const ask = (level?: Level) => send(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': env.GEMINI_API_KEY! },
-      new Blob(['{"contents":[{"role":"user","parts":[', jpeg(p, t => JSON.stringify({ text: t }), '{"inlineData":{"mimeType":"image/jpeg","data":"', '"}}'), `]}],"generationConfig":${JSON.stringify({ ...(asJson ? { responseMimeType: 'application/json' } : {}), ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) })}}`]), wait)
+    // Boards and slides change slowly but have to be readable: few pictures, in high resolution. Both are left out if a model does not take them.
+    const film = (fine: boolean) => (clip ? JSON.stringify({ fileData: { fileUri: `https://www.youtube.com/watch?v=${clip.id}`, mimeType: 'video/*' }, videoMetadata: { startOffset: `${clip.from}s`, endOffset: `${clip.to}s`, ...(fine ? { fps: 0.25 } : {}) } }) + ',' : '')
+    const request = (level?: Level, fine = true) => send(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': env.GEMINI_API_KEY! },
+      new Blob(['{"contents":[{"role":"user","parts":[', film(fine), jpeg(p, t => JSON.stringify({ text: t }), '{"inlineData":{"mimeType":"image/jpeg","data":"', '"}}'), `]}],"generationConfig":${JSON.stringify({ ...(asJson ? { responseMimeType: 'application/json' } : {}), ...(clip && fine ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) })}}`]), wait)
+    const ask = (level?: Level) => (clip ? request(level).catch(e => { if (!(e instanceof Failed) || e.kind !== 'no' || !e.message.startsWith('400')) throw e; return request(level, false) }).catch(e => { throw aboutVideo(e) }) : request(level))
     const level = think && !refusedLevels.has(`${model} ${think}`) ? think : undefined
     // Not every model knows every level. Then the same request goes out without it.
     const answer = await ask(level).catch(async e => { if (!level || !(e instanceof Failed) || e.kind !== 'no' || !e.message.startsWith('400')) throw e; const r = await ask(); refusedLevels.add(`${model} ${level}`); return r })
@@ -222,6 +231,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if (!a || typeof a !== 'object' || !MODES.includes(a.mode) || typeof a.title !== 'string' || !Array.isArray(a.labels) || a.labels.length !== images.length || images.length > 64 || images.some(i => i.includes(34) || i.includes(92))) throw new HttpError(400, 'request')
   if (a.exam && !(Number(a.points) > 0 && Number(a.points) <= 1000)) throw new HttpError(400, 'request')
   if (a.mode === 'chat' && (typeof a.question !== 'string' || !a.question.trim())) throw new HttpError(400, 'request')
+  if (a.mode === 'watch' && !goodClip(a.video)) throw new HttpError(400, 'request')
   if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l))) throw new HttpError(400, 'empty')
 
   // Apps from before version 3 wait as a whole when they hear "busy", so for them one refusal still ends a request.
@@ -232,7 +242,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
     env.DB.prepare('SELECT model, until, note FROM ai_rest').all<{ model: string; until: number; note: string }>(),
   ])
   if (a.model !== undefined && !offered(env, set).includes(a.model)) throw new HttpError(400, 'model')
-  const own = set.routes?.[a.mode], models = a.model ? [a.model] : (own?.length ? own : writing ? set.write : set.check).filter(m => usable(env, m))
+  const own = set.routes?.[a.mode], models = a.model ? [a.model] : (own?.length ? own : writing ? set.write : set.check).filter(m => usable(env, m) && (a.mode !== 'watch' || m.startsWith('gemini:')))
   if (!models.length) throw new HttpError(503, 'nokey')
   // Writing a course can wait, a question cannot: what writing overloads or slows down rests for writing only.
   const rows = new Map(resting.results.map(r => [r.model, r])), FOR_WRITING = '#write'
@@ -267,7 +277,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
       if (Date.now() > until) break
       const t0 = Date.now()
       try {
-        const r = await run(env, m, p, a.mode === 'check', writing ? 240_000 : 80_000, set.thinking?.[a.mode], ['check', 'solve', 'practice'].includes(a.mode))
+        const r = await run(env, m, p, a.mode === 'check', writing ? 240_000 : 80_000, set.thinking?.[a.mode], ['check', 'solve', 'practice'].includes(a.mode), a.mode === 'watch' ? a.video : undefined)
         if (a.mode !== 'check' && r.cut && !/^(MAX_TOKENS|length)$/.test(r.why ?? '')) {
           // A filter stopped it in the middle. Another model may get to the end. Until then this is kept.
           note(m, false, `stopped in the middle (${r.why})`, t0, r)

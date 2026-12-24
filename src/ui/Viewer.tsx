@@ -11,6 +11,8 @@ import { AkaButton } from './Chat'
 import { back } from './nav'
 import { Board } from './Study'
 import { Toolbar } from './Toolbar'
+import { isVideoNotes } from '../lib/video'
+import { VideoFile } from './Video'
 
 export function Viewer({ courseId, fileId }: { courseId: string; fileId: string }) {
   const file = useLive(() => db.get('file', fileId), ['file'], [fileId])
@@ -34,7 +36,7 @@ const isVideo = (f: FileRec) => f.mime.startsWith('video/') || /\.(mp4|m4v|webm|
 const moodleOf = (key?: string | null) => { const [host, id] = key?.split('/') ?? []; return host && id ? `https://${host}/course/view.php?id=${encodeURIComponent(id)}` : '' }
 
 /** Shows files that are not PDFs: Moodle pages with links, notebooks, code and pictures. A video is not even loaded. */
-export function OtherFile({ file }: { file: FileRec }) { return isVideo(file) ? <VideoCard file={file} /> : <OpenFile file={file} /> }
+export function OtherFile({ file }: { file: FileRec }) { return isVideoNotes(file) ? <VideoFile file={file} /> : isVideo(file) ? <VideoCard file={file} /> : <OpenFile file={file} /> }
 
 function VideoCard({ file }: { file: FileRec }) {
   const [note, setNote] = useState('')

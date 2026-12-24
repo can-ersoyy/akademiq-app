@@ -6,7 +6,7 @@ import { HttpError, json, readText } from './http'
 import { aiToday, limitsOf, providerUsage, usageOf } from './limits'
 import { records } from './records'
 import { share } from './share'
-import { paper, sources } from './sources'
+import { paper, sources, video } from './sources'
 
 /** Android apps that are still installed run on their own local origin and sign in with a token, not a cookie. */
 const ORIGINS = new Set(['https://akademiq.app', 'https://localhost', 'http://localhost:5173', 'http://localhost:4173'])
@@ -59,6 +59,7 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
     case 'models': return models(env)
     case 'ai': return ai(req, env, user, ctx)
     case 'sources': return sources(url)
+    case 'video': return video(url)
     case 'arxiv': return paper(url, path[1])
     case 'admin': return admin(req, env, user, path.slice(1))
     case 'share': return share(req, env, '')

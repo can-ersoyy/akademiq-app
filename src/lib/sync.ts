@@ -3,7 +3,9 @@ import * as db from './db'
 import { merge } from './merge'
 import type { BlobRec, FileRec } from './types'
 
-export interface SyncState { state: 'off' | 'idle' | 'busy' | 'offline' | 'error'; note: string; at: number }
+export interface SyncState { state: 'off' | 'idle' | 'busy' | 'offline' | 'error'; note: string; at: number; /** The files of the last upload, also after it is done. */ up?: Upload[] }
+/** A file on its way to the cloud. */
+export interface Upload { sha: string; name: string; course: string; size: number; sent: number; state: 'wait' | 'now' | 'done' | 'failed' }
 let state: SyncState = { state: 'off', note: '', at: 0 }
 const subs = new Set<() => void>()
 export const syncState = () => state
@@ -28,7 +30,7 @@ let timer = 0
 
 export function startSync(user: string | null) {
   uid = user
-  set({ state: user ? 'idle' : 'off', note: '' })
+  set({ state: user ? 'idle' : 'off', note: '', up: undefined })
   if (user) syncSoon(50)
 }
 export function syncSoon(ms = 2500) { clearTimeout(timer); if (uid) timer = window.setTimeout(() => void syncNow(), ms) }
@@ -174,14 +176,18 @@ async function uploadFiles(me: string, held: Map<string, Held>): Promise<string[
   if (todo.length && full?.me === me && Date.now() < full.until) return isFull(0)
   full = null
   const failed: FileRec[] = []
+  if (todo.length) { const names = new Map((await db.list('course')).map(c => [c.id, c.title])); set({ up: todo.map(f => ({ sha: f.sha, name: f.name, course: names.get(f.courseId) ?? '', size: f.size, sent: 0, state: 'wait' })) }) }
+  const mark = (sha: string, u: Partial<Upload>) => { if (uid === me) set({ up: state.up?.map(x => (x.sha === sha ? { ...x, ...u } : x)) }) }
   let i = 0
   for (const f of todo) {
     same(me)
     set({ state: 'busy', note: `Uploading ${++i} of ${todo.length} files` })
+    mark(f.sha, { state: 'now' })
     const blob = await db.getBlob(f.sha)
-    if (!blob) continue
-    let parts: number
-    try { parts = await backend.upload(f.sha, blob) } catch (e) {
+    if (!blob) { mark(f.sha, { state: 'failed' }); continue }
+    let parts: number, told = 0
+    try { parts = await backend.upload(f.sha, blob, sent => { if (Date.now() - told > 200) { told = Date.now(); mark(f.sha, { sent }) } }) } catch (e) {
+      mark(f.sha, { state: 'failed', sent: 0 })
       if (!(e instanceof ApiError) || e.message === 'signin') throw e
       if (e.message === 'nofiles') return [PROBLEMS.nofiles]
       // The files are sorted by size, so the ones after it do not fit either.
@@ -192,6 +198,7 @@ async function uploadFiles(me: string, held: Map<string, Held>): Promise<string[
     }
     same(me)
     await db.put('blob', { id: f.sha, size: blob.size, parts, mime: f.mime })
+    mark(f.sha, { state: 'done', sent: f.size })
   }
   return failed.length ? [`The server could not take ${failed.map(f => `“${plain(f)}”`).join(', ')} of ${await titles(failed)}. They are safe on this device, and the next sync tries again.`] : []
 }

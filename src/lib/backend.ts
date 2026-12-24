@@ -24,6 +24,26 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   if (error === 'signin' && sent && sent === token) { keep(''); expired() }
   throw new ApiError(why === 'setup' ? why : error ?? 'server', res.status, retryAt, why)
 }
+/** Sends a part of a file. Only this older way of asking says how much has left the device. */
+function put(path: string, body: Blob, sent: (bytes: number) => void): Promise<void> {
+  const used = token
+  return new Promise((yes, no) => {
+    const x = new XMLHttpRequest()
+    x.open('PUT', ROOT + path)
+    if (used) x.setRequestHeader('Authorization', `Bearer ${used}`)
+    x.setRequestHeader('Content-Type', 'application/octet-stream')
+    x.upload.onprogress = e => sent(e.loaded)
+    x.onerror = x.onabort = x.ontimeout = () => no(new TypeError('The connection broke'))
+    x.onload = () => {
+      if (x.status >= 200 && x.status < 300) { sent(body.size); yes(); return }
+      let d: { error?: string; retryAt?: number } = {}
+      try { d = JSON.parse(x.responseText) } catch { /* not from akademiq */ }
+      if (d.error === 'signin' && used && used === token) { keep(''); expired() }
+      no(new ApiError(d.error ?? 'server', x.status, d.retryAt))
+    }
+    x.send(body)
+  })
+}
 const post = async (path: string, body: unknown, method = 'POST') => (await call(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })).json()
 function keep(t: string) { token = t; if (!t) setQuota(null); try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } }
 
@@ -76,9 +96,9 @@ export const backend = {
   async pull(since: number): Promise<RemoteRow[]> { return (await call(`records?since=${since}`)).json() },
   async push(batch: PushItem[]): Promise<PushResult[]> { return post('records', batch) },
   /** Large files travel in parts, so that a dropped connection costs little. */
-  async upload(sha: string, blob: Blob): Promise<number> {
+  async upload(sha: string, blob: Blob, sent?: (bytes: number) => void): Promise<number> {
     const parts = Math.max(1, Math.ceil(blob.size / PART))
-    for (let i = 0; i < parts; i++) await call(`files/${sha}/${i}`, { method: 'PUT', body: blob.slice(i * PART, (i + 1) * PART), headers: { 'Content-Type': 'application/octet-stream' } })
+    for (let i = 0; i < parts; i++) await put(`files/${sha}/${i}`, blob.slice(i * PART, (i + 1) * PART), n => sent?.(Math.min(blob.size, i * PART + n)))
     return parts
   },
   async download(sha: string, parts: number, mime: string): Promise<Blob> {
@@ -106,6 +126,8 @@ export const backend = {
     const [info, pdf] = await Promise.all([call(`arxiv?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ title: '' })), call(`arxiv/pdf?id=${encodeURIComponent(id)}`)])
     return { title: info.title, blob: new Blob([await pdf.arrayBuffer()], { type: 'application/pdf' }) }
   },
+  /** What YouTube says about a public video. */
+  async video(id: string): Promise<{ id: string; title: string; channel: string; seconds: number }> { return (await call(`video?id=${encodeURIComponent(id)}`)).json() },
   async admin(): Promise<any> { return (await call('admin')).json() },
   async adminModels(): Promise<{ models: { id: string; name: string }[]; openrouterToday: any }> { return (await call('admin/models')).json() },
   async adminSet(what: 'settings' | 'user' | 'test', body: object): Promise<any> { return post(`admin/${what}`, body) },

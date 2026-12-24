@@ -8,6 +8,7 @@ import { outlineHere } from './small'
 import { syncSoon } from './sync'
 import { startWriting, topicIds } from './writer'
 import type { DocText } from './split'
+import { VIDEO } from './video'
 import type { CourseRec, FileRec, Topic } from './types'
 
 /** Courses that do not begin with the files of a lecture: a topic, a syllabus, a book or papers. */
@@ -28,15 +29,16 @@ export async function suggestTopics(what: string, syllabus: string, level: Level
 /** The same, by the AI on this device. */
 export const suggestHere = (what: string, syllabus: string, level: Level, size: keyof typeof SIZES, lang: 'de' | 'en') => outlineHere(what, syllabus, level, SIZES[size], lang)
 
-export interface PaperFile { name: string; blob: Blob; doc: DocText }
+export interface PaperFile { name: string; blob: Blob; doc: DocText; /** Set for the notes of a video. */ mime?: string; /** Names the source, so that the same one is not added twice. */ key?: string }
+export const sourceId = async (courseId: string, key: string) => 'f' + (await shortId(`${courseId}|${key}`))
 export async function suggestForPapers(papers: PaperFile[], level: Level, lang: 'de' | 'en') {
   const room = Math.floor(100_000 / papers.length), lines = [`Level: ${level}`]
   papers.forEach((p, i) => {
     let text = p.doc.lines.filter(l => l.page <= 2).map(l => l.text).join('\n').slice(0, 9000)
     for (let n = 3; n <= p.doc.pages; n++) text += `\n[page ${n}] ` + p.doc.lines.filter(l => l.page === n && (l.font !== p.doc.bodyFont || l.size > p.doc.bodySize * 1.08) && /[A-Za-zÄÖÜäöü]{3}/.test(l.text) && l.text.length < 120).slice(0, 8).map(l => l.text).join(' / ')
-    lines.push('', `PAPER ${i + 1}: "${p.name}", ${p.doc.pages} pages`, text.slice(0, room))
+    lines.push('', `${p.mime === VIDEO ? 'VIDEO, SOURCE' : 'PAPER'} ${i + 1}: "${p.name}", ${p.doc.pages} pages`, text.slice(0, room))
   })
-  const r = readOutline((await backend.ai({ mode: 'outline', base: 'paper', lang, title: papers.map(p => p.name).join('; ').slice(0, 280), context: lines.join('\n'), labels: [] }, [])).text, papers.map(p => p.doc))
+  const r = readOutline((await backend.ai({ mode: 'outline', base: papers.some(p => p.mime === VIDEO) ? 'video' : 'paper', lang, title: papers.map(p => p.name).join('; ').slice(0, 280), context: lines.join('\n'), labels: [] }, [])).text, papers.map(p => p.doc))
   if (!r.topics.some(t => t.pages.length)) throw new Error('no topics')
   return { title: r.title || papers[0].name, topics: r.topics }
 }
@@ -62,14 +64,28 @@ function assign(topics: Topic[], book: FileRec, files: FileRec[]) {
   }
 }
 
-export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; topics: DraftTopic[]; files: { name: string; blob: Blob }[]; exercises?: Exercises }
+/** Stores a PDF or the notes of a video as a lecture of a course. */
+async function sourceFile(courseId: string, f: { name: string; blob: Blob; mime?: string }, order: number, id: string, folder?: string): Promise<FileRec> {
+  const film = f.mime === VIDEO, sha = await sha256(await f.blob.arrayBuffer()), name = f.name.replace(/[/\\]/g, '_').replace(/\.pdf$/i, '') + (film ? '.video' : '.pdf')
+  if (!(await db.getBlob(sha))) await db.putBlob(sha, f.blob)
+  return { id, courseId, path: `${order + 1}/${name}`, name, folder: folder ?? (film ? 'Videos' : 'Papers'), order, sha, size: f.blob.size, mime: film ? VIDEO : 'application/pdf', category: 'lecture', forId: null, sortedByHand: true, markers: [], bands: [] }
+}
+/** Puts papers and videos into a course that exists. AI then adds what they teach to its topics, or makes new ones. Returns how many were new. */
+export async function addSources(course: CourseRec, sources: { name: string; blob: Blob; mime?: string; key?: string }[]): Promise<number> {
+  const old = await db.list('file', course.id), have = new Set(old.filter(f => !f.deleted).map(f => f.sha)), files: FileRec[] = []
+  let order = Math.max(-1, ...old.filter(f => f.order < 1e6).map(f => f.order)) + 1
+  for (const s of sources) { const f = await sourceFile(course.id, s, order, await sourceId(course.id, s.key?.startsWith('yt:') ? s.key : crypto.randomUUID())); if (!have.has(f.sha)) { have.add(f.sha); files.push(f); order++ } }
+  if (!files.length) return 0
+  await db.put('file', ...files)
+  await startWriting(course.id)
+  syncSoon(200)
+  return files.length
+}
+
+export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; topics: DraftTopic[]; files: { name: string; blob: Blob; mime?: string; key?: string }[]; exercises?: Exercises }
 export async function createCourse(s: NewCourseSpec): Promise<string> {
   const id = 'c' + (await shortId(crypto.randomUUID())), now = Date.now(), files: FileRec[] = []
-  for (const [i, f] of s.files.entries()) {
-    const sha = await sha256(await f.blob.arrayBuffer()), name = f.name.replace(/[/\\]/g, '_').replace(/\.pdf$/i, '') + '.pdf'
-    if (!(await db.getBlob(sha))) await db.putBlob(sha, f.blob)
-    files.push({ id: 'f' + (await shortId(`${id}|${i}`)), courseId: id, path: `${i + 1}/${name}`, name, folder: s.from === 'book' ? 'Book' : 'Papers', order: i, sha, size: f.blob.size, mime: 'application/pdf', category: 'lecture', forId: null, sortedByHand: true, markers: [], bands: [] })
-  }
+  for (const [i, f] of s.files.entries()) files.push(await sourceFile(id, f, i, await sourceId(id, f.key?.startsWith('yt:') ? f.key : `${i}`), s.from === 'book' ? 'Book' : undefined))
   const topics = s.topics.map((t, i) => topicFrom(t, `t${i + 1}`, files))
   const extra = s.exercises?.length ? exerciseFiles(id, files[0], s.exercises, 1, s.lang) : []
   if (extra.length) assign(topics, files[0], extra)

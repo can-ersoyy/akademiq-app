@@ -7,6 +7,8 @@ import { counted, totalOf } from './exam'
 import { pdfOf } from './pdf'
 import { readText } from './pdftext'
 import { span, statsOf } from './stats'
+import { openFile } from './sync'
+import { isVideoNotes, parseVideo, videoDoc } from './video'
 import { BLOCK } from './visuals'
 import type { AttemptRec, ChatMessage, CourseRec, FileRec, NotesRec, Topic } from './types'
 
@@ -20,7 +22,7 @@ export type Spot = { kind: 'course' } | { kind: 'topic'; topicId: string } | { k
 /** The place in the course that an address stands for. null: no chat here. */
 export function spotOf(route: string): { courseId: string; spot: Spot } | null {
   const [, a, courseId, b, c, d] = route.split('/').map(s => { try { return decodeURIComponent(s) } catch { return s } })
-  if (a !== 'c' || !courseId || b === 'split' || b === 'chapters') return null
+  if (a !== 'c' || !courseId || b === 'split' || b === 'chapters' || b === 'link') return null
   return { courseId, spot: b === 't' && c ? { kind: 'topic', topicId: c } : b === 'p' && c ? { kind: 'problem', fileId: c, markerId: d ?? '' } : b === 'f' && c ? { kind: 'file', fileId: c } : b === 'a' && c ? { kind: 'exam', attemptId: c, markerId: d } : { kind: 'course' } }
 }
 /** Nobody helps during an exam. Afterwards it can be talked about. */
@@ -31,11 +33,11 @@ const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ' [...]' :
 
 const pageCache = new Map<string, string[]>()
 /** The text of every page of a lecture, kept on this device so that it is only read out of the PDF once. */
-async function pagesOf(sha: string): Promise<string[]> {
+async function pagesOf({ sha, mime }: FileRec): Promise<string[]> {
   const known = pageCache.get(sha) ?? await db.meta<{ pages: string[] }>(`lecture:${sha}`).then(m => m?.pages)
   if (known) { pageCache.set(sha, known); return known }
   try {
-    const doc = await readText(await pdfOf(sha)), pages: string[] = []
+    const doc = isVideoNotes({ mime }) ? videoDoc(parseVideo(await (await openFile(sha)).text())) : await readText(await pdfOf(sha)), pages: string[] = []
     for (let p = 1; p <= doc.pages; p++) pages.push(doc.lines.filter(l => l.page === p).map(l => l.text).join('\n'))
     const few = pages.map(t => t.slice(0, 4000))
     pageCache.set(sha, few); void db.setMeta(`lecture:${sha}`, { pages: few }).catch(() => {})
@@ -162,9 +164,10 @@ export async function gather(course: CourseRec, spot: Spot, question: string, be
   const want = new Map<string, FileRec>()
   for (const s of topic?.sources ?? []) { const f = files.find(x => x.id === s.fileId); if (f?.category === 'lecture') want.set(f.id, f) }
   for (const f of rank(lectures.filter(l => !want.has(l.id)), words, l => ({ title: l.name, text: '' })).slice(0, 1)) want.set(f.id, f)
-  for (const f of [...want.values()]) for (const n of pickPages(await pagesOf(f.sha), words)) {
-    add(`LECTURE PAGE: ${pretty(f.name)}, page ${n}`, cut(plain((await pagesOf(f.sha))[n - 1]), 2500))
-    if (!saw.some(x => x.startsWith(pretty(f.name)))) saw.push(`${pretty(f.name)}, page ${n}`)
+  for (const f of [...want.values()]) for (const n of pickPages(await pagesOf(f), words)) {
+    const text = (await pagesOf(f))[n - 1], place = isVideoNotes(f) ? `at ${text.split(' ')[0]}` : `page ${n}`
+    add(`${isVideoNotes(f) ? 'VIDEO' : 'LECTURE PAGE'}: ${pretty(f.name)}, ${place}`, cut(plain(text), 2500))
+    if (!saw.some(x => x.startsWith(pretty(f.name)))) saw.push(`${pretty(f.name)}, ${place}`)
   }
   add('PROBLEMS OF THE COURSE', ...problems.slice(0, 130).map((p, i) => `P${i + 1}: ${nameOf(p).slice(0, 110)}${done[status.get(p.key) ?? 'open'] ? ` (${done[status.get(p.key)!]})` : ''}`))
   add('THE CONVERSATION SO FAR', ...before.slice(-14).map(m => `${m.role === 'user' ? 'STUDENT' : 'YOU'}: ${cut(m.text.replace(BLOCK, '[drawing]'), m.role === 'user' ? 1500 : 1800)}`))
