@@ -1,0 +1,193 @@
+/* The hand of the student: numbers in the margin and the landing page. Never for text that has to be read. */
+@font-face {
+  font-family: Hand;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("@fontsource-variable/caveat/files/caveat-latin-wght-normal.woff2") format("woff2");
+}
+:root {
+  --blue: #2340c7;
+  --red: #c4162a;
+  --green: #0a7a4b;
+  --mark: #ffe27a;
+  /* Filled areas carry --on-fill, areas filled with --ink carry --on-ink. */
+  --fill: #2340c7;
+  --fill-over: #1a319f;
+  --red-fill: #c4162a;
+  --green-fill: #0a7a4b;
+  --on-fill: #fff;
+  --on-ink: #fff;
+  --gold: #c9a227;
+  --gold-ink: #8a6d0b;
+  --red-soft: #fbdfe2;
+  --press: #b9c6f5;
+  --press-over: #f3b4bb;
+  --late: #c2570c;
+  --h0: #257de0;
+  --h1: #f47230;
+  --h2: #00b894;
+  --h3: #8a5bd6;
+  --page: none;
+  --r1: 4px;
+  --r2: 6px;
+  --r3: 10px;
+  --line: 1px solid var(--rule);
+  color-scheme: light;
+  font-family: "Familjen Grotesk Variable", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--desk);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+  --desk: #eceae3;
+  --paper: #fffefa;
+  --ink: #1a2138;
+  --soft: #595e6e;
+  --rule: #dcd8cc;
+  --edge: #b4b0a3;
+  --blue-soft: #e7eafb;
+  --faint: #9a968a;
+  --grid: #e4e9f4;
+  --code: #f5f3ec;
+  --board: #d8d5cb;
+  --hint: #fff6d3;
+  --margin: #eba5ab;
+  --shade: 52 46 30;
+  --veil: color-mix(in srgb, var(--ink) 7%, transparent);
+  --track: color-mix(in srgb, var(--ink) 11%, transparent);
+  --e1: 0 1px 2px rgb(var(--shade) / 0.07);
+  --e2: 0 2px 4px rgb(var(--shade) / 0.07), 0 10px 24px rgb(var(--shade) / 0.13);
+  --e3: 0 18px 50px rgb(var(--shade) / 0.3);
+  --squares: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  --hand: Hand, cursive;
+  --ease: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+:root[data-theme="dark"] {
+  --blue: #9db0ff;
+  --red: #ff8a94;
+  --green: #5fd39c;
+  --mark: #5a4a12;
+  --fill: #3f5ae0;
+  --fill-over: #5670f0;
+  --red-fill: #b3283a;
+  --green-fill: #12774c;
+  --hint: #2e2a17;
+  --gold: #a88a2a;
+  --gold-ink: #e5c65a;
+  --red-soft: #4a2129;
+  --press: #33427e;
+  --press-over: #6b2b35;
+  --late: #f0954f;
+  --shade: 0 0 0;
+  --h0: #5aa5f5;
+  --h1: #ff9156;
+  --h2: #2fd3b0;
+  --h3: #b08df0;
+  --page: invert(0.89) hue-rotate(180deg);
+  color-scheme: dark;
+  --desk: #12141b;
+  --paper: #1b1e28;
+  --ink: #e9e7e0;
+  --soft: #a9abb7;
+  --rule: #323644;
+  --edge: #535a6f;
+  --blue-soft: #2a3154;
+  --faint: #72778a;
+  --grid: #262b3a;
+  --code: #151821;
+  --board: #0b0d12;
+  --margin: #7e3c47;
+  --on-ink: #12141b;
+}
+:root[data-theme="sepia"] {
+  --desk: #e9dec7;
+  --paper: #f8f0de;
+  --ink: #3a2e1f;
+  --soft: #6b5a42;
+  --rule: #cfbf9f;
+  --blue: #7f4513;
+  --blue-soft: #eedfc0;
+  --red: #a3271c;
+  --green: #4a641c;
+  --mark: #f0d07c;
+  --fill: #7f4513;
+  --fill-over: #63350d;
+  --red-fill: #a3271c;
+  --green-fill: #566f26;
+  --on-fill: #fffaf0;
+  --on-ink: #f8f0de;
+  --faint: #a08d6c;
+  --grid: #ebdfc6;
+  --code: #f0e5cd;
+  --board: #d9ccb0;
+  --hint: #f5e6b9;
+  --gold: #b58a2a;
+  --gold-ink: #7a5a10;
+  --red-soft: #f0d3c4;
+  --press: #dcc49a;
+  --press-over: #e3ac9a;
+  --late: #b04f0c;
+  --shade: 58 46 31;
+  --h0: #2f6fae;
+  --h1: #c65a1e;
+  --h2: #2f8a6a;
+  --h3: #7a4fa8;
+  --page: brightness(0.86) sepia(0.4);
+  --edge: #ae9a73;
+  --margin: #d39a82;
+}
+:root[data-theme="gray"] {
+  --desk: #e8e8e8;
+  --paper: #fff;
+  --ink: #1c1c1c;
+  --soft: #585858;
+  --rule: #c8c8c8;
+  --blue: #333;
+  --blue-soft: #e4e4e4;
+  --red: #4a4a4a;
+  --green: #4a4a4a;
+  --mark: #dcdcdc;
+  --fill: #333;
+  --fill-over: #111;
+  --red-fill: #4a4a4a;
+  --green-fill: #5c5c5c;
+  --faint: #999;
+  --grid: #ececec;
+  --code: #f3f3f3;
+  --board: #d6d6d6;
+  --hint: #f4f4f4;
+  --gold: #8c8c8c;
+  --gold-ink: #555;
+  --red-soft: #e6e6e6;
+  --press: #c4c4c4;
+  --press-over: #a4a4a4;
+  --late: #707070;
+  --shade: 28 28 28;
+  --h0: #1c1c1c;
+  --h1: #8a8a8a;
+  --h2: #555;
+  --h3: #a8a8a8;
+  --page: grayscale(1);
+  --edge: #9c9c9c;
+  --margin: #b8b8b8;
+}
+:root[data-pages="off"] {
+  --page: none;
+}
+/* Ink, PDF pages and the colours of the pens are shown through the same filter, so that a pen looks like what it writes. */
+.surface-layer,
+.fig canvas,
+.split-page canvas,
+.dot::before {
+  filter: var(--page);
+}
+/* Without colours, the curves of a plot differ in their lines. */
+:root[data-theme="gray"] .c1 {
+  stroke-dasharray: 9 5;
+}
+:root[data-theme="gray"] .c2 {
+  stroke-dasharray: 2 5;
+}
+:root[data-theme="gray"] .c3 {
+  stroke-dasharray: 12 4 2 4;
+}

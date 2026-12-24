@@ -8,7 +8,7 @@ import { countUse } from '../lib/clock'
 import { note as evidence } from '../lib/log'
 import type { AttemptRec, ExamMark, FileRec } from '../lib/types'
 import type { PageSpec, Surface } from '../pen/surface'
-import { Icon, Rich, Sheet } from './bits'
+import { Rich } from './bits'
 import { go, useLive } from './hooks'
 import { AkaButton } from './Chat'
 import { HomeButton } from './Main'
@@ -20,6 +20,7 @@ import { Content } from './Reader'
 import { Board, useSplitPane } from './Study'
 import { PhoneBottom, PhoneTools, usePhone, type View } from './Phone'
 import { Toolbar } from './Toolbar'
+import { Button, Dialog, Icon, IconButton, Missing, Notice, Row, Segmented, Stack } from './kit'
 
 const num = (n: number) => n.toLocaleString([], { maximumFractionDigits: 1 })
 const day = (t: number) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
@@ -45,16 +46,16 @@ export function ExamStart({ courseId, fileId }: { courseId: string; fileId: stri
   const value = minutes ?? String(guessMinutes(file, list[0])), good = Number(value) >= 1 && Number(value) <= 600
   const start = async () => { setBusy(true); try { const id = await begin(file, Math.round(Number(value))); go(`/c/${courseId}/a/${id}/${encodeURIComponent(ps[0].marker.id)}`, true) } catch { setBusy(false) } }
   return <main className="course">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => back(`/c/${courseId}/exams`)}><Icon name="back" /></button></header>
+    <header className="bar"><HomeButton /><IconButton label="Back to the course" icon="back" onClick={() => back(`/c/${courseId}/exams`)} /></header>
     <div className="course-in narrow">
       <h1>{pretty(file.name)}</h1>
       <p>{ps.length} {ps.length === 1 ? 'problem' : 'problems'}{points ? `, ${num(points)} points` : ''}{solved === false ? ', no official solution' : ''}</p>
-      {ps.length === 1 && ps[0].index < 0 && <p className="note">akademiq did not find the single problems of this exam, so it counts as one.<a href={`#/c/${courseId}/split/${file.id}`}>Mark the problems</a></p>}
-      {open ? <section className="note"><span>You are already writing this exam. {status(open)}.</span><button className="main" onClick={() => go(`/c/${courseId}/a/${open.id}`)}>Continue</button></section>
-        : <form className="stack" onSubmit={e => { e.preventDefault(); if (good && !busy) void start() }}>
+      {ps.length === 1 && ps[0].index < 0 && <Notice as="p">akademiq did not find the single problems of this exam, so it counts as one.<a href={`#/c/${courseId}/split/${file.id}`}>Mark the problems</a></Notice>}
+      {open ? <Notice as="section"><span>You are already writing this exam. {status(open)}.</span><Button variant="primary" onClick={() => go(`/c/${courseId}/a/${open.id}`)}>Continue</Button></Notice>
+        : <Stack as="form" onSubmit={e => { e.preventDefault(); if (good && !busy) void start() }}>
           <label className="minutes">Time in minutes<input type="number" inputMode="numeric" min={1} max={600} required value={value} onChange={e => setMinutes(e.target.value)} /></label>
-          <ul className="plain"><li>You get fresh paper. Solutions, hints and checks stay hidden until you hand in.</li><li>You can pause. If you leave the exam without pausing, the clock keeps running.</li><li>After the time is up you can write on. That part is orange and counted separately.</li><li>{backend.signedIn() ? 'Then AI gives points for each problem, with one request per problem, and a second one where you wrote on.' : 'Without an account you give yourself the points. Sign in to let AI do it.'}</li></ul>
-          <div className="row"><button className="main" disabled={!good || busy}><Icon name="clock" size={18} />Start exam</button></div></form>}
+          <ul className="rules"><li>You get fresh paper. Solutions, hints and checks stay hidden until you hand in.</li><li>You can pause. If you leave the exam without pausing, the clock keeps running.</li><li>After the time is up you can write on. That part is orange and counted separately.</li><li>{backend.signedIn() ? 'Then AI gives points for each problem, with one request per problem, and a second one where you wrote on.' : 'Without an account you give yourself the points. Sign in to let AI do it.'}</li></ul>
+          <Row><Button variant="primary" disabled={!good || busy}><Icon name="clock" size={18} />Start exam</Button></Row></Stack>}
       {list.some(a => a.state === 'done') && <section><h2>Earlier tries</h2><ul className="files">{list.filter(a => a.state === 'done').map(a => { const t = totalOf(a); return <li key={a.id}><a href={`#/c/${courseId}/a/${a.id}`}>{day(a.startedAt)}<span>{t.open ? `${t.open} not checked yet` : `${num(t.points)} of ${num(t.max)} points, ${t.percent} %`}</span></a></li> })}</ul></section>}
     </div>
   </main>
@@ -64,7 +65,7 @@ export function ExamPage({ courseId, attemptId, markerId, onAccount }: { courseI
   const d = useLive(async () => ({ a: await db.get('attempt', attemptId) }), ['attempt'], [attemptId])
   const problems = useMemo(() => (d?.a ? problemsOf(d.a.file) : []), [d?.a?.id, d?.a?.file.sha])
   if (!d) return null
-  if (!d.a || d.a.deleted || !problems.length) return <main className="home"><div className="home-in"><h1>This exam is not on this device.</h1><button onClick={() => go(`/c/${courseId}/exams`)}>Back to the course</button></div></main>
+  if (!d.a || d.a.deleted || !problems.length) return <Missing title="This exam is not on this device."><Button onClick={() => go(`/c/${courseId}/exams`)}>Back to the course</Button></Missing>
   if (d.a.state === 'done' && !markerId) return <Result a={d.a} problems={problems} onAccount={onAccount} />
   return <Desk a={d.a} problems={problems} problem={problems.find(p => p.marker.id === markerId) ?? problems[0]} />
 }
@@ -146,25 +147,25 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   return <main className={'study exam' + (phone ? ' phone' : '')}>
     <header className="bar">
       <HomeButton alone />
-      <button className="icon" aria-label={review ? 'Back to the result' : 'Back to the course'} onClick={() => back(review ? `/c/${a.courseId}/a/${id}` : `/c/${a.courseId}/exams`)}><Icon name="back" /></button>
+      <IconButton label={review ? 'Back to the result' : 'Back to the course'} icon="back" onClick={() => back(review ? `/c/${a.courseId}/a/${id}` : `/c/${a.courseId}/exams`)} />
       <div className="where"><h1>{covered ? pretty(a.file.name) : `${marker.label} ${extra?.shown.marker(a.file, marker) ?? marker.title}`}</h1><span>{covered ? 'Exam mode' : `${pretty(a.file.name)}, ${num(max)} points`}</span>{!review && <SavedMark />}</div>
-      {!phone && <><button className="icon" aria-label="Previous problem" disabled={at < 1 || covered} onClick={() => go(to(problems[at - 1]), true)}><Icon name="back" /></button>
+      {!phone && <><IconButton label="Previous problem" icon="back" disabled={at < 1 || covered} onClick={() => go(to(problems[at - 1]), true)} />
       {list}
-      {end || <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)}><Icon name="next" /></button>}<ThemeButton /></>}
+      {end || <IconButton label="Next problem" icon="next" disabled={at >= problems.length - 1 || covered} onClick={() => go(to(problems[at + 1]), true)} />}<ThemeButton /></>}
       {review && <AkaButton courseId={a.courseId} />}
       {!review && <><Clock a={a} onOver={() => setOver(true)} />
-        <button className="icon pause" aria-label="Pause" title="Pause" disabled={covered} onClick={() => void pause(id)}><Icon name="pause" /></button>
-        {!phone && !over && a.state !== 'up' && <button className="main" onClick={() => setAsk('hand')}>Hand in</button>}</>}
-      {phone && !covered && <button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button>}
+        <IconButton className="pause" label="Pause" icon="pause" disabled={covered} onClick={() => void pause(id)} />
+        {!phone && !over && a.state !== 'up' && <Button variant="primary" onClick={() => setAsk('hand')}>Hand in</Button>}</>}
+      {phone && !covered && <IconButton label="More" icon="more" onClick={() => setMenu(true)} />}
     </header>
-    {covered ? <div className="cover">{over || a.state === 'up' ? <><h2>Time is up</h2><p>What you wrote until now is saved as your result in time. You can write on: that part turns orange and gets its own total.</p><div className="row"><button className="main" disabled={over} onClick={() => void finish()}>Hand in</button><button disabled={over} onClick={() => void writeOn(id)}>Write on</button></div></>
-      : <><h2>Paused</h2><p>{left(a) > 0 ? `${clockText(left(a))} left. The exam is hidden until you go on.` : 'The exam is hidden until you go on.'}</p><div className="row"><button className="main" onClick={() => void resume(id)}>Go on</button></div></>}</div>
+    {covered ? <div className="cover">{over || a.state === 'up' ? <><h2>Time is up</h2><p>What you wrote until now is saved as your result in time. You can write on: that part turns orange and gets its own total.</p><Row><Button variant="primary" disabled={over} onClick={() => void finish()}>Hand in</Button><Button disabled={over} onClick={() => void writeOn(id)}>Write on</Button></Row></>
+      : <><h2>Paused</h2><p>{left(a) > 0 ? `${clockText(left(a))} left. The exam is hidden until you go on.` : 'The exam is hidden until you go on.'}</p><Row><Button variant="primary" onClick={() => void resume(id)}>Go on</Button></Row></>}</div>
       : <>
         {!review && !phone && <Toolbar {...undoing} onFit={() => { surfaces.left?.fit(); surfaces.right?.fit() }} />}
         <div className="panes" ref={box}>
           <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
-            <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-            {text && (!phone || t!.doubt) && <div className="pane-tools"><span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>{t!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</div>}
+            <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <Button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</Button>)}</nav>
+            {text && (!phone || t!.doubt) && <div className="pane-tools"><Segmented><Button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</Button><Button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</Button></Segmented>{t!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</div>}
             {reading && <div className="read"><Content text={text} images={t!.images} /></div>}
             {tab === 'mark' && <div className="read"><Mark mark={a.marks[marker.id]} max={max} own={a.own?.[marker.id]} /></div>}
             {ref.note && !reading && tab !== 'mark' && <p className="pane-note">{ref.note}</p>}
@@ -173,18 +174,18 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
           {!phone && grip}
           <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')}>{review && a.frozen && <p className="pane-note">Orange was written after the time was up.</p>}<Board label="Your paper" locked={review} late={a.state === 'late'} pages={work} resetKey={problem.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, right: s }))} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={wrote} /></section>
         </div>
-        {phone && <PhoneBottom view={view} onView={setView} tools={!review && (view === 'work' || (!reading && tab !== 'mark')) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>{list}{!review && <button className="main" onClick={() => setAsk('hand')}>Hand in</button>}</PhoneBottom>}
-        {menu && <Sheet title={`${marker.label} ${marker.title}`} onClose={() => setMenu(false)}>
-          <div className="menu-step"><button disabled={at < 1} onClick={() => { setMenu(false); go(to(problems[at - 1]), true) }}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span>{end || <button disabled={at >= problems.length - 1} onClick={() => { setMenu(false); go(to(problems[at + 1]), true) }}>Next<Icon name="next" size={18} /></button>}</div>
-          {text && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
+        {phone && <PhoneBottom view={view} onView={setView} tools={!review && (view === 'work' || (!reading && tab !== 'mark')) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>{list}{!review && <Button variant="primary" onClick={() => setAsk('hand')}>Hand in</Button>}</PhoneBottom>}
+        {menu && <Dialog title={`${marker.label} ${marker.title}`} onClose={() => setMenu(false)}>
+          <div className="menu-step"><Button disabled={at < 1} onClick={() => { setMenu(false); go(to(problems[at - 1]), true) }}><Icon name="back" size={18} />Previous</Button><span className="pos">{at + 1} of {problems.length}</span>{end || <Button disabled={at >= problems.length - 1} onClick={() => { setMenu(false); go(to(problems[at + 1]), true) }}>Next<Icon name="next" size={18} /></Button>}</div>
+          {text && <Button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</Button>}
           <Looks />
-        </Sheet>}</>}
-    {ask && <Sheet title={ask === 'hand' ? 'Hand in the exam?' : 'All problems'} onClose={() => setAsk('')}>
+        </Dialog>}</>}
+    {ask && <Dialog title={ask === 'hand' ? 'Hand in the exam?' : 'All problems'} onClose={() => setAsk('')}>
       {ask === 'hand' && a.state === 'running' && <p>{clockText(Math.max(0, left(a)))} left.</p>}
       <div className="chips">{problems.map(p => <button key={p.key} className={'chip ' + (empty && !empty.has(p.marker.id) ? 'started' : '')} title={p.marker.title} onClick={() => { setAsk(''); go(to(p), true) }}>{p.marker.label || 'All'}</button>)}</div>
       <p className="fine">{!empty ? 'Looking at your pages' : empty.size ? `Blue: you wrote something. ${empty.size} still empty.` : 'You wrote something for every problem.'}</p>
-      {ask === 'hand' && <div className="row"><button className="main" onClick={() => void finish()}>Hand in</button><button onClick={() => setAsk('')}>Keep writing</button></div>}
-    </Sheet>}
+      {ask === 'hand' && <Row><Button variant="primary" onClick={() => void finish()}>Hand in</Button><Button onClick={() => setAsk('')}>Keep writing</Button></Row>}
+    </Dialog>}
   </main>
 }
 
@@ -208,7 +209,7 @@ function Result({ a, problems, onAccount }: { a: AttemptRec; problems: Problem[]
   const unchecked = problems.filter(p => !a.marks[p.marker.id]).length, guessed = problems.some(p => !p.marker.points), late = t.late !== t.points || problems.some(p => a.marks[p.marker.id]?.late)
   const over = elapsed(a) - a.minutes * 60_000
   return <main className="course">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => back(`/c/${a.courseId}/exams`)}><Icon name="back" /></button><span className="grow" /><AkaButton courseId={a.courseId} /></header>
+    <header className="bar"><HomeButton /><IconButton label="Back to the course" icon="back" onClick={() => back(`/c/${a.courseId}/exams`)} /><span className="grow" /><AkaButton courseId={a.courseId} /></header>
     <div className="course-in stats">
       <h1>{pretty(a.file.name)}</h1>
       <dl className="tiles">
@@ -218,14 +219,14 @@ function Result({ a, problems, onAccount }: { a: AttemptRec; problems: Problem[]
       </dl>
       {unchecked > 0 && <section className="writer"><div><h2>{mine ? 'AI is checking your exam' : 'Not everything is checked yet'}</h2>
         {mine ? <p role="status">{g.until ? `The AI models are busy. Continues at ${new Date(g.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : `${g.label}.`} Keep akademiq open until this finishes.</p> : g.id ? <p>Another exam is being checked right now.</p> : backend.signedIn() ? <p className={g.note ? 'bad' : ''}>{g.note || 'AI can give points for the rest, or you enter your own below.'}</p> : <p>Sign in to let AI give points, or enter your own below.</p>}</div>
-        {!g.id && (backend.signedIn() ? <button className="main" onClick={() => void grade(a.id)}>Check with AI</button> : <button className="main" onClick={onAccount}>Sign in</button>)}</section>}
+        {!g.id && (backend.signedIn() ? <Button variant="primary" onClick={() => void grade(a.id)}>Check with AI</Button> : <Button variant="primary" onClick={onAccount}>Sign in</Button>)}</section>}
       <section><h2>Problems</h2><p className="fine">AI points are an estimate. Compare with the solution and enter your own points where you disagree.{guessed && ' Some problems have no points in the exam, so they count like the average of the others.'}</p>
         <ul className="marks">{problems.map(p => { const id = p.marker.id, m = a.marks[id], own = a.own?.[id]; return <li key={id}>
           <a href={`#/c/${a.courseId}/a/${a.id}/${encodeURIComponent(id)}`}><b>{p.marker.label} {p.marker.title}</b><span>{m?.empty ? 'Nothing written' : m ? <Rich inline text={(m.late ?? m).summary} /> : own != null ? 'Your own points' : 'Not checked yet'}</span></a>
           <span className="given">{m ? num(m.points) : '–'}{m?.late && <small> then {num(m.late.points)}</small>} <small>of {num(max.get(id)!)}</small></span>
           <OwnPoints key={String(own)} value={own} max={max.get(id)!} name={`Your points for ${p.marker.label || 'this exam'}`} onSet={v => void setOwn(a.id, id, v)} /></li> })}</ul></section>
       <p className="fine">Written on {day(a.startedAt)}. Open a problem to see your pages next to the solution.</p>
-      <div className="row"><button onClick={() => go(`/c/${a.courseId}/x/${a.file.id}`)}>Write it again</button>{!sure ? <button className="danger" disabled={mine} onClick={() => setSure(true)}>Delete this try</button> : <><button className="danger" onClick={() => void drop(a.id).then(() => go(`/c/${a.courseId}/exams`, true))}>Really delete it</button><button onClick={() => setSure(false)}>Keep it</button></>}</div>
+      <Row><Button onClick={() => go(`/c/${a.courseId}/x/${a.file.id}`)}>Write it again</Button>{!sure ? <Button variant="danger" disabled={mine} onClick={() => setSure(true)}>Delete this try</Button> : <><Button variant="danger" onClick={() => void drop(a.id).then(() => go(`/c/${a.courseId}/exams`, true))}>Really delete it</Button><Button onClick={() => setSure(false)}>Keep it</Button></>}</Row>
     </div>
   </main>
 }

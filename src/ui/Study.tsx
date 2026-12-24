@@ -9,7 +9,7 @@ import { note as evidence } from '../lib/log'
 import type { AiSolutionRec, AttemptRec, CheckMark, CheckRec, CourseRec, FileRec, HintRec, Stroke } from '../lib/types'
 import { AkaButton } from './Chat'
 import { HomeButton } from './Main'
-import { Icon, Rich, ScoreStrip, Sheet } from './bits'
+import { Rich, ScoreStrip } from './bits'
 import { PhoneBottom, PhoneTools, useNarrow, usePhone, useSwipeDown, type View } from './Phone'
 import { colourName, INKS, Toolbar } from './Toolbar'
 import { OtherFile } from './Viewer'
@@ -38,6 +38,7 @@ import { setLook, useLook } from '../lib/theme'
 import { onItsWay, preferNow, repairTexts, writeNow, type How } from '../lib/writer'
 import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
+import { Button, Dialog, Icon, IconButton, Missing, Notice, Row, Segmented } from './kit'
 
 type Hist = { undo: boolean; redo: boolean }
 const PAPER = { w: 1000, h: 1414 }
@@ -63,7 +64,7 @@ export function Board({ label, locked = false, late = false, pages, courseId, re
   useEffect(() => { const s = surface.current; if (s) { s.locked = locked; s.late = late } }, [locked, late, courseId])
   useEffect(() => { if (!pages) return; setError(''); surface.current?.setPages(pages, shown.current === resetKey); shown.current = resetKey }, [pages, resetKey])
   return <div className="board" role={label && 'group'} aria-label={label}><div ref={host} className="board-host" />
-    {sel > 0 && <div className="sel-actions" role="group" aria-label="What to do with the selected writing"><button onClick={() => mine.current?.copySelection()}>Copy</button><button aria-label="Smaller" title="Smaller" onClick={() => mine.current?.resizeSelection(1 / 1.15)}>−</button><button aria-label="Bigger" title="Bigger" onClick={() => mine.current?.resizeSelection(1.15)}>+</button>{INKS.slice(0, 5).map(c => <button key={c} className="dot" aria-label={`Make it ${colourName(c).toLowerCase()}`} title={colourName(c)} style={{ '--c': c } as React.CSSProperties} onClick={() => mine.current?.recolourSelection(c)} />)}<button className="danger" onClick={() => mine.current?.deleteSelection()}>Delete</button><button onClick={() => mine.current?.dropSelection()}>Done</button></div>}
+    {sel > 0 && <div className="sel-actions" role="group" aria-label="What to do with the selected writing"><Button onClick={() => mine.current?.copySelection()}>Copy</Button><Button aria-label="Smaller" title="Smaller" onClick={() => mine.current?.resizeSelection(1 / 1.15)}>−</Button><Button aria-label="Bigger" title="Bigger" onClick={() => mine.current?.resizeSelection(1.15)}>+</Button>{INKS.slice(0, 5).map(c => <button key={c} className="dot" aria-label={`Make it ${colourName(c).toLowerCase()}`} title={colourName(c)} style={{ '--c': c } as React.CSSProperties} onClick={() => mine.current?.recolourSelection(c)} />)}<Button variant="danger" onClick={() => mine.current?.deleteSelection()}>Delete</Button><Button onClick={() => mine.current?.dropSelection()}>Done</Button></div>}
     {error && <p className="board-error bad">{error}</p>}</div>
 }
 
@@ -80,7 +81,7 @@ export function Study({ courseId, fileId, markerId, topicId, onAccount }: { cour
   // A problem that has left the topic since then goes on with its sheet.
   const inTopic = ofTopic.find(p => p.key === asked?.key), problems = inTopic ? ofTopic : sheet, problem = inTopic ?? asked
   if (!data || !plans) return null
-  if (!data.course || !file || !problem) return <main className="home"><div className="home-in"><h1>This sheet is no longer in the course.</h1><button onClick={() => go(`/c/${courseId}`)}>Back to the course</button></div></main>
+  if (!data.course || !file || !problem) return <Missing title="This sheet is no longer in the course."><Button onClick={() => go(`/c/${courseId}`)}>Back to the course</Button></Missing>
   return <Desk key={problem.key} shown={data.shown} course={data.course} files={data.files} problems={problems} problem={problem} topicId={inTopic && topicId} onAccount={onAccount} />
 }
 
@@ -275,8 +276,8 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const toggleHint = () => { if (tip) { setTip(false); setAsking('') } else if (given?.list.length) setTip(true); else void hint() }
   const markDone = () => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }
   const undoing = { canUndo: h.undo, canRedo: h.redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
-  const sizes = <span className="seg"><button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</button><button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</button></span>
-  const easier = <button className="text" aria-pressed={!!look.easier} title="Bigger text, more space between the lines" onClick={() => setLook({ easier: !look.easier })}>Easier</button>
+  const sizes = <Segmented><Button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</Button><Button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</Button></Segmented>
+  const easier = <Button variant="text" aria-pressed={!!look.easier} title="Bigger text, more space between the lines" onClick={() => setLook({ easier: !look.easier })}>Easier</Button>
   // For the study coach: what helped with this problem, and how long it was worked on.
   const solved = tab === 'solution' && (practice ? !!written : !!solution || !!ai)
   useEffect(() => { if (solved) evidence(course.id, problem.key, 'see') }, [solved, course.id, problem.key])
@@ -285,28 +286,28 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   return <main className={'study' + (phone ? ' phone' : '')}>
     <header className="bar">
       <HomeButton alone />
-      <button className="icon" aria-label={backTo} title={backTo} onClick={leave}><Icon name="back" /></button>
+      <IconButton label={backTo} icon="back" onClick={leave} />
       <div className="where"><h1>{title || shown.name(file)}</h1><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span><SavedMark /></div>
       {!phone && <>
-      <button className="icon" aria-label="Previous problem" disabled={at < 1} onClick={() => step(problems[at - 1])}><Icon name="back" /></button>
+      <IconButton label="Previous problem" icon="back" disabled={at < 1} onClick={() => step(problems[at - 1])} />
       <span className="pos" title={topicId ? 'Problems of this topic' : 'Problems of this sheet'}>{at + 1} / {problems.length}</span>
-      {next ?? <button className="icon" aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])}><Icon name="next" /></button>}
+      {next ?? <IconButton label="Next problem" icon="next" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])} />}
       {!narrow && <><button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
       <ThemeButton /><QuotaPill /></>}
       <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button></>}
       <RecordingNow />
       <AkaButton courseId={course.id} />
-      {!phone &&       <button className="main" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</button>}
-      {narrow && <button className="icon" aria-label="More" onClick={() => setMenu(true)}><Icon name="more" /></button>}
+      {!phone &&       <Button variant="primary" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</Button>}
+      {narrow && <IconButton label="More" icon="more" onClick={() => setMenu(true)} />}
     </header>
     {!phone && <Toolbar {...undoing} onFit={() => { left?.fit(); right?.fit() }} extra={adding()} />}
-    <div role="status">{error ? <div className="note error">{error}<button className="text" onClick={() => setError('')}>Close</button></div> : busy ? <span className="unseen">{busy === 'check' ? 'Checking your work' : busy === 'hint' ? 'Thinking of a hint' : 'Writing the solution'}</span> : said && <span className="unseen">{said}</span>}</div>
+    <div role="status">{error ? <Notice error>{error}<Button variant="text" onClick={() => setError('')}>Close</Button></Notice> : busy ? <span className="unseen">{busy === 'check' ? 'Checking your work' : busy === 'hint' ? 'Thinking of a hint' : 'Writing the solution'}</span> : said && <span className="unseen">{said}</span>}</div>
     <div className="panes" ref={box}>
       <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
-        <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</button>)}</nav>
-        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <span className="seg"><button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</button><button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</button></span>}{reading && !phone && easier}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><button className="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</button></>}</div>}
+        <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <Button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</Button>)}</nav>
+        {(!phone || !written || (typeset!.doubt && !practice)) && (written || (tab === 'problem' && !practice && backend.signedIn())) && <div className="pane-tools">{written ? <>{!practice && <Segmented><Button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</Button><Button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</Button></Segmented>}{reading && !phone && easier}{reading && !phone && sizes}{!phone && <LanguageButton course={course} />}{shown.lang && !tongue && <span className="fine">Not translated yet.</span>}{typeset!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</> : <><span className="fine">Original page.</span><Button variant="text" disabled={wait} onClick={() => { setWait(true); void writeNow(problem) }}>{wait ? writer.until ? writer.note : 'Typesetting this sheet' : 'Show as text'}</Button></>}</div>}
         {problem.index < 0 && !file.whole && file.mime === 'application/pdf' && tab === 'problem' && <Apart file={file} />}
-        {!phone && !practice && tab === 'problem' && <button className="text" disabled={making} onClick={() => void exportPdf()}>{making ? 'Preparing' : 'Export as PDF'}</button>}
+        {!phone && !practice && tab === 'problem' && <Button variant="text" disabled={making} onClick={() => void exportPdf()}>{making ? 'Preparing' : 'Export as PDF'}</Button>}
         {reading && !both && <div className="read" dir={isRtl(shown.lang) ? 'rtl' : undefined} style={{ fontSize: `${size}rem` }}>{practice && tab === 'solution' && <p className="unofficial">Written by AI. It may contain mistakes.</p>}<Explain key={tab} place={`${problem.key}/${tab}${tongue}`} where={{ courseId: course.id, title, problem: tab === 'problem' }} edit={course.archived ? undefined : { kind: 'typeset', part: tab === 'problem' ? 'text' : 'solution', id: problem.key, courseId: course.id, lang: tongue ? shown.lang : undefined, title, exact: tab === 'problem' || !practice }}><Content text={written} images={typeset!.images} /></Explain></div>}
         {reading && both && <div className="read both" style={{ fontSize: `${size}rem` }}><table><tbody>{zipTexts(tab === 'problem' ? typeset!.text : typeset!.solution, written).map(([p, t], i) => <tr key={i}><td><Rich text={p} /></td><td dir={isRtl(shown.lang) ? 'rtl' : undefined}>{t ? <Rich text={t} /> : null}</td></tr>)}</tbody></table></div>}
         {practice && tab === 'problem' && typeset?.result && <ResultCheck course={course} problem={problem} result={typeset.result} />}
@@ -325,20 +326,20 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       {phone && tips}
     </div>
     {phone && <PhoneBottom view={view} onView={setView} tools={(view === 'work' || !text) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>
-      <button className="icon hint-icon" aria-label="Hint" aria-pressed={tip} disabled={!!busy} onClick={toggleHint}><Icon name="bulb" /></button>
-      <button className="main" disabled={!!busy || !inked} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</button></PhoneBottom>}
+      <IconButton className="hint-icon" label="Hint" icon="bulb" aria-pressed={tip} disabled={!!busy} onClick={toggleHint} />
+      <Button variant="primary" disabled={!!busy || !inked} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</Button></PhoneBottom>}
     {snipping && <Snipper onClose={() => setSnipping(false)} onPaper={b => void put(b)} />}
-    {menu && <Sheet title={title} onClose={() => setMenu(false)}>
-      {phone && <div className="menu-step"><button aria-label="Previous problem" disabled={at < 1} onClick={() => step(problems[at - 1])}><Icon name="back" size={18} />Previous</button><span className="pos">{at + 1} of {problems.length}</span>{next ?? <button aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])}>Next<Icon name="next" size={18} /></button>}</div>}
-      <button onClick={() => { markDone(); setMenu(false) }}><Icon name="check" size={18} />{done ? 'Not done yet' : 'Mark done'}</button>
-      {written && !practice && <button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</button>}
-      {!practice && <button onClick={() => { setMenu(false); void exportPdf() }}><Icon name="file" size={18} />Export with your work as PDF</button>}
+    {menu && <Dialog title={title} onClose={() => setMenu(false)}>
+      {phone && <div className="menu-step"><Button aria-label="Previous problem" disabled={at < 1} onClick={() => step(problems[at - 1])}><Icon name="back" size={18} />Previous</Button><span className="pos">{at + 1} of {problems.length}</span>{next ?? <Button aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])}>Next<Icon name="next" size={18} /></Button>}</div>}
+      <Button onClick={() => { markDone(); setMenu(false) }}><Icon name="check" size={18} />{done ? 'Not done yet' : 'Mark done'}</Button>
+      {written && !practice && <Button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</Button>}
+      {!practice && <Button onClick={() => { setMenu(false); void exportPdf() }}><Icon name="file" size={18} />Export with your work as PDF</Button>}
       {phone && adding(true)}
       {quota && <div className="menu-step"><span>Cloud AI today</span><QuotaPill /></div>}
       <div className="menu-step"><span>Language</span><LanguageButton course={course} /></div>
       {(reading || tab === 'lecture') && <div className="menu-step"><span>Text size</span>{sizes}</div>}
       <Looks />
-    </Sheet>}
+    </Dialog>}
   </main>
 }
 
@@ -351,7 +352,7 @@ function ResultCheck({ course, problem, result }: { course: CourseRec; problem: 
     setBusy(false)
   }
   return <form className="result-check" onSubmit={e => { e.preventDefault(); void check() }}>
-    <div className="row"><input inputMode="decimal" aria-label="Your result" placeholder="Like 3/4 or 12.5" maxLength={60} value={given} onChange={e => setGiven(e.target.value)} /><button disabled={busy || !given.trim()}>{busy ? 'Checking' : 'Check the result'}</button></div>
+    <Row><input inputMode="decimal" aria-label="Your result" placeholder="Like 3/4 or 12.5" maxLength={60} value={given} onChange={e => setGiven(e.target.value)} /><Button disabled={busy || !given.trim()}>{busy ? 'Checking' : 'Check the result'}</Button></Row>
     {said && <p className={said === 'The result is right.' ? 'good' : 'bad'} role="status"><Rich inline text={said} /></p>}
     {error && <p className="bad" role="alert">{error}</p>}
     <p className="fine">The result is checked by calculation, without AI. The whole solution is on the “Solution” tab.</p>
@@ -362,7 +363,7 @@ function ResultCheck({ course, problem, result }: { course: CourseRec; problem: 
 function Apart({ file }: { file: FileRec }) {
   const [busy, setBusy] = useState(false), [note, setNote] = useState('')
   const find = async () => { setBusy(true); setNote(''); try { if (await separate(file.id, backend.signedIn())) go(`/c/${file.courseId}/p/${file.id}`, true); else setNote('No single problems were found.') } catch (e) { setNote(aiError(e)) } setBusy(false) }
-  return <div className="pane-note apart-note"><span>{note || 'This sheet is not separated into problems.'}</span><button disabled={busy} onClick={() => void find()}>{busy ? 'Looking for problems' : 'Separate them'}</button><a href={`#/c/${file.courseId}/split/${file.id}`}>By hand</a></div>
+  return <div className="pane-note apart-note"><span>{note || 'This sheet is not separated into problems.'}</span><Button disabled={busy} onClick={() => void find()}>{busy ? 'Looking for problems' : 'Separate them'}</Button><a href={`#/c/${file.courseId}/split/${file.id}`}>By hand</a></div>
 }
 
 /** The hints for this problem, below it, so that problem, hint and work are visible together. */
@@ -372,10 +373,10 @@ function Tips({ list, busy, blocked, onAsk, onClose, ask }: { ask: React.ReactNo
   const h = list[Math.min(i, list.length - 1)], swipe = useSwipeDown(onClose)
   return <aside className="tips" aria-label="Hints">
     <header {...swipe}><Icon name="bulb" size={18} /><b>Hint{list.length > 1 ? ` ${i + 1} of ${list.length}` : ''}</b>
-      {list.length > 1 && <><button className="icon" aria-label="Earlier hint" disabled={i < 1} onClick={() => setI(i - 1)}><Icon name="back" size={18} /></button><button className="icon" aria-label="Later hint" disabled={i >= list.length - 1} onClick={() => setI(i + 1)}><Icon name="next" size={18} /></button></>}
-      <span className="grow" /><button className="icon" aria-label="Close hints" onClick={onClose}><Icon name="close" size={18} /></button></header>
+      {list.length > 1 && <><IconButton label="Earlier hint" icon="back" size={18} disabled={i < 1} onClick={() => setI(i - 1)} /><IconButton label="Later hint" icon="next" size={18} disabled={i >= list.length - 1} onClick={() => setI(i + 1)} /></>}
+      <span className="grow" /><IconButton label="Close hints" icon="close" size={18} onClick={onClose} /></header>
     <div className="tip-text" aria-live="polite">{busy ? <p>Thinking of a hint</p> : ask || (h && <Rich text={h.text} />)}</div>
-    {!busy && !ask && <footer><button disabled={blocked} onClick={onAsk}>Another hint</button><span className="fine">{h?.model.startsWith('device:') ? 'From an AI on a device, without your writing. Often wrong.' : <>Uses one AI request<Left before=", " />. Hints can be wrong.</>}</span></footer>}
+    {!busy && !ask && <footer><Button disabled={blocked} onClick={onAsk}>Another hint</Button><span className="fine">{h?.model.startsWith('device:') ? 'From an AI on a device, without your writing. Often wrong.' : <>Uses one AI request<Left before=", " />. Hints can be wrong.</>}</span></footer>}
   </aside>
 }
 
@@ -399,5 +400,5 @@ function Checks({ list, points, marker, exams }: { list: CheckRec[]; points: num
 
 function NoSolution({ ai, busy, blocked, onAsk, onAgain, ask }: { onAgain: (how: How) => void; ask: React.ReactNode; ai?: AiSolutionRec; busy: boolean; blocked: boolean; onAsk: () => void }) {
   if (ai) return <div className="read"><p className="unofficial">Unofficial solution, written by AI. It may contain mistakes.</p><Explain place={`${ai.id}/ai`} where={{ courseId: ai.courseId, title: 'Solution' }} edit={{ kind: 'aisolution', id: ai.id, courseId: ai.courseId, title: 'Solution' }}><Rich text={ai.text} /></Explain><p className="fine">Model: {modelName(ai.model)}</p><PickModel verb="Write it again" busy={busy || blocked} note="The new solution replaces this one." onPick={onAgain} /></div>
-  return <div className="read"><h3>No official solution</h3><p>This course has none for this problem. The AI can write one for you, and it will be marked as unofficial.<Left before=" AI requests: " /></p>{ask || <button className="main" disabled={blocked} onClick={onAsk}>{busy ? 'Writing the solution' : 'Write a solution with AI'}</button>}</div>
+  return <div className="read"><h3>No official solution</h3><p>This course has none for this problem. The AI can write one for you, and it will be marked as unofficial.<Left before=" AI requests: " /></p>{ask || <Button variant="primary" disabled={blocked} onClick={onAsk}>{busy ? 'Writing the solution' : 'Write a solution with AI'}</Button>}</div>
 }

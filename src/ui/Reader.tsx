@@ -4,8 +4,9 @@ import type { Source } from '../lib/types'
 import { boxName, isBox, readBox, type BoxKind } from '../lib/boxes'
 import type { Lang } from '../lib/languages'
 import { BLOCK, headings, readVisual, type Visual as Drawn } from '../lib/visuals'
-import { Icon, Rich } from './bits'
+import { Rich } from './bits'
 import Visual from './Visual'
+import { Button, Icon } from './kit'
 
 const FIG = /!\[([^\]]*)\]\(fig:\s*(\d+)\s*:\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/g
 
@@ -24,7 +25,7 @@ function pieces(text: string): Piece[] {
 export function Jump({ text }: { text: string }) {
   const parts = useMemo(() => headings(text), [text])
   if (parts.length < 3) return null
-  return <nav className="jump" aria-label="Parts of this topic"><ol>{parts.map((p, i) => <li key={i}><button className="text" onClick={e => e.currentTarget.closest('section')?.querySelectorAll('.content h3')[i]?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}><Rich text={p} inline /></button></li>)}</ol></nav>
+  return <nav className="jump" aria-label="Parts of this topic"><ol>{parts.map((p, i) => <li key={i}><Button variant="text" onClick={e => e.currentTarget.closest('section')?.querySelectorAll('.content h3')[i]?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}><Rich text={p} inline /></Button></li>)}</ol></nav>
 }
 /** Text written by the AI, with tips, drawn visuals, and figures cut out of the original PDF pages. */
 export function Content({ text, images, lang = 'en' }: { text: string; images: Source[]; lang?: Lang }) {

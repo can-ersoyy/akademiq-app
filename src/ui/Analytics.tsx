@@ -10,6 +10,7 @@ import { aiError } from '../lib/check'
 import { go, useLive } from './hooks'
 import { inPoints, link } from './steps'
 import { MainTop } from './Main'
+import { Button, ButtonLink, Meter } from './kit'
 
 const score = (n: number) => n.toLocaleString([], { maximumFractionDigits: 1 })
 const date = (day: string, o: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00`).toLocaleDateString([], o)
@@ -39,10 +40,10 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
         {(at || data.courses.length === 1) && s.kinds.length > 1 && <Parts title="Exercises and exams" list={s.kinds} to={p => `#/c/${s.courses[0].id}/${p.id}`} />}
         {at && s.topics.some(t => t.all) && <Parts title="Topics" list={s.topics.filter(t => t.all)} to={p => `#/c/${at}/t/${p.id}`} />}
         {at && s.weak.length > 0 && <WeakSpots course={data.courses.find(c => c.id === at)!} list={s.weak} plan={data.plans.find(p => p.courseId === at)} />}
-        {s.exams.length > 0 && <section><h2>Exam mode results</h2><p className="fine">What you wrote in time, newest first.</p><More list={s.exams} first={3} className="part-list">{x => <li key={x.id}><a href={`#/c/${x.courseId}/a/${x.id}`}><b>{x.title}</b><span className="meter" role="img" aria-label={`${x.percent} percent`}><i style={{ width: `${x.percent}%` }} /></span><span className="facts"><span>{x.percent} %</span><span>{score(x.points)} of {score(x.max)} points</span><span>{new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span></a></li>}</More></section>}
+        {s.exams.length > 0 && <section><h2>Exam mode results</h2><p className="fine">What you wrote in time, newest first.</p><More list={s.exams} first={3} className="part-list">{x => <li key={x.id}><a href={`#/c/${x.courseId}/a/${x.id}`}><b>{x.title}</b><Meter percent={x.percent} role="img" aria-label={`${x.percent} percent`} /><span className="facts"><span>{x.percent} %</span><span>{score(x.points)} of {score(x.max)} points</span><span>{new Date(x.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span></a></li>}</More></section>}
         {again.length > 0 && <section><h2>Worth another try</h2><p className="fine">Problems with 60 % of the points or less in their newest check.</p>
           <More list={again} first={3} className="again">{({ problem: p, score: n }) => <li key={p.key}><a href={'#' + link(p)}><b>{p.marker.label} {p.marker.title}</b><small>{pretty(p.file.name)}{!at && data.courses.length > 1 && `, ${data.courses.find(c => c.id === p.file.courseId)?.title}`}</small><span>{score(inPoints(n, p.marker.points).got)} of {score(inPoints(n, p.marker.points).of)}</span></a></li>}</More></section>}
-        {at && <a className="button" href={`#/c/${at}`}>Open course</a>}
+        {at && <ButtonLink href={`#/c/${at}`}>Open course</ButtonLink>}
       </>}
     </div>}
   </main>
@@ -51,7 +52,7 @@ export function Analytics({ user, only, onAccount }: { user: User | null; only: 
 /** The first entries of a list, and the rest on request. */
 function More<T>({ list, first, className, children }: { list: T[]; first: number; className: string; children: (x: T) => ReactNode }) {
   const [all, setAll] = useState(false)
-  return <><ul className={className}>{(all ? list : list.slice(0, first)).map(children)}</ul>{list.length > first && <button className="text more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}</>
+  return <><ul className={className}>{(all ? list : list.slice(0, first)).map(children)}</ul>{list.length > first && <Button variant="text" className="more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</Button>}</>
 }
 
 /** Topics where the checks and mock exams lost points, with practice problems made on the spot. */
@@ -64,8 +65,8 @@ function WeakSpots({ course, list, plan }: { course: NonNullable<Awaited<ReturnT
   }
   return <section><h2>Weak spots</h2><p className="fine">Topics where checks and mock exams lost points, worst first. Practise exactly these.</p>
     <More list={list} first={4} className="part-list">{p => <li key={p.id} className="weak">
-      <a href={`#/c/${course.id}/t/${p.id}`}><b>{p.title}</b><span className="meter" role="img" aria-label={`Score ${score(p.score!)} of 5`}><i style={{ width: `${(100 * p.score!) / 5}%` }} /></span><span className="facts"><span>{p.done} of {p.all} done</span><span>Score {score(p.score!)} of 5</span></span></a>
-      <button disabled={busy !== ''} onClick={() => void practise(p)}>{busy === p.id ? 'Making problems' : 'Practise this topic'}</button>
+      <a href={`#/c/${course.id}/t/${p.id}`}><b>{p.title}</b><Meter percent={(100 * p.score!) / 5} role="img" aria-label={`Score ${score(p.score!)} of 5`} /><span className="facts"><span>{p.done} of {p.all} done</span><span>Score {score(p.score!)} of 5</span></span></a>
+      <Button disabled={busy !== ''} onClick={() => void practise(p)}>{busy === p.id ? 'Making problems' : 'Practise this topic'}</Button>
     </li>}</More>
     {error && <p className="bad" role="alert">{error}</p>}
   </section>
@@ -92,7 +93,7 @@ function Days({ days, total }: { days: Stats['days']; total: number }) {
 function Parts({ title, list, to }: { title: string; list: Part[]; to: (p: Part) => string }) {
   return <section><h2>{title}</h2><ul className="part-list">{list.map(p => <li key={p.id}><a href={to(p)}>
     <b>{p.title}</b>
-    <span className="meter" role="img" aria-label={`${p.done} of ${p.all} problems done`}><i style={{ width: `${p.all ? (100 * p.done) / p.all : 0}%` }} /></span>
+    <Meter percent={p.all ? (100 * p.done) / p.all : 0} role="img" aria-label={`${p.done} of ${p.all} problems done`} />
     <span className="facts"><span>{p.done} of {p.all} done</span><span>{p.score === null ? 'Not checked yet' : `Score ${score(p.score)} of 5`}</span>{p.seconds !== undefined && <span>{span(p.seconds)}{p.last ? `, last on ${new Date(p.last).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : ''}</span>}</span>
   </a></li>)}</ul></section>
 }

@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { setTools, useTools } from '../pen/tools'
-import { Icon } from './bits'
 import { PenSettings } from './Settings'
-import { Sheet } from './bits'
 import { MyPens, PenBox, penName, ShapePicker } from './Pens'
+import { Button, Dialog, Icon, IconButton } from './kit'
 
 export const INKS = ['#1b2a6b', '#14171f', '#c4162a', '#0a7a4b', '#7a3db8']
 /** All colours of the pen box. The toolbar shows the first five. */
@@ -19,23 +18,23 @@ export function Toolbar({ canUndo, canRedo, onUndo, onRedo, onFit, extra }: { /*
   const pen = t.tool === 'pen' || t.tool === 'shape', mark = t.tool === 'marker'
   return <div className="toolbar" role="toolbar" aria-label="Writing tools">
     <div className="group">
-      {([['pen', 'Pen'], ['marker', 'Highlighter'], ['eraser', 'Eraser'], ['shape', 'Shapes: line, arrow, rectangle, circle, axes'], ['lasso', 'Lasso: circle writing to move, copy or delete it']] as const).map(([k, name]) => <button key={k} className="icon" aria-label={name} title={name} aria-pressed={t.tool === k} onClick={() => setTools({ tool: k })}><Icon name={k} /></button>)}
+      {([['pen', 'Pen'], ['marker', 'Highlighter'], ['eraser', 'Eraser'], ['shape', 'Shapes: line, arrow, rectangle, circle, axes'], ['lasso', 'Lasso: circle writing to move, copy or delete it']] as const).map(([k, name]) => <IconButton label={name} icon={k} key={k} aria-pressed={t.tool === k} onClick={() => setTools({ tool: k })} />)}
     </div>
     {t.tool === 'pen' && <button className="pen-now" aria-haspopup="dialog" title="Choose the pen" onClick={() => setBox(true)}>{penName(t.nib)}<Icon name="down" size={16} /></button>}
     {t.tool === 'shape' && <ShapePicker />}
     <MyPens />
     {(pen || mark) && <div className="group">{(pen ? INKS.includes(t.color) ? INKS : [...INKS, t.color] : MARKS).map(c => <button key={c} className="dot" aria-label={colourName(c)} title={colourName(c)} aria-pressed={(pen ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => setTools(pen ? { color: c } : { markerColor: c })} />)}</div>}
     {t.tool !== 'lasso' && <label className="size" title="Size"><input type="range" aria-label="Size" min={pen ? 1 : mark ? 8 : 6} max={pen ? 12 : mark ? 40 : 44} step={pen ? 0.2 : 1} value={pen ? t.width : mark ? t.markerWidth : t.eraserSize} onChange={e => { const v = Number(e.target.value); setTools(pen ? { width: v } : mark ? { markerWidth: v } : { eraserSize: v }) }} /></label>}
-    {mark && <button className="text" aria-pressed={t.markerStraight} onClick={() => setTools({ markerStraight: !t.markerStraight })}>Straight</button>}
+    {mark && <Button variant="text" aria-pressed={t.markerStraight} onClick={() => setTools({ markerStraight: !t.markerStraight })}>Straight</Button>}
     <span className="grow" />
     {extra && <div className="group" role="group" aria-label="Add something">{extra}</div>}
     <div className="group">
-      <button className="icon" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><Icon name="undo" /></button>
-      <button className="icon" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><Icon name="redo" /></button>
-      <button className="icon" aria-label="Fit to width" title="Fit to width" onClick={onFit}><Icon name="fit" /></button>
-      <button className="icon" aria-label="Pen settings" title="Pen settings" onClick={() => setSettings(true)}><Icon name="sliders" /></button>
+      <IconButton label="Undo" icon="undo" disabled={!canUndo} onClick={onUndo} />
+      <IconButton label="Redo" icon="redo" disabled={!canRedo} onClick={onRedo} />
+      <IconButton label="Fit to width" icon="fit" onClick={onFit} />
+      <IconButton label="Pen settings" icon="sliders" onClick={() => setSettings(true)} />
     </div>
-    {box && <Sheet title="Pen" onClose={() => setBox(false)}><PenBox /></Sheet>}
-    {settings && <Sheet title="Pen settings" onClose={() => setSettings(false)}><PenSettings /></Sheet>}
+    {box && <Dialog title="Pen" onClose={() => setBox(false)}><PenBox /></Dialog>}
+    {settings && <Dialog title="Pen settings" onClose={() => setSettings(false)}><PenSettings /></Dialog>}
   </div>
 }

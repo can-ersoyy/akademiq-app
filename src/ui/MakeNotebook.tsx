@@ -12,6 +12,7 @@ import { go, useLive } from './hooks'
 import { useOwn } from './OwnAi'
 import { Left } from './Quota'
 import { Which } from './Which'
+import { Button, Row } from './kit'
 
 /** Headings can have formulas and bold words, a list of choices cannot. */
 const words = (s: string) => s.replace(/\*\*|[$`]/g, '')
@@ -47,7 +48,7 @@ export function MakeNotebook({ course, plan, shown }: { course: CourseRec; plan:
     <label>Runs in<select value={colab ? 'colab' : ''} disabled={busy} onChange={e => setColab(!!e.target.value)}><option value="">This page</option><option value="colab">Google Colab, with PyTorch, TensorFlow and more</option></select></label>
     <label>What should it go into?<input value={wish} maxLength={400} disabled={busy} onChange={e => setWish(e.target.value)} placeholder="Optional: more plots, real numbers, only numpy" /></label>
     {ask && <Which device="Works without the internet. The notebook is shorter, and its code fails more often." onPick={by => void make(by)} />}
-    <div className="row"><button className="main" disabled={busy || !now || !chosen.length}>{busy ? 'Writing the notebook' : 'Write notebook'}</button><span className="fine" role="status">{busy ? 'This can take a few minutes. You can study meanwhile.' : own ? '' : <Left kind="writes" before="Requests: " />}</span></div>
+    <Row><Button variant="primary" disabled={busy || !now || !chosen.length}>{busy ? 'Writing the notebook' : 'Write notebook'}</Button><span className="fine" role="status">{busy ? 'This can take a few minutes. You can study meanwhile.' : own ? '' : <Left kind="writes" before="Requests: " />}</span></Row>
     {error && <p className="bad" role="alert">{error}</p>}
     <p className="fine">{!!now?.missing && (chosen.length === 1 ? 'This topic is not written yet, so AI only knows its title and summary. ' : `${now.missing === chosen.length ? 'These topics are' : `${now.missing} of these topics ${now.missing === 1 ? 'is' : 'are'}`} not written yet, so AI only knows ${now.missing === 1 ? 'its title and summary' : 'their titles and summaries'}. `)}{chosen.length > 3 && 'All topics go into one notebook, so the more you choose, the less there is about each. '}{colab ? 'AI writes explanations and Python code. You read and change it here, and run it in Colab with a Google account. It can contain mistakes. Uses one AI request.' : 'AI writes explanations and Python code that runs right here, with libraries such as numpy, sympy, matplotlib and scikit-learn. It can contain mistakes. Uses one AI request, or two if the first try needs packages that do not run here.'}</p>
   </form>

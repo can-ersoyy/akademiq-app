@@ -7,8 +7,8 @@ import { LANGUAGES } from '../lib/languages'
 import { answerLang } from '../lib/translate'
 import { openFile } from '../lib/sync'
 import type { CourseRec, FileRec } from '../lib/types'
-import { Icon, Sheet } from './bits'
 import { useLive } from './hooks'
+import { Button, Dialog, Icon, Row } from './kit'
 
 export const useRecording = () => useSyncExternalStore(onRecording, recording)
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -26,7 +26,7 @@ export function NotesPane({ course, problem, title }: { course: CourseRec; probl
   const r = useRecording(), files = useLive(() => db.list('file', course.id), ['file'], [course.id]), list = voicesOf(files ?? [], problem)
   useEffect(() => { void rescueRecording().catch(() => {}) }, [])
   return <div className="read notes-pane"><div><h2>Voice notes</h2><p className="fine">Say what you think while you solve {title || 'this problem'}. The recording goes on while you write.</p></div>
-    <div className="row">{r.on ? <button className="main" onClick={stopRecording}>Stop and save</button> : <button className="main" disabled={r.saving || !canRecord()} onClick={() => void startRecording(course.id, problem)}><Icon name="mic" size={18} />{r.saving ? 'Saving' : 'Record'}</button>}{r.on && r.problem !== problem && <span className="fine">This recording belongs to another problem.</span>}</div>
+    <Row>{r.on ? <Button variant="primary" onClick={stopRecording}>Stop and save</Button> : <Button variant="primary" disabled={r.saving || !canRecord()} onClick={() => void startRecording(course.id, problem)}><Icon name="mic" size={18} />{r.saving ? 'Saving' : 'Record'}</Button>}{r.on && r.problem !== problem && <span className="fine">This recording belongs to another problem.</span>}</Row>
     {r.error && <p className="bad" role="alert">{r.error}</p>}{!canRecord() && <p className="fine">This browser cannot record sound.</p>}
     {files && !list.length && !r.on && <p>No voice notes here yet.</p>}
     <ul className="voices">{list.map(f => <Voice key={f.id} f={f} course={course} />)}</ul></div>
@@ -51,9 +51,9 @@ function Voice({ f, course }: { f: FileRec; course: CourseRec }) {
       const a = e.currentTarget; if (a.duration === Infinity) { a.currentTime = 1e7; a.addEventListener('timeupdate', () => { a.currentTime = 0 }, { once: true }) } }} /> : !error && <p className="fine">Loading</p>}
     {v.text && <p className="voice-text">{v.text}</p>}
     {error && <p className="bad" role="alert">{error}</p>}
-    <div className="row">{url && (sp.size || sp.state === 'loading' ? <><button disabled={busy || sp.state === 'loading'} onClick={() => void write()}>{sp.state === 'loading' ? 'Starting Whisper' : busy ? 'Writing it down' : v.text ? 'Write it down again' : 'Write it down'}</button><select aria-label="Language of the recording" value={lang} onChange={e => setLang(e.target.value)}>{Object.entries(LANGUAGES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></>
-      : <button onClick={() => void turnOnSpeech()}>Get Whisper to write it down ({SPEECH.tiny.mb} MB)</button>)}
-      <button className="text danger" onClick={() => { if (sure) void deleteVoice(f); else setSure(true) }} onBlur={() => setSure(false)}>{sure ? 'Really delete?' : 'Delete'}</button></div>
+    <Row>{url && (sp.size || sp.state === 'loading' ? <><Button disabled={busy || sp.state === 'loading'} onClick={() => void write()}>{sp.state === 'loading' ? 'Starting Whisper' : busy ? 'Writing it down' : v.text ? 'Write it down again' : 'Write it down'}</Button><select aria-label="Language of the recording" value={lang} onChange={e => setLang(e.target.value)}>{Object.entries(LANGUAGES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></>
+      : <Button onClick={() => void turnOnSpeech()}>Get Whisper to write it down ({SPEECH.tiny.mb} MB)</Button>)}
+      <Button variant="danger" className="text" onClick={() => { if (sure) void deleteVoice(f); else setSure(true) }} onBlur={() => setSure(false)}>{sure ? 'Really delete?' : 'Delete'}</Button></Row>
     {!sp.size && sp.note && <p className="bad" role="alert">{sp.note}</p>}</li>
 }
 
@@ -79,9 +79,9 @@ export function Snipper({ onClose, onPaper }: { onClose: () => void; onPaper: (b
   }
   const save = () => { const a = document.createElement('a'); a.href = got!.url; a.download = `akademiq screenshot ${new Date().toISOString().slice(0, 16).replace(/[T:]/g, ' ')}.png`; a.click() }
   const copy = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': got!.blob })]); setCopied(true) } catch { setError('This browser cannot copy pictures. Save it instead.') } }
-  if (got) return <Sheet title="Screenshot" onClose={onClose}><img className="snip-shot" src={got.url} alt="What you took" />
-    <div className="row"><button className="main" onClick={() => onPaper(got.blob)}>Put on my paper</button><button onClick={save}>Save as file</button>{typeof ClipboardItem !== 'undefined' && <button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</button>}<button className="text" onClick={() => setGot(null)}>Take another</button></div>{error && <p className="bad" role="alert">{error}</p>}</Sheet>
+  if (got) return <Dialog title="Screenshot" onClose={onClose}><img className="snip-shot" src={got.url} alt="What you took" />
+    <Row><Button variant="primary" onClick={() => onPaper(got.blob)}>Put on my paper</Button><Button onClick={save}>Save as file</Button>{typeof ClipboardItem !== 'undefined' && <Button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</Button>}<Button variant="text" onClick={() => setGot(null)}>Take another</Button></Row>{error && <p className="bad" role="alert">{error}</p>}</Dialog>
   return <div className="snipper" role="dialog" aria-label="Take a screenshot" onPointerDown={e => { if ((e.target as HTMLElement).closest('button') || busy) return; e.currentTarget.setPointerCapture(e.pointerId); setFrom({ x: e.clientX, y: e.clientY }); setBox(null) }} onPointerMove={e => { if (from) setBox(frame(e)) }} onPointerUp={e => { if (from) void take(frame(e)) }} onPointerCancel={() => { setFrom(null); setBox(null) }}>
     {box && <i className="snip-box" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
-    <p role="status">{error || (busy ? 'Taking the screenshot' : 'Pull a frame over what you want')}<button onClick={onClose}>Cancel</button></p></div>
+    <p role="status">{error || (busy ? 'Taking the screenshot' : 'Pull a frame over what you want')}<Button onClick={onClose}>Cancel</Button></p></div>
 }

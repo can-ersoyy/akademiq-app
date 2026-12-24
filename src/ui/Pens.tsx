@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react'
 import { paintStroke } from '../pen/ink'
 import { setTools, useTools, type PenKind, type PenPreset, type ShapeKind } from '../pen/tools'
 import type { Stroke } from '../lib/types'
-import { Icon } from './bits'
 import { ALL_INKS, colourName } from './Toolbar'
+import { Button, Icon, IconButton, Row } from './kit'
 
 const KINDS: [PenKind, string][] = [['ink', 'Ink pen'], ['ball', 'Ballpoint'], ['fountain', 'Fountain pen'], ['brush', 'Brush'], ['pencil', 'Pencil'], ['dash', 'Dashed']]
 export const penName = (k: PenKind) => KINDS.find(x => x[0] === k)![1]
@@ -33,14 +33,14 @@ export function MyPens() {
 export function PenBox() {
   const t = useTools(), now: PenPreset = { nib: t.nib, color: t.color, width: t.width }, mine = t.pens.some(p => same(p, now))
   return <div className="pen-box">
-    <div className="pen-kinds" role="group" aria-label="Kind of pen">{KINDS.map(([k, name]) => <button key={k} aria-pressed={t.nib === k} onClick={() => setTools({ tool: 'pen', nib: k })}><Sample pen={{ ...now, nib: k }} /><span>{name}</span></button>)}</div>
+    <div className="pen-kinds" role="group" aria-label="Kind of pen">{KINDS.map(([k, name]) => <Button key={k} aria-pressed={t.nib === k} onClick={() => setTools({ tool: 'pen', nib: k })}><Sample pen={{ ...now, nib: k }} /><span>{name}</span></Button>)}</div>
     <div className="pen-inks" role="group" aria-label="Colour">{ALL_INKS.map(c => <button key={c} className="dot" aria-label={colourName(c)} title={colourName(c)} aria-pressed={t.color === c} style={{ '--c': c } as React.CSSProperties} onClick={() => setTools({ color: c })} />)}<label className="own-ink">Own colour<input type="color" value={t.color} onChange={e => setTools({ color: e.target.value })} /></label></div>
     <label>Size<input type="range" aria-label="Pen size" min={1} max={12} step={0.2} value={t.width} onChange={e => setTools({ width: Number(e.target.value) })} /></label>
-    <div className="row">{mine ? <button onClick={() => setTools({ pens: t.pens.filter(p => !same(p, now)) })}>Remove from my pens</button> : <button disabled={t.pens.length >= 6} onClick={() => setTools({ pens: [...t.pens, now] })}><Icon name="star" size={18} />Add to my pens</button>}<span className="fine">{t.pens.length >= 6 && !mine ? 'Six pens are the most. Pick one and remove it first.' : 'Keeps this pen one tap away.'}</span></div>
+    <Row>{mine ? <Button onClick={() => setTools({ pens: t.pens.filter(p => !same(p, now)) })}>Remove from my pens</Button> : <Button disabled={t.pens.length >= 6} onClick={() => setTools({ pens: [...t.pens, now] })}><Icon name="star" size={18} />Add to my pens</Button>}<span className="fine">{t.pens.length >= 6 && !mine ? 'Six pens are the most. Pick one and remove it first.' : 'Keeps this pen one tap away.'}</span></Row>
   </div>
 }
 
 export function ShapePicker() {
   const t = useTools()
-  return <div className="group" role="group" aria-label="Shape">{SHAPES.map(([k, name, d]) => <button key={k} className="icon" aria-label={name} title={name} aria-pressed={t.tool === 'shape' && t.shape === k} onClick={() => setTools({ tool: 'shape', shape: k })}><svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg></button>)}</div>
+  return <div className="group" role="group" aria-label="Shape">{SHAPES.map(([k, name, d]) => <IconButton label={name} key={k} aria-pressed={t.tool === 'shape' && t.shape === k} onClick={() => setTools({ tool: 'shape', shape: k })}><svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg></IconButton>)}</div>
 }

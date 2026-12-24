@@ -7,21 +7,21 @@ import { ownFor } from '../lib/own'
 import type { DraftTopic } from '../lib/parse'
 import { addTopics, isThere, suggestMore } from '../lib/topics'
 import type { CourseRec, PlanRec } from '../lib/types'
-import { Icon, Sheet } from './bits'
 import { useParts } from './Generate'
 import { go } from './hooks'
 import { useOwn } from './OwnAi'
 import { Left } from './Quota'
 import { Which } from './Which'
+import { Button, Check, Dialog, Icon, Segmented, Stack } from './kit'
 
 /** The button below the topics of a course. */
 export function AddTopics({ course, plan }: { course: CourseRec; plan: PlanRec | undefined }) {
   const [open, setOpen] = useState(false)
-  return <><p className="extras"><button onClick={() => setOpen(true)}><Icon name="plus" size={18} />Add topics</button><span className="fine">Type them in, or let AI suggest some.</span></p>
-    {open && <Dialog course={course} plan={plan} onClose={() => setOpen(false)} />}</>
+  return <><p className="extras"><Button onClick={() => setOpen(true)}><Icon name="plus" size={18} />Add topics</Button><span className="fine">Type them in, or let AI suggest some.</span></p>
+    {open && <AddDialog course={course} plan={plan} onClose={() => setOpen(false)} />}</>
 }
 
-function Dialog({ course, plan, onClose }: { course: CourseRec; plan: PlanRec | undefined; onClose: () => void }) {
+function AddDialog({ course, plan, onClose }: { course: CourseRec; plan: PlanRec | undefined; onClose: () => void }) {
   const [ai, setAi] = useState(false), [title, setTitle] = useState(''), [about, setAbout] = useState('')
   const [focus, setFocus] = useState(''), [count, setCount] = useState(5), [found, setFound] = useState<(DraftTopic & { on: boolean })[] | null>(null)
   const [write, setWrite] = useState(course.ai !== false), [busy, setBusy] = useState<'' | 'ask' | 'add'>(''), [error, setError] = useState(''), [ask, setAsk] = useState(false)
@@ -47,29 +47,29 @@ function Dialog({ course, plan, onClose }: { course: CourseRec; plan: PlanRec | 
   }
   const finish = <>
     {all ? <p className="fine">AI is writing this course, so it writes new topics too.</p>
-      : signedIn && <label className="tick"><input type="checkbox" checked={write} disabled={!!busy} onChange={e => setWrite(e.target.checked)} /><span>Let AI write {ai ? 'them' : 'it'} now{course.by !== 'device' && chosen.length > 0 && <>. Needs about {requests} AI {requests === 1 ? 'request' : 'requests'}<Left kind="writes" before=", " /></>}</span></label>}
-    <button className="main" disabled={!!busy || !chosen.length}>{busy === 'add' ? 'Adding' : chosen.length > 1 ? `Add ${chosen.length} topics` : 'Add topic'}</button>
+      : signedIn && <Check checked={write} disabled={!!busy} onChange={e => setWrite(e.target.checked)}><span>Let AI write {ai ? 'them' : 'it'} now{course.by !== 'device' && chosen.length > 0 && <>. Needs about {requests} AI {requests === 1 ? 'request' : 'requests'}<Left kind="writes" before=", " /></>}</span></Check>}
+    <Button variant="primary" disabled={!!busy || !chosen.length}>{busy === 'add' ? 'Adding' : chosen.length > 1 ? `Add ${chosen.length} topics` : 'Add topic'}</Button>
   </>
   const show = (on: boolean) => { setAi(on); setError(''); setAsk(false) }
-  return <Sheet title="Add topics" onClose={onClose}>
-    <span className="seg"><button type="button" aria-pressed={!ai} disabled={!!busy} onClick={() => show(false)}>Type it in</button><button type="button" aria-pressed={ai} disabled={!!busy} onClick={() => show(true)}>Ask AI</button></span>
-    {!ai ? <form className="stack" onSubmit={e => { e.preventDefault(); void add() }}>
+  return <Dialog title="Add topics" onClose={onClose}>
+    <Segmented><Button type="button" aria-pressed={!ai} disabled={!!busy} onClick={() => show(false)}>Type it in</Button><Button type="button" aria-pressed={ai} disabled={!!busy} onClick={() => show(true)}>Ask AI</Button></Segmented>
+    {!ai ? <Stack as="form" onSubmit={e => { e.preventDefault(); void add() }}>
       <label>Name of the topic<input autoFocus required maxLength={140} value={title} disabled={!!busy} onChange={e => { setTitle(e.target.value); setError('') }} placeholder="For example Eigenvalues" /></label>
       <label>What is it about?<textarea rows={2} maxLength={400} value={about} disabled={!!busy} onChange={e => setAbout(e.target.value)} placeholder="Optional: what you want to be able to do afterwards" /><small>AI takes this into account when it writes the topic.</small></label>
       {finish}
-    </form> : !canAsk ? <p>Sign in to let AI suggest topics.</p>
-      : !found ? <form className="stack" onSubmit={e => { e.preventDefault(); void suggest() }}>
+    </Stack> : !canAsk ? <p>Sign in to let AI suggest topics.</p>
+      : !found ? <Stack as="form" onSubmit={e => { e.preventDefault(); void suggest() }}>
         <label>What should they be about?<textarea rows={3} maxLength={2000} value={focus} disabled={!!busy} onChange={e => setFocus(e.target.value)} placeholder="Optional: applications, what the exam covers, what came before" /><small>If you leave this empty, AI looks for what the course still lacks.</small></label>
         <label>Number of topics<select value={count} disabled={!!busy} onChange={e => setCount(Number(e.target.value))}>{[1, 3, 5, 8].map(n => <option key={n} value={n}>{n === 1 ? '1' : `About ${n}`}</option>)}</select></label>
         {ask && <Which device="Works without the internet. The suggestions are simpler." onPick={by => void suggest(by)} />}
-        <button className="main" disabled={!!busy}>{busy ? 'AI is looking for topics' : 'Suggest topics'}</button>
+        <Button variant="primary" disabled={!!busy}>{busy ? 'AI is looking for topics' : 'Suggest topics'}</Button>
         <p className="fine" role="status">{busy ? 'This can take a minute.' : <>AI sees the topics of the course, the names of its files and problems, and what you wrote about it. You choose before anything is added. Uses one AI request{!own && <Left kind="writes" before=", " />}.</>}</p>
-      </form>
-      : <form className="stack" onSubmit={e => { e.preventDefault(); void add() }}>
-        <ul className="ai-parts">{found.map((t, i) => <li key={i}><label className="tick"><input type="checkbox" checked={t.on} disabled={!!busy} onChange={e => setFound(found.map((x, n) => (n === i ? { ...x, on: e.target.checked } : x)))} /><span className="tick-text"><b>{t.title}</b><span className="fine">{t.summary}</span></span></label></li>)}</ul>
+      </Stack>
+      : <Stack as="form" onSubmit={e => { e.preventDefault(); void add() }}>
+        <ul className="ai-parts">{found.map((t, i) => <li key={i}><Check checked={t.on} disabled={!!busy} onChange={e => setFound(found.map((x, n) => (n === i ? { ...x, on: e.target.checked } : x)))}><span className="tick-text"><b>{t.title}</b><span className="fine">{t.summary}</span></span></Check></li>)}</ul>
         {finish}
-        <button type="button" className="text start" disabled={!!busy} onClick={() => { setFound(null); setError('') }}>Ask for other topics</button>
-      </form>}
+        <Button variant="text" type="button" className="start" disabled={!!busy} onClick={() => { setFound(null); setError('') }}>Ask for other topics</Button>
+      </Stack>}
     {error && <p className="bad" role="alert">{error}</p>}
-  </Sheet>
+  </Dialog>
 }

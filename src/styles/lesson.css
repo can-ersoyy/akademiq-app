@@ -1,0 +1,560 @@
+.notebook,
+.cell {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  max-width: 100%;
+}
+pre.out {
+  background: none;
+  border-left: 3px solid var(--rule);
+}
+.rich {
+  overflow-wrap: break-word;
+  min-width: 0;
+  max-width: 72ch;
+}
+.rich p,
+.rich ul,
+.rich ol,
+.rich h1,
+.rich h2,
+.rich h3 {
+  margin: 0 0 0.6em;
+}
+.rich h1,
+.rich h2 {
+  font-size: 1.15rem;
+}
+.rich ul,
+.rich ol {
+  padding-left: 1.3rem;
+}
+.rich > :last-child {
+  margin-bottom: 0;
+}
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.2rem 0;
+}
+.lesson {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 0.6rem 1.2rem 5rem;
+  display: grid;
+  justify-items: stretch;
+  gap: 2.4rem;
+  padding-top: 1.2rem;
+}
+.lesson h1 {
+  margin-bottom: -1.4rem;
+}
+.lead {
+  color: var(--soft);
+  max-width: 60ch;
+  font-size: 1.22rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  min-width: 0;
+}
+.part h2 {
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+}
+.lesson .content {
+  background: var(--paper);
+  border: var(--line);
+  border-radius: var(--r2);
+  box-shadow: var(--e1);
+  padding: 1.6rem clamp(1.05rem, 4vw, 2.4rem);
+}
+.part.idea .content {
+  background: var(--blue-soft);
+  border-color: color-mix(in srgb, var(--blue) 22%, var(--paper));
+  box-shadow: none;
+  font-size: 1.18rem;
+}
+.part.formulas .content {
+  background: var(--paper);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.part.mistakes .content {
+  padding-left: clamp(2.5rem, 6vw, 4.2rem);
+  background: linear-gradient(var(--margin), var(--margin)) clamp(1.5rem, 4vw, 2.8rem) 0 / 1px 100% no-repeat var(--paper);
+}
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  min-width: 0;
+  line-height: 1.6;
+}
+.content .rich {
+  max-width: 74ch;
+}
+.rich h3 {
+  font-size: 1.12em;
+  margin-top: 0.7em;
+}
+.rich li {
+  margin: 0.25em 0;
+}
+.rich table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+.rich td,
+.rich th {
+  border: 1px solid var(--rule);
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+}
+.rich blockquote {
+  margin: 0;
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--rule);
+}
+/* Code and long formulas scroll inside the text. They never make the page wider than the screen. */
+.rich pre {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 0 0 0.6em;
+  padding: 0.8rem;
+  font-size: 0.86rem;
+  background: var(--code);
+  border-radius: var(--r2);
+}
+@media (max-width: 760px) {
+  .content .rich :is(p, ul, ol) {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+}
+.fig {
+  justify-self: center;
+  max-width: 100%;
+  min-width: min(100%, 200px);
+}
+.fig canvas {
+  width: 100%;
+  display: block;
+}
+.fig figcaption {
+  color: var(--soft);
+}
+.cards {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: center;
+}
+.card {
+  width: 100%;
+  background: var(--paper);
+  display: grid;
+  gap: 1rem;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  border: var(--line);
+  border-radius: var(--r3);
+  box-shadow: var(--e1);
+  padding: 2rem 1.5rem;
+  min-height: 220px;
+  font-size: 1.15rem;
+  animation: fade 0.2s;
+}
+.card .answer {
+  padding-top: 1rem;
+  border-top: 1px dashed var(--edge);
+}
+.part-list {
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.part-list a {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(90px, 0.7fr) minmax(0, 1.6fr);
+  gap: 0.4rem 1.2rem;
+  align-items: center;
+  background: var(--paper);
+  padding: 0.8rem 1.1rem;
+  color: inherit;
+  text-decoration: none;
+  min-height: 52px;
+}
+.part-list a:hover b {
+  color: var(--blue);
+}
+.part-list b {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .part-list a {
+    grid-template-columns: 1fr;
+  }
+}
+/* Columns never grow beyond the screen, however long a name is. */
+.empty,
+.home-in,
+.course-in,
+.lesson,
+.stats > section,
+.part-list,
+.again {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 640px) {
+  .stats .part-list a {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+    padding: 0.6rem 0.8rem;
+  }
+  .stats .part-list b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.web ol {
+  padding-left: 1.4rem;
+  display: grid;
+  gap: 0.3rem;
+}
+.web a {
+  overflow-wrap: anywhere;
+}
+.tip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.7rem;
+  background: var(--hint);
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, var(--paper));
+  border-radius: var(--r2);
+}
+.tip svg {
+  margin-top: 0.15rem;
+  color: var(--gold-ink);
+}
+.visual {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.4rem 0;
+}
+.visual > div {
+  min-width: 0;
+}
+.visual figcaption {
+  color: var(--soft);
+  font-size: 0.94rem;
+}
+.visual svg {
+  display: block;
+  max-width: none;
+}
+.visual text {
+  fill: var(--soft);
+  font-size: 13px;
+}
+.visual text.axis,
+.visual text.edge {
+  font-size: 13px;
+}
+.visual text.tag {
+  fill: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 4px;
+}
+.visual text.node {
+  fill: var(--ink);
+  font-size: 15px;
+}
+.visual text.edge {
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 5px;
+}
+.diagram {
+  overflow-x: auto;
+}
+.diagram svg {
+  margin: 0 auto;
+}
+.visual-wait {
+  min-height: 220px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1.1rem;
+  font-size: 0.92rem;
+  margin-bottom: 0.4rem;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.legend b {
+  font-variant-numeric: tabular-nums;
+  min-width: 3.4em;
+}
+.legend .at {
+  color: var(--soft);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.9rem;
+}
+.katex {
+  direction: ltr;
+}
+/* Room at the end of a page, so that its last lines can be moved out from under the bubble. */
+.course-in,
+.lesson {
+  padding-bottom: max(4rem, var(--aka-room, 0px));
+}
+.video-card {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 60ch;
+}
+.visual .chart {
+  display: grid;
+  gap: 0.45rem;
+  min-width: min(320px, 100%);
+}
+.visual .chart .row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) 2fr auto;
+  gap: 0.6rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+.visual .chart .meter {
+  display: block;
+  height: 14px;
+  background: var(--rule);
+  border-radius: var(--r2);
+  overflow: hidden;
+}
+.visual .chart .meter i {
+  display: block;
+  height: 100%;
+  background: var(--h0);
+}
+.visual .chart .value {
+  font-variant-numeric: tabular-nums;
+}
+.visual .sliders {
+  display: flex;
+  gap: 1.2rem;
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+}
+.visual .sliders label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.88rem;
+}
+.visual .sliders input {
+  width: 9rem;
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .formula-sheet .bar {
+    display: none !important;
+  }
+  .formula-sheet .course-in {
+    max-width: none;
+  }
+  .formula-sheet section {
+    break-inside: avoid-page;
+  }
+  .formula-sheet h2 {
+    break-after: avoid;
+  }
+}
+body.print-export > *:not(.print-pages) {
+  display: none !important;
+}
+body.print-export .print-pages {
+  display: block !important;
+  position: static;
+}
+.print-pages img {
+  display: block;
+  width: 100%;
+  break-after: page;
+}
+[data-read="easier"] .rich p + p,
+[data-read="easier"] .content p + p {
+  margin-top: 1.05em;
+}
+[data-read="easier"] .lesson section {
+  padding-block: 0.4rem;
+}
+.jump ol {
+  margin: 0;
+  padding-left: 1.6rem;
+}
+.jump {
+  min-width: 0;
+}
+.jump button {
+  min-height: 36px;
+  max-width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.jump {
+  border-inline-start: 3px solid var(--rule);
+  padding-inline-start: 0.4rem;
+}
+.content h3 {
+  scroll-margin-top: 5rem;
+}
+.rich h4 {
+  margin: 1.2em 0 0.3em;
+}
+.depth-tag svg {
+  fill: currentColor;
+}
+.depth-tag.full {
+  color: var(--blue);
+}
+.depth-tag.deep {
+  background: var(--fill);
+  border-color: var(--fill);
+  color: var(--on-fill);
+}
+.topics .what .depth-tag {
+  font-size: 0.74rem;
+}
+.topics .what .depth-tag.deep {
+  color: var(--on-fill);
+}
+.topics .what .depth-tag.full {
+  color: var(--blue);
+}
+.topics a:hover b .depth-tag.deep {
+  color: var(--on-fill);
+}
+.depth-line {
+  margin-bottom: -1rem;
+}
+/* Blocks of text. Each differs by its shape and sign too, not only by its colour. */
+.box {
+  --c: var(--blue);
+  background: color-mix(in srgb, var(--c) 7%, var(--paper));
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--c) 40%, var(--paper));
+  border-radius: var(--r2);
+}
+.box > summary {
+  list-style: none;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+  min-height: 44px;
+  padding: 0.45rem 1rem;
+  color: var(--ink);
+}
+.box > summary::-webkit-details-marker {
+  display: none;
+}
+.box > summary svg {
+  color: color-mix(in srgb, var(--c) 75%, var(--ink));
+  flex: none;
+}
+.box > summary::after {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid var(--soft);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  grid-column: 4;
+  transition: transform 0.16s;
+}
+.box[open] > summary::after {
+  transform: rotate(225deg) translate(-3px, -3px);
+}
+.box-kind {
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: color-mix(in srgb, var(--c) 55%, var(--ink));
+}
+.box > summary b {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 600;
+}
+.box-in {
+  padding: 0 1rem 0.9rem;
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.box.example {
+  --c: var(--h2);
+}
+.box.proof {
+  --c: var(--h0);
+  background: none;
+  border-width: 0 0 0 3px;
+  border-style: solid;
+  border-radius: 0;
+}
+.box.proof .box-kind {
+  font-style: italic;
+}
+.box.proof > .box-in::after {
+  content: "";
+  justify-self: end;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 1.5px solid var(--soft);
+}
+[dir="rtl"] .box.proof {
+  border-width: 0 3px 0 0;
+}
+.box.trick {
+  --c: var(--gold);
+  border-style: dashed;
+  border-width: 1.5px;
+}
+.box.deep {
+  --c: var(--h3);
+  overflow: hidden;
+}
+.box.deep > summary {
+  background: color-mix(in srgb, var(--c) 16%, var(--paper));
+}
+.box.deep > .box-in {
+  padding-top: 0.8rem;
+}

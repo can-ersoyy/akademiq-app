@@ -10,11 +10,11 @@ import { slug } from '../lib/split'
 import { syncSoon } from '../lib/sync'
 import type { FileRec, Marker } from '../lib/types'
 import { HomeButton } from './Main'
-import { Icon } from './bits'
 import { useLive } from './hooks'
 import { back } from './nav'
 import { assignTo, inherit, placesOf, type Places } from '../lib/assign'
 import './quiz.css'
+import { Button, IconButton } from './kit'
 
 /** Lets the person move, add and remove the lines where problems start. */
 export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: string }) {
@@ -62,7 +62,7 @@ export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: st
     syncSoon(); back(`/c/${courseId}/sort`, true)
   }
   return <main className="study split">
-    <header className="bar"><HomeButton /><button className="icon" aria-label="Back without saving" onClick={() => back(`/c/${courseId}/sort`, true)}><Icon name="back" /></button><div className="where"><h1>{pretty(file.name)}</h1><span>{topics ? 'Tap a page to start a part there, then choose its topics.' : 'Tap a page to start a problem there. Drag a line to move it.'}</span></div>{backend.signedIn() && !marks.some(m => m.id !== 'all' && file.markers.some(x => x.id === m.id)) && <button disabled={busy} onClick={() => void find()}>Find with AI</button>}<button className="main" disabled={busy} onClick={() => void save()}>Save</button></header>
+    <header className="bar"><HomeButton /><IconButton label="Back without saving" icon="back" onClick={() => back(`/c/${courseId}/sort`, true)} /><div className="where"><h1>{pretty(file.name)}</h1><span>{topics ? 'Tap a page to start a part there, then choose its topics.' : 'Tap a page to start a problem there. Drag a line to move it.'}</span></div>{backend.signedIn() && !marks.some(m => m.id !== 'all' && file.markers.some(x => x.id === m.id)) && <Button disabled={busy} onClick={() => void find()}>Find with AI</Button>}<Button variant="primary" disabled={busy} onClick={() => void save()}>Save</Button></header>
     {note && <p className="pane-note" role="status">{note}</p>}
     {!cur && parts[0].id === 'all' && topics && <div className="split-edit">{pickTopics('all', 'Topics of the whole sheet. To give its parts to different topics, tap where each part begins.')}</div>}
     {cur && <div className="split-edit">
@@ -70,8 +70,8 @@ export function SplitEditor({ courseId, fileId }: { courseId: string; fileId: st
         <label>Number<input value={cur.label} onChange={e => set(cur.id, { label: e.target.value })} /></label>
         <label className="wide-field">Title<input value={cur.title} onChange={e => set(cur.id, { title: e.target.value })} /></label>
         <label>Points<input type="number" min="0" step="0.5" value={cur.points ?? ''} onChange={e => set(cur.id, { points: e.target.value ? Number(e.target.value) : null })} /></label></>}
-      <button onClick={() => set(cur.id, { skip: !cur.skip, label: cur.skip ? cur.label || '1' : cur.label })}>{cur.skip ? 'Make it a problem' : 'Leave this part out'}</button>
-      <button className="danger" onClick={() => { setMarks(marks.filter(m => m.id !== cur.id)); setSel(null) }}>Remove line</button>
+      <Button onClick={() => set(cur.id, { skip: !cur.skip, label: cur.skip ? cur.label || '1' : cur.label })}>{cur.skip ? 'Make it a problem' : 'Leave this part out'}</Button>
+      <Button variant="danger" onClick={() => { setMarks(marks.filter(m => m.id !== cur.id)); setSel(null) }}>Remove line</Button>
       {!cur.skip && pickTopics(cur.id, `Topics of ${cur.label ? `problem ${cur.label}` : 'this part'}. It can be in several.`)}
     </div>}
     <div className="split-pages">{Array.from({ length: n }, (_, i) => <SplitPage key={i} sha={file.sha} page={i + 1} marks={sorted.filter(m => m.page === i + 1)} sel={sel} topics={topics ? numbers : undefined} onSelect={setSel} onAdd={y => add(i + 1, y)} onMove={(id, y) => set(id, { y })} />)}</div>

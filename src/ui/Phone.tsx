@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { setTools, useTools } from '../pen/tools'
-import { Icon, Sheet } from './bits'
 import { PenSettings } from './Settings'
 import { MyPens, PenBox, ShapePicker } from './Pens'
 import { colourName, INKS, MARKS } from './Toolbar'
+import { Button, Check, Dialog, Icon, IconButton, Row, Segmented } from './kit'
 
 /** Phones, upright or on their side. Tablets keep problem and paper next to each other. */
 const query = matchMedia('(max-width:600px), (max-height:480px) and (pointer:coarse)')
@@ -26,30 +26,30 @@ export function PhoneTools({ paper, canUndo, canRedo, onUndo, onRedo, onFit }: {
   const pick = (tool: 'pen' | 'marker', c: string) => { setTools(tool === 'pen' ? { tool, color: c } : { tool, markerColor: c }); setOpen('') }
   const dots = (tool: 'pen' | 'marker', name: string, list: string[]) => <div className="group"><span>{name}</span>{list.map(c => <button key={c} className="dot" aria-label={`${name}, ${colourName(c).toLowerCase()}`} aria-pressed={t.tool === tool && (tool === 'pen' ? t.color : t.markerColor) === c} style={{ '--c': c } as React.CSSProperties} onClick={() => pick(tool, c)} />)}</div>
   return <>
-    {paper && ask && !t.finger && <div className="finger-ask"><span>Write with your finger? Two fingers then move the page.</span><button onClick={() => { setTools({ finger: true }); answered(); setAsk(false) }}>Turn on</button><button className="icon" aria-label="No, I use a pen" onClick={() => { answered(); setAsk(false) }}><Icon name="close" size={18} /></button></div>}
+    {paper && ask && !t.finger && <div className="finger-ask"><span>Write with your finger? Two fingers then move the page.</span><Button onClick={() => { setTools({ finger: true }); answered(); setAsk(false) }}>Turn on</Button><IconButton label="No, I use a pen" icon="close" size={18} onClick={() => { answered(); setAsk(false) }} /></div>}
     {open === 'colours' && <div className="palette"><MyPens />{dots('pen', 'Pen', INKS)}{dots('marker', 'Highlighter', MARKS)}</div>}
     <div className="phone-tools" role="toolbar" aria-label="Writing tools">
-      <button className="icon" aria-label={mark ? 'Highlighter' : t.tool === 'shape' ? 'Shapes' : t.tool === 'lasso' ? 'Lasso' : 'Pen'} aria-pressed={!erase} onClick={() => setTools({ tool: 'pen' })}><Icon name={erase ? 'pen' : t.tool} /></button>
-      <button className="icon" aria-label="Eraser" aria-pressed={erase} onClick={() => setTools({ tool: 'eraser' })}><Icon name="eraser" /></button>
+      <IconButton label={mark ? 'Highlighter' : t.tool === 'shape' ? 'Shapes' : t.tool === 'lasso' ? 'Lasso' : 'Pen'} icon={erase ? 'pen' : t.tool} aria-pressed={!erase} onClick={() => setTools({ tool: 'pen' })} />
+      <IconButton label="Eraser" icon="eraser" aria-pressed={erase} onClick={() => setTools({ tool: 'eraser' })} />
       <button className="dot" aria-label="Colours" aria-expanded={open === 'colours'} style={{ '--c': mark ? t.markerColor : t.color } as React.CSSProperties} onClick={() => setOpen(open === 'colours' ? '' : 'colours')} />
-      <button className="icon" aria-label="Undo" disabled={!canUndo} onClick={onUndo}><Icon name="undo" /></button>
-      <button className="icon" aria-label="Redo" disabled={!canRedo} onClick={onRedo}><Icon name="redo" /></button>
-      <button className="icon" aria-label="More tools" onClick={() => setOpen('more')}><Icon name="sliders" /></button>
+      <IconButton label="Undo" icon="undo" disabled={!canUndo} onClick={onUndo} />
+      <IconButton label="Redo" icon="redo" disabled={!canRedo} onClick={onRedo} />
+      <IconButton label="More tools" icon="sliders" onClick={() => setOpen('more')} />
     </div>
-    {open === 'more' && <Sheet title="Writing tools" onClose={() => setOpen('')}>
-      <div className="row"><ShapePicker /><button aria-pressed={t.tool === 'lasso'} onClick={() => { setTools({ tool: 'lasso' }); setOpen('') }}><Icon name="lasso" size={18} />Lasso</button></div>
+    {open === 'more' && <Dialog title="Writing tools" onClose={() => setOpen('')}>
+      <Row><ShapePicker /><Button aria-pressed={t.tool === 'lasso'} onClick={() => { setTools({ tool: 'lasso' }); setOpen('') }}><Icon name="lasso" size={18} />Lasso</Button></Row>
       {!mark && !erase && <PenBox />}
-      {mark && <label className="tick"><input type="checkbox" checked={t.markerStraight} onChange={e => setTools({ markerStraight: e.target.checked })} />Straight lines only</label>}
+      {mark && <Check checked={t.markerStraight} onChange={e => setTools({ markerStraight: e.target.checked })}>Straight lines only</Check>}
       {(mark || erase) && <label>{mark ? 'Highlighter size' : 'Eraser size'}<input type="range" min={mark ? 8 : 6} max={mark ? 40 : 44} step={1} value={mark ? t.markerWidth : t.eraserSize} onChange={e => { const v = Number(e.target.value); setTools(mark ? { markerWidth: v } : { eraserSize: v }) }} /></label>}
-      <button onClick={() => { onFit(); setOpen('') }}><Icon name="fit" size={18} />Fit page to width</button>
+      <Button onClick={() => { onFit(); setOpen('') }}><Icon name="fit" size={18} />Fit page to width</Button>
       <PenSettings />
-    </Sheet>}
+    </Dialog>}
   </>
 }
 
 /** Always at the bottom: switches between the problem and the paper. */
 export function PhoneBottom({ view, onView, tools, children }: { view: View; onView: (v: View) => void; tools?: ReactNode; children?: ReactNode }) {
-  return <footer className="phone-bottom">{tools}<div className="phone-switch"><span className="seg"><button aria-pressed={view === 'problem'} onClick={() => onView('problem')}>Problem</button><button aria-pressed={view === 'work'} onClick={() => onView('work')}>My work</button></span><span className="grow" />{children}</div></footer>
+  return <footer className="phone-bottom">{tools}<div className="phone-switch"><Segmented><Button aria-pressed={view === 'problem'} onClick={() => onView('problem')}>Problem</Button><Button aria-pressed={view === 'work'} onClick={() => onView('work')}>My work</Button></Segmented><span className="grow" />{children}</div></footer>
 }
 
 /** Closes something at the bottom of the screen when its top is pulled down. */

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { answer, queue, type Grade, type Item } from '../lib/review'
 import { Rich } from './bits'
 import { Content } from './Reader'
+import { Button, Row } from './kit'
 
 /** Spaced repetition: the cards of the chapters and the explained terms come back before they are forgotten.
  *  Rendered inside the Course as the "Review" tab, so it has no header of its own. */
@@ -23,12 +24,12 @@ export function Review({ courseId }: { courseId: string }) {
       <p className="fine">{i + 1} of {items.length}{item.review ? ` · last interval ${item.review.days === 1 ? '1 day' : `${item.review.days} days`}` : ' · new'}{item.href && <> · <a href={item.href}>To the topic</a></>}</p>
       <div className="card question"><Rich text={item.q} /></div>
       {open && <div className="card answer"><Content text={item.a} images={[]} /></div>}
-      {open ? <div className="row">
-        <button className="danger" onClick={() => grade('again')}>Forgotten</button>
-        <button onClick={() => grade('hard')}>Hard</button>
-        <button onClick={() => grade('got')}>Got it</button>
-        <button className="main" onClick={() => grade('easy')}>Easy</button>
-      </div> : <div className="row"><button className="main" onClick={() => setOpen(true)}>Show answer</button></div>}
+      {open ? <Row>
+        <Button variant="danger" onClick={() => grade('again')}>Forgotten</Button>
+        <Button onClick={() => grade('hard')}>Hard</Button>
+        <Button onClick={() => grade('got')}>Got it</Button>
+        <Button variant="primary" onClick={() => grade('easy')}>Easy</Button>
+      </Row> : <Row><Button variant="primary" onClick={() => setOpen(true)}>Show answer</Button></Row>}
       <p className="fine">Forgotten items come back today. Remembered ones take longer each time, so they come back shortly before they would be forgotten.</p>
     </> : <p>Nothing to repeat now. Cards and explained terms come back here — read a chapter or explain a term to add more.</p>}
   </section>

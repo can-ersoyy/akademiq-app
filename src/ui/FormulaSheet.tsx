@@ -2,9 +2,9 @@ import { useState } from 'react'
 import * as db from '../lib/db'
 import type { CourseRec, LessonRec, PlanRec } from '../lib/types'
 import { HomeButton } from './Main'
-import { Icon } from './bits'
 import { go, useLive } from './hooks'
 import { Content } from './Reader'
+import { Button, IconButton } from './kit'
 
 /** All formulas of the course on pages that can be printed: the formula parts of the chapters. */
 export function FormulaSheet({ courseId }: { courseId: string }) {
@@ -16,7 +16,7 @@ export function FormulaSheet({ courseId }: { courseId: string }) {
   }, ['lesson', 'plan', 'course'], [courseId])
   if (!data) return null
   return <main className="course formula-sheet">
-    <header className="bar no-print"><HomeButton /><button className="icon" aria-label="Back to the course" onClick={() => go(`/c/${courseId}`)}><Icon name="back" /></button><span className="grow" /><button className="main" onClick={() => print()}>Print</button></header>
+    <header className="bar no-print"><HomeButton /><IconButton label="Back to the course" icon="back" onClick={() => go(`/c/${courseId}`)} /><span className="grow" /><Button variant="primary" onClick={() => print()}>Print</Button></header>
     <div className="course-in read-sheet">
       <h1>Formulas — {data.course?.title}</h1>
       {data.parts.length ? data.parts.map(p => <section key={p.topic}><h2>{p.topic}</h2><Content text={p.text} images={[]} /></section>) : <p className="fine">No chapters have a part with formulas yet. Read a topic, then it appears here.</p>}

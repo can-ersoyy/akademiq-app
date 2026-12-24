@@ -4,6 +4,7 @@ import { openFile } from '../lib/sync'
 import type { FileRec, Topic } from '../lib/types'
 import { clock, isVideoNotes, parseVideo, watchAt, type VideoNotes } from '../lib/video'
 import { Rich } from './bits'
+import { ButtonLink } from './kit'
 
 function useNotes(file: FileRec) {
   const [d, set] = useState<{ notes?: VideoNotes; error?: string }>({})
@@ -15,7 +16,7 @@ export function VideoFile({ file }: { file: FileRec }) {
   const { notes: n, error } = useNotes(file)
   if (error) return <div className="read"><p className="bad">{error}</p></div>
   if (!n) return <div className="read"><p>Opening</p></div>
-  return <div className="read"><section className="video-card"><h2>{n.title}</h2><p>{[n.channel, clock(n.seconds)].filter(Boolean).join(', ')}</p><p><a className="button" href={watchAt(n.id)} target="_blank" rel="noreferrer">Watch on YouTube</a></p><p className="fine">AI wrote these notes from the video. They can contain mistakes.</p></section>
+  return <div className="read"><section className="video-card"><h2>{n.title}</h2><p>{[n.channel, clock(n.seconds)].filter(Boolean).join(', ')}</p><p><ButtonLink href={watchAt(n.id)} target="_blank" rel="noreferrer">Watch on YouTube</ButtonLink></p><p className="fine">AI wrote these notes from the video. They can contain mistakes.</p></section>
     {n.parts.map((p, i) => <section key={i}><h3><a href={watchAt(n.id, p.at)} target="_blank" rel="noreferrer">{clock(p.at)}</a> {p.title}</h3><Rich text={p.text} /></section>)}</div>
 }
 function VideoPlace({ file, source }: { file: FileRec; source: Source2 }) {

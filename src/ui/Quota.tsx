@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { leftOf, onQuota, quota, quotaText, type Count, type Kind } from '../lib/quota'
 import { onOwn, own } from '../lib/own'
-import { Icon, Sheet } from './bits'
+import { Dialog, Icon, Meter } from './kit'
 
 export const useQuota = () => useSyncExternalStore(onQuota, quota)
 /** "32 left today", for use inside a sentence or button. */
@@ -23,7 +23,7 @@ function Bar({ name, used, limit, note }: { name: string; used: number; limit: n
   const c = { used, limit }, left = leftOf(c)!
   return <div className="quota-row">
     <div className="quota-head"><dt>{name}</dt><dd><b>{left} left</b><span className="fine"> of {limit}</span></dd></div>
-    <div className={'meter' + (isLow(c) ? ' low' : '')} role="img" aria-label={`${name}: ${left} of ${limit} left`}><i style={{ width: `${shareOf(c) * 100}%` }} /></div>
+    <Meter className={isLow(c) ? 'low' : ''} percent={shareOf(c) * 100} role="img" aria-label={`${name}: ${left} of ${limit} left`} />
     <p className="fine">{note}</p>
   </div>
 }
@@ -37,12 +37,12 @@ export function QuotaPill() {
   return <><button className={'quota' + (n !== null && (n <= 5 || isLow(q.checks)) ? ' low' : '')} aria-label={`Cloud AI: ${says}`} title={`Cloud AI: ${says}`} onClick={() => setOpen(true)}>
     <Ring count={q.checks} size={26}><Icon name="spark" size={13} /></Ring><b>{n ?? q.checks.used + q.writes.used}</b><span className="quota-word">{n === null ? 'today' : 'left'}</span>
   </button>
-    {open && <Sheet title="Cloud AI today" onClose={() => setOpen(false)}>
+    {open && <Dialog title="Cloud AI today" onClose={() => setOpen(false)}>
       <dl className="quota-list"><Tile name="Questions" note="Checks, hints, terms, solutions and aka" count={q.checks} /><Tile name="Writing" note="Courses, videos and practice problems" count={q.writes} /></dl>
       <p>Starts again at {reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, in about {hours} {hours === 1 ? 'hour' : 'hours'}. AI on your device, Ollama and your own keys use none of this. <a href="#/settings" onClick={() => setOpen(false)}>Use your own AI</a></p>
       {shared || gemini.length ? <section className="quota-shared"><h3>Free models</h3><p className="fine">Shared by everyone who uses akademiq.</p><dl className="quota-list">
         {gemini.map(g => <Bar key={g.model} name={g.model.replace(/^gemini:/, '')} used={g.used} limit={g.cap!} note={g.exact ? 'The real daily limit, as the model said when it ran out.' : 'Counted by akademiq against the limit in AI Studio.'} />)}
         {shared && <Bar name="OpenRouter" used={shared.used} limit={shared.limit} note="As reported by OpenRouter." />}</dl></section>
         : <p className="fine">The free models have limits of their own, which they do not tell. When they are busy, akademiq says so.</p>}
-    </Sheet>}</>
+    </Dialog>}</>
 }

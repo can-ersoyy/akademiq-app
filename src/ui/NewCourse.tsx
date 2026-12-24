@@ -8,9 +8,9 @@ import { syncSoon } from '../lib/sync'
 import type { Category } from '../lib/types'
 import { ACCEPT } from './Home'
 import { HomeButton } from './Main'
-import { Icon } from './bits'
 import { go } from './hooks'
 import { PickDetail, saveDetail, usualDetail } from './Length'
+import { Button, Check, Icon, IconButton, Meter, Notice } from './kit'
 
 const TYPES: [Category, string][] = [['lecture', 'Lecture'], ['exercise', 'Exercise sheet'], ['exam', 'Past exam'], ['solution', 'Solution'], ['hint', 'Solution hints'], ['supplement', 'Handout'], ['other', 'Other']]
 const mb = (n: number) => (n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
@@ -50,23 +50,23 @@ export function NewCourse({ onAccount }: { onAccount: () => void }) {
     <header className="bar"><HomeButton disabled={!!step} /></header>
     <form className="course-in narrow new" onSubmit={e => { e.preventDefault(); void create() }}>
       <h1>New course</h1>
-      {step ? <div role="status"><div className="meter"><i style={{ width: `${step.part * 100}%`, background: 'var(--blue)' }} /></div><p className="clip">{step.label}</p><p>Keep akademiq open until this finishes.</p></div> : <>
+      {step ? <div role="status"><Meter working percent={step.part * 100} /><p className="clip">{step.label}</p><p>Keep akademiq open until this finishes.</p></div> : <>
         <label>Course name<input required autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="For example Linear Algebra" /></label>
         <label>About this course<textarea rows={3} value={info} onChange={e => setInfo(e.target.value)} placeholder="Optional: topics, what the exam is like, what you find hard" /><small>AI takes this into account when it writes the course.</small></label>
         <label>Language<select value={lang} onChange={e => setLang(e.target.value as '')}><option value="">Same as the files</option><option value="de">German</option><option value="en">English</option></select></label>
         <section><h2>Files</h2>
-          <div className={'drop' + (over ? ' over' : '')} onDragLeave={() => setOver(false)}><p>Lectures, exercise sheets, solutions, past exams. PDFs and photos work best.</p><button type="button" onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Choose files</button></div>
+          <div className={'drop' + (over ? ' over' : '')} onDragLeave={() => setOver(false)}><p>Lectures, exercise sheets, solutions, past exams. PDFs and photos work best.</p><Button type="button" onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Choose files</Button></div>
           {files.length > 0 && <ul className="picked">{files.map((f, i) => <li key={f.file.name + f.file.size}><span>{f.file.name}<small>{mb(f.file.size)}</small></span>
             <select aria-label={`Type of ${f.file.name}`} value={f.type} onChange={e => setFiles(files.map((x, n) => (n === i ? { ...x, type: e.target.value as Category } : x)))}><option value="">{signedIn ? 'AI finds the type' : 'Type from the name'}</option>{TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-            <button type="button" className="icon" aria-label={`Remove ${f.file.name}`} onClick={() => setFiles(files.filter((_, n) => n !== i))}><Icon name="close" /></button></li>)}</ul>}
+            <IconButton label={`Remove ${f.file.name}`} icon="close" type="button" onClick={() => setFiles(files.filter((_, n) => n !== i))} /></li>)}</ul>}
           {files.length > 0 && <p className={size > free ? 'bad' : 'fine'}>{files.length} {files.length === 1 ? 'file' : 'files'}, {mb(size)}{room && room.limit.courses < 1000 ? `. You have ${mb(free)} left` : ''}.</p>}
           {!files.length && <p className="fine">You can also add files later.</p>}
         </section>
-        {signedIn ? <label className="tick"><input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} /><span>Write the course with AI: explain every topic and typeset all problems. The files are sent to the free AI models for this.</span></label> : <p>Sign in if you want AI to sort the files and write the course. <button type="button" className="text" onClick={onAccount}>Sign in</button></p>}
+        {signedIn ? <Check checked={write} onChange={e => setWrite(e.target.checked)}><span>Write the course with AI: explain every topic and typeset all problems. The files are sent to the free AI models for this.</span></Check> : <p>Sign in if you want AI to sort the files and write the course. <Button variant="text" type="button" onClick={onAccount}>Sign in</Button></p>}
         {signedIn && write && <PickDetail value={detail} onChange={setDetail} />}
-        {full && <p className="note">Your account has room for {room!.limit.courses} {room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to create another.</p>}
+        {full && <Notice as="p">Your account has room for {room!.limit.courses} {room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to create another.</Notice>}
         {error && <p className="bad" role="alert">{error}</p>}
-        <button className="main" disabled={full || size > free}>Create course</button></>}
+        <Button variant="primary" disabled={full || size > free}>Create course</Button></>}
     </form>
     <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={e => { add(e.target.files); e.target.value = '' }} />
   </main>
