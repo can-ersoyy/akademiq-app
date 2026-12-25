@@ -395,7 +395,7 @@ function Checks({ list, points, marker, exams }: { list: CheckRec[]; points: num
   const of = (x: CheckRec) => { const r = inPoints(x.score, points), m = x.exam && r.of === points ? exams.find(a => a.id === x.exam)?.marks[marker] : undefined; return m ? { ...r, got: m.points } : r }, r = of(c)
   return <div className="read">
     <div className="verdict">{r.of <= 10 && Number.isInteger(r.of) && <ScoreStrip score={r.got} of={r.of} big />}<div><p className="score">{r.got} of {r.of} points</p><Rich text={c.summary} /></div></div>
-    {c.marks?.length && !c.exam && <p className="fine">The marks of this check are drawn on your pages: red where something is wrong, green where it is right.</p>}
+    {c.marks?.length && !c.exam && <p className="fine">The notes of this check are written on your pages, at the line they are about: red with a cross where something is wrong, green with a tick where it is right.</p>}
     {c.good.length > 0 && <section><h3>What is good</h3><ul className="goods">{c.good.map((g, n) => <li key={n}><Rich inline text={g} /></li>)}</ul></section>}
     {c.wrong.length > 0 && <section><h3>What to fix</h3><ol className="wrongs">{c.wrong.map((w, n) => <li key={n}><Rich text={w.what} />{w.fix && <div className="fix"><Rich text={w.fix} /></div>}</li>)}</ol></section>}
     <p className="fine">{c.official ? 'Compared with the official solution.' : 'There is no official solution, so the AI judged on its own.'} AI feedback can be wrong. Model: {c.model}</p>

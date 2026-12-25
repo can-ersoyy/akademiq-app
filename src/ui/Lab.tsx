@@ -52,7 +52,7 @@ function Suggest({ runs }: { runs: Partial<Record<Rival, Run>> }) {
 }
 function Drawing({ kind, task, answer, ms, right }: { kind: Kind; task: string; answer: string; ms: number; right?: boolean }) {
   const v = read(kind, answer)
-  return <div className="drawing"><p><b>{task}</b></p>{v ? <Visual v={v} /> : <p className="bad">Could not be drawn.</p>}
+  return <div className="drawing"><p><b>{task}</b></p>{v ? <Visual v={v} simple /> : <p className="bad">Could not be drawn.</p>}
     <p className="fine">{v && right !== undefined && <span className={right ? 'good' : 'bad'}>{right ? 'Right. ' : 'Not right. '}</span>}{(ms / 1000).toFixed(1)} s</p>{(!v || right === false) && <details><summary>Answer of the AI</summary><pre>{answer || '(empty)'}</pre></details>}</div>
 }
 function Own({ busy }: { busy: boolean }) {

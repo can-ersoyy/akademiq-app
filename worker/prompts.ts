@@ -78,7 +78,7 @@ const FIGURE = `Figures: where a diagram, plot, circuit, drawing or photo is nee
 N is the image number. The four numbers are the box of the figure in that image, from 0 to 1000, measured from the top left. Make the box include all labels of the figure. Never use a figure for text, formulas or tables: write those out.`
 
 /** The same for every mode that may draw a plot. The text lives next to the code that reads the plots. */
-const PLOT_SPEC = `A plot draws functions of x, with sliders if it is interactive:
+const PLOT_SPEC = `A plot draws functions, curves, surfaces and data, with sliders if it is interactive:
 
 ${formatPlotPromptSpec()}`
 
@@ -101,7 +101,7 @@ A chart puts a few numbers next to their names, as bars. "unit" is optional. Use
 \`\`\`
 A diagram shows steps, parts, states or dependencies. 3 to 10 nodes with labels of 1 to 5 words. "strong" marks the one that matters most.
 
-Use a visual only where it shows something that is hard to say in words: the shape of a function, a comparison, a process, a structure. It must be correct and fit the text around it. Many topics need only one, some none. Labels and titles are plain text without LaTeX. The JSON must be valid.`
+Use a visual only where it shows something that is hard to say in words: the shape of a function, a landscape, a comparison, a process, a structure. It must be correct and fit the text around it. Many topics need only one, some none. Labels and titles are plain text without LaTeX. The JSON must be valid.`
 
 /** Blocks of text that the app shows in a look of their own. */
 const BLOCKS = `Some kinds of content stand in a block of their own, so that the student recognises them at once. The first line inside can be a title. Use exactly these forms, on their own lines between paragraphs:
@@ -184,12 +184,12 @@ ${a.exam ? '- This was written as a mock exam. Give points like a fair examiner,
 - If you cannot read something, say so instead of guessing.
 - score: 0 to ${a.exam ? a.points : 5} in steps of 0.5. ${a.exam ? a.points : 5} = complete and correct, 0 = nothing usable.
 - good: up to 4 short points. wrong: every real mistake, most important first, each with a concrete fix. Empty list if there are none.
-- marks: where the feedback belongs, drawn by hand on the student's pages. image: the number in the label of that image, like IMAGE 4: STUDENT'S WORK → 4. box: in that image, from top, from left, to bottom, to right, each 0 to 1000, a tight box around exactly the lines it is about. shape: "circle" around one line or result, "underline" beneath a line, "box" around a block of several lines. note: 2 to 6 words that can be read at a glance, in ${language}. kind: "wrong" for a mistake, "good" where the work earns its points. At most 8 marks, only where the feedback really points, none when everything is right. Give marks whenever the feedback points at a place in the work.
-- Refer to the place, for example "part b), second line".
-- Write in ${language}. Put all maths in LaTeX between $ signs.
+- marks: short notes in the margin, like a tutor writes them with a red pen. The strip at the left edge of the student's pages has blue badges with numbers, one for each written line, and a bar that shows how far the line reaches. They were printed there for you and are not part of the work. image: the number in the label of that image, like IMAGE 4: STUDENT'S WORK → 4. line: the number on the badge of the line that the note is about, for a mistake the line where it first happens. Read the badge, never count or guess. kind: "wrong" for a mistake, "good" where the work earns its points. note: 2 to 8 words in ${language} that say what is wrong and what is right instead, like "Sign error: should be -2x", or what was done well, like "Correct use of the chain rule". Never only "wrong" or "good". Plain text with signs like x², √, ≤, without LaTeX and $ signs. At most 8 marks and one for each line, mistakes first. Every mistake that can be seen in a line gets one. Pages without badges get none.
+- Refer to the place, for example "part b), second line". The student cannot see the badges, so never mention their numbers.
+- Write in ${language}. Put all maths in LaTeX between $ signs, except in the notes of marks.
 
 Answer with JSON only:
-{"score": number, "summary": "one or two sentences", "good": ["..."], "wrong": [{"what": "...", "fix": "..."}], "marks": [{"image": 1, "box": "100,200,150,320", "shape": "circle", "note": "sign wrong", "kind": "wrong"}]}`
+{"score": number, "summary": "one or two sentences", "good": ["..."], "wrong": [{"what": "...", "fix": "..."}], "marks": [{"image": 1, "line": 3, "kind": "wrong", "note": "Sign error: should be -2x"}]}`
 
   if (a.mode === 'hint') return `You are a patient university tutor. A student is stuck on the problem in the images and asks for one hint, not for the solution.
 The images below are labelled. ${SAFE}

@@ -267,6 +267,82 @@ describe('marks stay with their page', async () => {
   })
 })
 
+describe('written lines', async () => {
+  const { strokeLines, badgeSpots } = await import('../src/lib/lines'), { pinned } = await import('../src/lib/check'), page = { w: 1000, h: 1414 }
+  let n = 0
+  /** A stroke that fills a box, in page units. */
+  const S = (x0: number, y0: number, x1: number, y1: number, t = 'pen'): any => ({ id: String(n++), t, c: '#000', w: 3, p: [x0, y0, x1, y1, (x0 + x1) / 2, (y0 + y1) / 2].flatMap((v, i) => (i % 2 ? [v * 10, 50] : [v * 10])) })
+  const word = (x: number, y: number, count = 6, h = 24) => Array.from({ length: count }, (_, i) => S(x + i * 26, y + (i % 3) * 3, x + i * 26 + 18, y + h + (i % 2) * 4))
+  const units = (b: number[]) => [b[0] * 1.414, b[1], b[2] * 1.414, b[3]].map(Math.round)
+  it('are numbered from top to bottom, whatever was written first, each with the exact box of its ink', () => {
+    const l = strokeLines([...word(80, 300), ...word(60, 100), ...word(80, 200)], page)
+    expect(l.map(x => x.line)).toEqual([1, 2, 3])
+    expect(l.map(x => units(x.box))).toEqual([[100, 60, 128, 208], [200, 80, 228, 228], [300, 80, 328, 228]])
+  })
+  it('stay apart when they are close and a long tail reaches into the next one', () => {
+    const l = strokeLines([...word(60, 100), S(220, 105, 235, 155), ...word(60, 145), ...word(60, 190)], page)
+    expect(l).toHaveLength(3); expect(units(l[0].box)).toEqual([100, 60, 155, 235])
+  })
+  it('keep dots, minus signs, exponents and fractions with their line', () => {
+    const top = [...word(60, 100, 3), S(140, 114, 156, 115), S(160, 88, 170, 101), S(60, 90, 62, 92)]
+    const fraction = [...word(60, 230, 2), S(120, 243, 200, 244), S(130, 208, 150, 236), S(130, 250, 150, 278), S(160, 250, 180, 278)]
+    const l = strokeLines([...top, ...fraction, ...word(60, 340)], page)
+    expect(l).toHaveLength(3); expect(units(l[0].box).slice(0, 2)).toEqual([88, 60]); expect(units(l[1].box)).toEqual([208, 60, 278, 200])
+  })
+  it('an underlined result is no fraction', () => expect(strokeLines([...word(60, 100), S(60, 134, 210, 135), ...word(60, 150, 9), ...word(60, 200, 9)], page)).toHaveLength(3))
+  it('a bracket along several lines stretches none of them, and a sketch is one block', () => {
+    const l = strokeLines([...word(60, 100), ...word(60, 150), ...word(60, 200), S(40, 95, 48, 235), S(100, 400, 102, 700), S(90, 600, 500, 602), S(110, 420, 480, 690), ...word(480, 610, 1)], page)
+    expect(l.map(x => !!x.block)).toEqual([false, false, false, true]); expect(units(l[0].box)[2]).toBe(128); expect(units(l[3].box)).toEqual([400, 90, 700, 500])
+  })
+  it('a picture is a block, a highlighter only counts alone, and an empty page has none', () => {
+    expect(strokeLines([S(100, 100, 700, 900, 'image')], page)).toMatchObject([{ line: 1, block: true }])
+    expect(strokeLines([...word(60, 100), S(50, 90, 400, 180, 'marker')], page).map(l => units(l.box))).toEqual([[100, 60, 128, 208]])
+    expect(strokeLines([S(50, 100, 400, 105, 'marker')], page)).toHaveLength(1); expect(strokeLines([], page)).toEqual([]); expect(strokeLines([S(50, 100, 400, 100)], page)).toHaveLength(1)
+  })
+  it('are measured in the part of the page that the picture shows', () => {
+    const [l] = strokeLines([S(100, 800, 200, 820)], { w: 1000, h: 1000, y0: 0.75, y1: 1 }); expect(l.box).toEqual([200, 100, 280, 200])
+  })
+  it('the badges never cover each other and stay on the picture', () => {
+    expect(badgeSpots([100, 300], 40, 1000)).toEqual([100, 300])
+    for (const at of [[0, 5, 10], [990, 995, 1000], Array.from({ length: 60 }, (_, i) => i * 3)]) { const s = badgeSpots(at, 40, 1000), step = Math.min(40, 1000 / at.length); s.forEach((y, i) => { expect(y).toBeGreaterThanOrEqual(step / 2 - 1e-6); expect(y).toBeLessThanOrEqual(1000 - step / 2 + 1e-6); if (i) expect(y - s[i - 1]).toBeGreaterThanOrEqual(step - 1e-6) }) }
+  })
+  it('a mark goes to the exact box of its line, one without a line that exists is dropped, and old ones stay as they are', () => {
+    const strokes = [...word(80, 100), ...word(80, 200)], mine = [{ page: { ...page, key: 'w:q/1:0' }, strokes }], old = { image: 0, box: [1, 2, 3, 4] as [number, number, number, number], shape: 'circle' as const, note: 'old', kind: 'wrong' as const }
+    const out = pinned([{ image: 0, line: 2, note: 'here', kind: 'wrong' }, { image: 0, line: 3, note: 'gone', kind: 'wrong' }, { image: 4, line: 1, note: 'gone', kind: 'good' }, old], mine)
+    expect(out).toEqual([{ image: 0, line: 2, note: 'here', kind: 'wrong', shape: 'underline', box: strokeLines(strokes, page)[1].box, page: 'w:q/1:0', band: [0, 1] }, { ...old, page: 'w:q/1:0', band: [0, 1] }])
+  })
+})
+
+describe('the red pen', async () => {
+  const { penMarks, plainNote, wrapNote, markLine } = await import('../src/lib/marks')
+  type Mark = import('../src/lib/types').CheckMark
+  const page = { w: 1000, h: 1000 }, measure = (t: string, size: number) => t.length * size * 0.4
+  const at = (line: number, box: [number, number, number, number], note = 'Sign error: should be -2x', kind: 'good' | 'wrong' = 'wrong'): Mark => ({ image: 0, line, box, shape: 'underline', note, kind })
+  const hit = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+  it('underlines the line and writes beside it', () => {
+    const [m] = penMarks([at(1, [100, 100, 130, 400])], page, [[100, 100, 400, 130]], measure)
+    expect(m.lines).toHaveLength(1); for (const [x, y] of m.lines[0]) { expect(x).toBeGreaterThan(90); expect(x).toBeLessThan(410); expect(y).toBeGreaterThan(130); expect(y).toBeLessThan(142) }
+    expect(m.note!.rows).toEqual(['Sign error: should be -2x']); expect(m.note!.box[0]).toBeGreaterThan(400); expect(m.note!.box[1]).toBeLessThan(130)
+  })
+  it('keeps notes on the paper, off the writing and off each other', () => {
+    const boxes = [0, 1, 2, 3, 4, 5].map(i => [60 + i * 160, 60, 95 + i * 160, 960] as [number, number, number, number]), ink = boxes.map(b => [b[1], b[0], b[3], b[2]] as [number, number, number, number])
+    const notes = penMarks(boxes.map((b, i) => at(i + 1, b, 'A long note that says what is wrong here and what would be right instead')), page, ink, measure).map(m => m.note!.box)
+    notes.forEach((a, i) => { expect(a[0]).toBeGreaterThanOrEqual(0); expect(a[1]).toBeGreaterThanOrEqual(0); expect(a[2]).toBeLessThanOrEqual(1000); expect(a[3]).toBeLessThanOrEqual(1000); ink.forEach(b => expect(hit(a, b)).toBe(false)); notes.slice(i + 1).forEach(b => expect(hit(a, b)).toBe(false)) })
+  })
+  it('two notes at one line share its stroke, in red', () => {
+    const l = penMarks([at(1, [100, 100, 130, 400], 'fine', 'good'), at(1, [100, 100, 130, 400])], page, [], measure)
+    expect(l.map(m => m.lines.length)).toEqual([0, 1]); expect(hit(l[0].note!.box, l[1].note!.box)).toBe(false)
+  })
+  it('marks of older checks keep their shape', () => {
+    const old: Mark = { image: 0, box: [100, 100, 200, 400], shape: 'circle', note: 'sign', kind: 'wrong' }
+    const [m] = penMarks([old], page, [], measure); expect(m.lines[0]).toEqual(markLine(old)); expect(m.note!.rows).toEqual(['sign'])
+  })
+  it('writes formulas as plain signs and breaks long notes', () => {
+    expect(plainNote('Sign: $-2x^{2}$, not $\\frac{a+b}{2} \\leq \\sqrt{x}$')).toBe('Sign: -2x², not (a+b)/2 ≤ √x'); expect(plainNote('costs 5 a_1')).toBe('costs 5 a_1')
+    expect(wrapNote('one two three', 7, t => t.length)).toEqual(['one two', 'three']); expect(wrapNote('abcdefgh', 3, t => t.length)).toEqual(['abc', 'def', 'gh'])
+  })
+})
+
 describe('marks on the writing', async () => {
   const { markPath, markLine } = await import('../src/lib/marks')
   type CheckMark = import('../src/lib/types').CheckMark

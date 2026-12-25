@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
-import { evaluatePlot, plotDefaults, plotYRange, samplePlot, type Chart, type Diagram, type Plot, type Visual as Any } from '../lib/visuals'
+import { hueOf } from '../lib/plotfigure'
+import { evaluatePlot, isRich, plotDefaults, plotSeries, plotYRange, samplePlot, steps, type Chart, type Diagram, type Plot, type Visual as Any } from '../lib/visuals'
 import './visual.css'
+import { PlotlyPlot } from './PlotlyPlot'
 import { Button, Meter, Row } from './kit'
 
 // The first hues of the validated chart palette, in fixed order.
@@ -14,9 +16,10 @@ export function useWidth() {
   useEffect(() => { const ro = new ResizeObserver(() => setW(ref.current?.clientWidth ?? 0)); ro.observe(ref.current!); return () => ro.disconnect() }, [])
   return [ref, w] as const
 }
-export default function Visual({ v }: { v: Any }) {
+/** `simple`: always drawn as SVG, without Plotly. */
+export default function Visual({ v, simple = false }: { v: Any; simple?: boolean }) {
   // Another plot starts with its own sliders and all of its curves.
-  if (v.kind === 'plot') return <PlotFrame key={v.plot.curves.map(c => c.raw).join('|')} plot={v.plot} />
+  if (v.kind === 'plot') return <PlotFrame key={v.plot.curves.map(c => c.raw).join('|') + JSON.stringify([v.plot.parametric, v.plot.polar, v.plot.surface, v.plot.scatter])} plot={v.plot} simple={simple || !!v.plot.simple} />
   return <Figure v={v} />
 }
 function Figure({ v }: { v: Exclude<Any, { kind: 'plot' }> }) {
@@ -27,18 +30,19 @@ function Figure({ v }: { v: Exclude<Any, { kind: 'plot' }> }) {
 }
 
 /** The one frame of every plot: title, legend, drawing, and the controls of an interactive one. */
-function PlotFrame({ plot }: { plot: Plot }) {
+function PlotFrame({ plot, simple }: { plot: Plot; simple: boolean }) {
   const [ref, w] = useWidth(), [over, setOver] = useState<Record<string, number>>({}), [hidden, setHidden] = useState<number[]>([])
   const p = useMemo(() => (plot.vars ? evaluatePlot(plot, over) : plot), [plot, over])
   // The axis never gets smaller than with the default values, so that a slider visibly changes the curve.
   const base = useMemo(() => plotYRange(plot, samplePlot(plot).ys), [plot])
   const values = { ...plotDefaults(plot), ...over }
   const changed = !!plot.vars?.some(s => values[s.name] !== s.value)
+  const series = plotSeries(p), rich = isRich(p), svg = w > 0 && !rich && <PlotView p={p} w={w} base={base} hidden={hidden} />
   const toggle = (i: number) => setHidden(h => (h.includes(i) ? h.filter(j => j !== i) : [...h, i]))
   return <figure className="visual plot-frame">
     {p.title && <figcaption>{p.title}</figcaption>}
-    {(p.curves.length > 1 || p.curves.some(c => c.name)) && <div className="plot-legend">{p.curves.map((c, i) => <Button key={i} type="button" aria-pressed={!hidden.includes(i)} title={hidden.includes(i) ? 'Show this curve' : 'Hide this curve'} onClick={() => toggle(i)}><Swatch i={i} dash={c.dash} />{c.name || `Curve ${i + 1}`}</Button>)}</div>}
-    <div ref={ref}>{w > 0 && <PlotView p={p} w={w} base={base} hidden={hidden} />}</div>
+    {(series.length > 1 || series.some(c => c.name)) && <div className="plot-legend">{series.map((c, i) => <Button key={i} type="button" aria-pressed={!hidden.includes(i)} title={hidden.includes(i) ? 'Show this curve' : 'Hide this curve'} onClick={() => toggle(i)}><Swatch i={hueOf(p, i)} dash={c.dash} dots={c.dots} />{c.name || `Curve ${i + 1}`}</Button>)}</div>}
+    <div ref={ref}>{simple && !rich ? svg : w > 0 && <PlotlyPlot p={p} first={plot} w={w} hidden={hidden}>{svg || undefined}</PlotlyPlot>}</div>
     {plot.vars && <div className="plot-controls">
       {plot.vars.map(s => {
         const value = values[s.name]!, unit = s.unit ? (/^[%°]/.test(s.unit) ? s.unit : ` ${s.unit}`) : ''
@@ -51,8 +55,10 @@ function PlotFrame({ plot }: { plot: Plot }) {
     </div>}
   </figure>
 }
+// The same shapes as in lib/plotfigure.ts: circle, square, diamond and cross.
+const DOTS = ['M7 4a4 4 0 1 0 8 0a4 4 0 1 0-8 0', 'M7.5 .5h7v7h-7z', 'M11 0l4 4l-4 4l-4-4z', 'M9 0l2 2l2-2l2 2l-2 2l2 2l-2 2l-2-2l-2 2l-2-2l2-2l-2-2z']
 // The class lets a theme without colours tell the curves apart by their lines.
-export const Swatch = ({ i, dash }: { i: number; dash: boolean }) => <svg width="22" height="8" aria-hidden><line className={`c${i}`} x1="1" x2="21" y1="4" y2="4" stroke={HUES[i]} strokeWidth="2.5" strokeDasharray={dash ? '5 4' : undefined} /></svg>
+export const Swatch = ({ i, dash, dots }: { i: number; dash: boolean; dots?: boolean }) => <svg width="22" height="8" aria-hidden>{dots ? <path d={DOTS[i]} fill={HUES[i]} /> : <line className={`c${i}`} x1="1" x2="21" y1="4" y2="4" stroke={HUES[i]} strokeWidth="2.5" strokeDasharray={dash ? '5 4' : undefined} />}</svg>
 
 /** A few numbers that belong to names. */
 function ChartView({ c }: { c: Chart }) {
@@ -64,17 +70,20 @@ function ChartView({ c }: { c: Chart }) {
 
 const nice = (span: number, n: number) => { const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p }
 const ticks = (a: number, b: number, n: number) => { const s = nice(b - a, n), out: number[] = []; for (let t = Math.ceil(a / s - 1e-9) * s; t <= b + s * 1e-9; t += s) out.push(Math.abs(t) < s * 1e-9 ? 0 : t); return out }
+/** The marks of an axis. A logarithmic one has powers of ten, or evenly spaced values if it is short. */
+const marks = (r: [number, number], n: number, log?: boolean) => { if (!log) return ticks(...r, n); const a = Math.ceil(Math.log10(r[0]) - 1e-9), b = Math.floor(Math.log10(r[1]) + 1e-9), by = Math.max(1, Math.ceil((b - a + 1) / n)); return b > a ? steps([a, b], b - a).filter((_, i) => i % by === 0).map(e => 10 ** Math.round(e)) : ticks(...r, n) }
 const short = (n: number) => (n === 0 ? '0' : Math.abs(n) >= 1e5 || Math.abs(n) < 1e-3 ? n.toExponential(1) : String(Number(n.toPrecision(4))))
 
 export function PlotView({ p, w, base, hidden }: { p: Plot; w: number; base: [number, number]; hidden: number[] }) {
   const id = useId(), h = Math.round(Math.min(340, Math.max(210, w * 0.58))), N = 320, [at, setAt] = useState<number | null>(null)
   const { xs, ys } = useMemo(() => samplePlot(p, N), [p])
   const y = useMemo((): [number, number] => { const now = plotYRange(p, ys); return p.vars ? [Math.min(base[0], now[0]), Math.max(base[1], now[1])] : now }, [p, ys, base])
-  const yt = ticks(...y, 5), L = Math.max(...yt.map(t => short(t).length)) * 7 + 14, B = p.xlabel ? 44 : 26, T = p.ylabel ? 26 : 10, R = 12
-  const X = (v: number) => L + ((v - p.x[0]) / (p.x[1] - p.x[0])) * (w - L - R), Y = (v: number) => h - B - ((v - y[0]) / (y[1] - y[0])) * (h - B - T)
+  const yt = marks(y, 5, p.ylog), L = Math.max(...yt.map(t => short(t).length)) * 7 + 14, B = p.xlabel ? 44 : 26, T = p.ylabel ? 26 : 10, R = 12
+  const part = (v: number, [a, b]: [number, number], log?: boolean) => (log ? Math.log(v / a) / Math.log(b / a) : (v - a) / (b - a))
+  const X = (v: number) => L + part(v, p.x, p.xlog) * (w - L - R), Y = (v: number) => h - B - part(p.ylog && v <= 0 ? y[0] * 1e-9 : v, y, p.ylog) * (h - B - T)
   const spot = (i: number, v: number) => `${X(xs[i]!).toFixed(1)} ${Math.max(-2000, Math.min(4000, Y(v))).toFixed(1)}`
   /** The stretches of a curve that can be drawn in one piece: a gap or a pole ends one. */
-  const runs = (c: number[]) => { const out: number[][] = []; let run: number[] | null = null, last = 0; c.forEach((v, i) => { if (!Number.isFinite(v) || Math.abs(v) > 1e12) { run = null; return } const q = Y(v); if (!run || Math.abs(q - last) > (h - B - T) * 1.2) out.push(run = []); run.push(i); last = q }); return out }
+  const runs = (c: number[]) => { const out: number[][] = []; let run: number[] | null = null, last = 0; c.forEach((v, i) => { if (!Number.isFinite(v) || Math.abs(v) > 1e12 || (p.ylog && v <= 0)) { run = null; return } const q = Y(v); if (!run || Math.abs(q - last) > (h - B - T) * 1.2) out.push(run = []); run.push(i); last = q }); return out }
   const path = (c: number[]) => runs(c).map(r => 'M' + r.map(i => spot(i, c[i]!)).join('L')).join('')
   /** The shaded area of a curve, down to a height or across to another curve. */
   const area = (i: number) => {
@@ -92,7 +101,7 @@ export function PlotView({ p, w, base, hidden }: { p: Plot; w: number; base: [nu
     <svg width={w} height={h} role="img" tabIndex={0} aria-label={`Plot. ${p.title} ${p.curves.map(c => c.name).join(', ')}`} onPointerMove={move} onPointerDown={move} onPointerLeave={e => { if (e.pointerType === 'mouse') setAt(null) }} onKeyDown={key} onBlur={() => setAt(null)}>
       <defs><clipPath id={id}><rect x={L} y={T} width={Math.max(0, w - L - R)} height={Math.max(0, h - B - T)} /></clipPath></defs>
       {yt.map(t => <g key={t}>{(p.grid || t === 0) && <line x1={L} x2={w - R} y1={Y(t)} y2={Y(t)} stroke={t === 0 ? FAINT : LINE} />}<text x={L - 7} y={Y(t) + 4} textAnchor="end">{short(t)}</text></g>)}
-      {ticks(...p.x, Math.max(4, Math.floor(w / 90))).map(t => <g key={t}>{(p.grid || t === 0) && <line x1={X(t)} x2={X(t)} y1={T} y2={h - B} stroke={t === 0 ? FAINT : LINE} />}<line x1={X(t)} x2={X(t)} y1={h - B} y2={h - B + 4} stroke={FAINT} /><text x={X(t)} y={h - B + 18} textAnchor="middle">{short(t)}</text></g>)}
+      {marks(p.x, Math.max(4, Math.floor(w / 90)), p.xlog).map(t => <g key={t}>{(p.grid || t === 0) && <line x1={X(t)} x2={X(t)} y1={T} y2={h - B} stroke={t === 0 ? FAINT : LINE} />}<line x1={X(t)} x2={X(t)} y1={h - B} y2={h - B + 4} stroke={FAINT} /><text x={X(t)} y={h - B + 18} textAnchor="middle">{short(t)}</text></g>)}
       {p.xlabel && <text x={(L + w - R) / 2} y={h - 5} textAnchor="middle" className="axis">{p.xlabel}</text>}{p.ylabel && <text x={4} y={14} className="axis">{p.ylabel}</text>}
       <g clipPath={`url(#${CSS.escape(id)})`}>
         {shown.map(i => <path key={i} className="plot-shade" d={area(i)} fill={HUES[i]} />)}

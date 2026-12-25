@@ -33,8 +33,9 @@ const G = (v: unknown) => T(v).replace(/\s*\n\s*/g, ' ').trim()
 const TEXT = obj({ kind: pick(['text']), text: str('Markdown: paragraphs, headings, lists, tables. Maths in LaTeX between $ signs.') })
 const BOX = obj({ kind: pick(['proof', 'example', 'trick', 'deep', 'tip']), title: str('Short title. For a tip a label of 1 to 3 words, such as Shortcut.'), text: str('Markdown with LaTeX between $ signs') })
 const PLOT = obj({
-  kind: pick(['plot']), title: str(), from: num('left end of the x axis'), to: num('right end of the x axis'), xlabel: str(), ylabel: str(),
-  curves: list(obj({ f: str('formula of x'), name: str(), dash: yes(), fill: str('"0" shades down to y=0, another number down to that y, empty for no shade'), until: int('number of another curve, counted from 0, to shade the area between them. -1 for none') }), '1 to 4 curves'),
+  kind: pick(['plot']), title: str(), form: pick(['curves', 'parametric', 'polar', 'surface', 'contour', 'heatmap']), from: num('start of the x axis, or of t'), to: num('its end'), low: num('start of y if there is f(x,y), else 0'), high: num('its end'), xlabel: str(), ylabel: str(), zlabel: str(), xlog: yes(), ylog: yes(),
+  curves: list(obj({ f: str('formula: f(x), y(t), r(t) or f(x,y)'), x: str('x(t) if parametric, else empty'), name: str(), dash: yes(), fill: str('"0" shades down to y=0, another number down to that y, empty for no shade'), until: int('number of another curve, counted from 0, to shade the area between them. -1 for none') }), 'at most 4'),
+  data: list(obj({ x: str('numbers parted by commas'), y: str('as many numbers, or a formula of x'), name: str(), mode: pick(['markers', 'lines+markers', 'stem']) })),
   points: list(obj({ x: str('number or formula of the sliders'), y: str('number or formula'), name: str() })),
   lines: list(obj({ axis: pick(['x', 'y'], 'x: a vertical line at this x. y: a horizontal one.'), at: str('number or formula of the sliders'), name: str() })),
   sliders: list(obj({ name: str(), value: num(), min: num(), max: num(), step: num(), label: str(), unit: str() }), 'at most 3, empty if it does not move'),
@@ -48,6 +49,8 @@ const blocks = (figures: boolean, some: Schema[] = [TEXT, BOX, PLOT, DIAGRAM, CH
 const fence = (kind: string, body: string) => `\`\`\`${kind}\n${body}\n\`\`\``
 /** A number stays a number, anything else is a formula. */
 const place = (v: unknown) => { const n = N(v); return Number.isFinite(n) ? n : T(v) }
+/** Numbers parted by commas. A formula has commas only inside of brackets. */
+const numbers = (v: unknown) => T(v).replace(/^\s*\[|\]\s*$/g, '').split(/[,;]/).filter(s => s.trim()).map(place)
 export function writeBlock(b: O): string {
   // A fence inside of a block would end it.
   const text = T(b.text).trim(), inner = text.replace(/^([ \t]*)```/gm, '$1~~~')
@@ -56,10 +59,14 @@ export function writeBlock(b: O): string {
     case 'tip': return inner && fence('tip', `${T(b.title).trim() ? `**${G(b.title).replace(/[:*]+$/, '')}:** ` : ''}${inner}`)
     case 'proof': case 'example': case 'trick': case 'deep': return inner && fence(b.kind, `${G(b.title) ? `TITLE: ${G(b.title)}\n` : ''}${inner}`)
     case 'plot': {
-      const curves = L(b.curves).map(c => ({ f: T(c.f), name: T(c.name), ...(c.dash === true ? { dash: true } : {}), ...(T(c.fill).trim() && Number.isFinite(N(c.fill)) ? { fill: N(c.fill) || true } : {}), ...(N(c.until) >= 0 ? { to: N(c.until) } : {}) }))
+      const form = T(b.form) || 'curves', range = [b.from, b.to], drawn = L(b.curves), label = (c: O) => ({ name: T(c.name), ...(c.dash === true ? { dash: true } : {}) })
+      const curves = form === 'curves' ? drawn.map(c => ({ f: T(c.f), ...label(c), ...(T(c.fill).trim() && Number.isFinite(N(c.fill)) ? { fill: N(c.fill) || true } : {}), ...(N(c.until) >= 0 ? { to: N(c.until) } : {}) })) : []
+      const more = form === 'parametric' ? { parametric: drawn.map(c => ({ x: T(c.x), y: T(c.f), t: range, ...label(c) })) } : form === 'polar' ? { polar: drawn.map(c => ({ r: T(c.f), t: range, ...label(c) })) }
+        : form !== 'curves' ? { surface: { f: T(drawn[0]?.f), x: range, y: [b.low, b.high], mode: form, zlabel: T(b.zlabel) } } : {}
+      const scatter = L(b.data).map(d => { const x = numbers(d.x), y = numbers(d.y); return { x, y: /[a-z]/i.test(T(d.y)) && y.length !== x.length ? T(d.y) : y, name: T(d.name), mode: d.mode } })
       const vars = L(b.sliders).map(v => ({ name: T(v.name), value: v.value, min: v.min, max: v.max, ...(N(v.step) > 0 ? { step: v.step } : {}), ...(T(v.label) ? { label: v.label } : {}), ...(T(v.unit) ? { unit: v.unit } : {}) }))
-      return fence('plot', JSON.stringify({ title: T(b.title), x: [b.from, b.to], xlabel: T(b.xlabel), ylabel: T(b.ylabel), curves, points: L(b.points).map(p => ({ x: place(p.x), y: place(p.y), name: T(p.name) })), lines: L(b.lines).map(l => ({ [l.axis === 'y' ? 'y' : 'x']: place(l.at), name: T(l.name) })),
-        ...(vars.length ? { vars } : {}), ...(L(b.presets).length ? { presets: L(b.presets).map(p => ({ name: T(p.name), values: Object.fromEntries(L(p.values).map(v => [T(v.slider), v.value])) })) } : {}) }))
+      return fence('plot', JSON.stringify({ title: T(b.title), ...(form === 'curves' ? { x: range } : {}), xlabel: T(b.xlabel), ylabel: T(b.ylabel), curves, ...more, ...(scatter.length ? { scatter } : {}), points: L(b.points).map(p => ({ x: place(p.x), y: place(p.y), name: T(p.name) })), lines: L(b.lines).map(l => ({ [l.axis === 'y' ? 'y' : 'x']: place(l.at), name: T(l.name) })),
+        ...(b.xlog === true ? { xlog: true } : {}), ...(b.ylog === true ? { ylog: true } : {}), ...(vars.length ? { vars } : {}), ...(L(b.presets).length ? { presets: L(b.presets).map(p => ({ name: T(p.name), values: Object.fromEntries(L(p.values).map(v => [T(v.slider), v.value])) })) } : {}) }))
     }
     case 'diagram': return fence('diagram', JSON.stringify({ title: T(b.title), dir: b.dir, nodes: L(b.nodes).map(n => ({ id: T(n.id), label: T(n.label), ...(n.strong === true ? { strong: true } : {}) })), edges: L(b.edges).map(e => ({ from: T(e.from), to: T(e.to), ...(T(e.label) ? { label: e.label } : {}), ...(e.dash === true ? { dash: true } : {}) })) }))
     case 'chart': return fence('chart', JSON.stringify({ title: T(b.title), ...(T(b.unit) ? { unit: ' ' + T(b.unit).trim() } : {}), bars: L(b.bars) }))
@@ -80,9 +87,11 @@ const KINDS = `Content comes as a list of blocks, in the order in which it is re
 - text: ordinary paragraphs, headings, lists and tables. Put as much as belongs together into one block.
 - proof: a proof or derivation, every step with its reason. example: a concrete case, calculated completely. trick: a trick for calculating or remembering. deep: background beyond the lecture that can be skipped.
 - tip: helps to remember, to calculate faster, to check a result or to avoid a trap in an exam. Only tips that are specific to this topic.
-- plot: functions of x. "f" uses only x, the sliders, numbers, pi, e, + - * / ^, comparisons and these functions: sin cos tan exp ln log2 log10 sqrt abs max min tanh sigmoid relu step if(condition,a,b). Never "y =", never LaTeX. Up to 3 sliders make it interactive. The name of a slider is a word like mu, sigma, lr or a, never x, e, pi or a function, and the formulas and places may use it as a number.
+- plot: functions, curves, surfaces and data. Choose the form that shows the idea best, not always a curve of x. form "curves": f(x). "parametric": x(t) and y(t), for orbits, trajectories, phase portraits, ellipses. "polar": the radius r(t) at the angle t in radians. For one function f(x,y), such as a loss landscape, a saddle or a joint density: "surface" shows its shape in 3D, "contour" its level lines and minima, "heatmap" a strength over a plane.
+  Formulas use only their variables, the sliders, numbers, pi, e, + - * / ^, comparisons and these functions: sin cos tan exp ln log2 log10 sqrt abs max min tanh sigmoid relu step if(condition,a,b). Write every product with *, like x*y. Never "y =", never LaTeX. Up to 3 sliders make every form interactive. The name of a slider is a word like mu, sigma, lr or a, never x, y, t, e, pi or a function, and the formulas and places may use it as a number.
+  "data" are single points, alone or together with curves, usually empty: "markers" for samples or a regression, "stem" for a sequence, a sampled signal or a discrete distribution. Never invent data that looks like a real measurement: say in the title that it is an example. "xlog" and "ylog" make an axis logarithmic, for growth over many orders of magnitude, power laws or learning rates. Its range must be above 0.
 - diagram: steps, parts, states or dependencies, 3 to 10 nodes with labels of 1 to 5 words. chart: a few numbers next to their names, as bars, never values over time or of a formula.
-Use a visual only where it shows something that is hard to say in words: the shape of a function, a comparison, a process, a structure. It must be correct and fit the text around it. Labels and titles of visuals are plain text without LaTeX.`
+Use a visual only where it shows something that is hard to say in words: the shape of a function, a landscape, a comparison, a process, a structure. It must be correct and fit the text around it. Labels and titles of visuals are plain text without LaTeX.`
 const FIGURES = '- figure: a diagram, plot, circuit, drawing or photo cut out of an image. The box goes from 0 to 1000, measured from the top left, and includes all labels of the figure. Never use it for text, formulas or tables: write those out.'
 
 const SECTION: Record<string, string> = { IDEA: 'idea', EXPLANATION: 'explanation', FORMULAS: 'formulas', EXAMPLE: 'example', MISTAKES: 'mistakes', CARDS: 'cards' }
@@ -91,8 +100,8 @@ const SECTION: Record<string, string> = { IDEA: 'idea', EXPLANATION: 'explanatio
 export function shapeOf(a: Ask): Shape | null {
   const figures = a.labels.length > 0
   switch (a.mode) {
-    case 'check': return { name: 'check', ask: 'marks: an empty list if there are none. box has four numbers from 0 to 1000, parted by commas.', write: o => JSON.stringify(o),
-      schema: obj({ score: num(), summary: str('one or two sentences'), good: list(str()), wrong: list(obj({ what: str(), fix: str() })), marks: list(obj({ image: int(), box: str('top,left,bottom,right'), shape: pick(['circle', 'underline', 'box']), note: str(), kind: pick(['wrong', 'good']) })) }) }
+    case 'check': return { name: 'check', ask: 'marks: an empty list if there are none. line: the number on the badge beside that line.', write: o => JSON.stringify(o),
+      schema: obj({ score: num(), summary: str('one or two sentences'), good: list(str()), wrong: list(obj({ what: str(), fix: str() })), marks: list(obj({ image: int(), line: int('number on the badge'), kind: pick(['wrong', 'good']), note: str('short correction or praise') })) }) }
     case 'plan': return { name: 'plan', ask: 'existing: 0 for a new topic. To add material to an existing topic T3, set it to 3 and leave title and summary empty. summary: one sentence that says what the student can do afterwards. problems: codes like "P12". A topic can have several entries in pages.',
       schema: obj({ topics: list(obj({ existing: int(), title: str(), summary: str(), pages: PAGES('file'), problems: list(str()) })) }),
       write: o => L(o.topics).flatMap(t => [`TOPIC | ${N(t.existing) > 0 ? `T${N(t.existing)}` : `${F(t.title)} | ${F(t.summary)}`}`, ...pagesOf(t, 'file'), ...(Array.isArray(t.problems) && t.problems.length ? [`PROBLEMS | ${t.problems.map(T).join(', ')}`] : [])]).join('\n') }

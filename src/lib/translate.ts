@@ -33,7 +33,8 @@ export function mapText(text: string, f: Change): string {
     try {
       const o = JSON.parse(m[2]) as Record<string, any>
       for (const k of ['title', 'xlabel', 'ylabel']) if (k in o) o[k] = one(o[k], f)
-      for (const [list, k] of [['curves', 'name'], ['points', 'name'], ['lines', 'name'], ['nodes', 'label'], ['edges', 'label']]) if (Array.isArray(o[list])) for (const x of o[list]) if (x && k in x) x[k] = one(x[k], f)
+      if (o.surface && typeof o.surface === 'object' && 'zlabel' in o.surface) o.surface.zlabel = one(o.surface.zlabel, f)
+      for (const [list, k] of [['curves', 'name'], ['points', 'name'], ['lines', 'name'], ['parametric', 'name'], ['polar', 'name'], ['scatter', 'name'], ['nodes', 'label'], ['edges', 'label']]) if (Array.isArray(o[list])) for (const x of o[list]) if (x && k in x) x[k] = one(x[k], f)
       out.push(`\`\`\`${m[1]}\n${JSON.stringify(o)}\n\`\`\``)
     } catch { out.push(m[0]) }
   }

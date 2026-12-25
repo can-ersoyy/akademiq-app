@@ -78,7 +78,9 @@ export function read(kind: Kind, answer: string): Visual | null {
 /** The drawing as a block for a text. */
 export function block(kind: Kind, answer: string): string | null {
   if (!read(kind, answer)) return null
-  const o = JSON.parse(whole(answer.slice(answer.indexOf('{')))) as { curves?: { f: string }[] }
+  const o = JSON.parse(whole(answer.slice(answer.indexOf('{')))) as { curves?: { f: string }[]; simple?: boolean }
+  // Drawn without Plotly, so that it also works offline.
+  if (kind === 'plot') o.simple = true
   if (kind === 'plot') for (const c of o.curves!) c.f = named(c.f.replace(/\b(?:Math|np|numpy|math)\.(?=[a-z])/g, ''))
   return `\`\`\`${kind}\n${JSON.stringify(o)}\n\`\`\``
 }

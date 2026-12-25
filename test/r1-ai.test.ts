@@ -516,22 +516,26 @@ it('courses cannot be shared, and links from before lead nowhere', async () => {
 })
 
 describe('marks on the writing', () => {
-  it('survive only whole, on pages that were sent', async () => {
-    up = () => gem('{"score": 3, "summary": "ok", "marks": [{"image": 1, "box": "100,200,150,320", "shape": "circle", "note": "sign"}, {"image": 2, "box": "1,2,3,4", "note": "no page"}, {"image": 0, "box": "1,2,3,4", "note": "no image"}, {"image": 1, "box": "x,y", "note": "no box"}, {"image": 1, "box": "1,2,3,4", "note": ""}, {"image": 1, "box": "-5,200,150,1500", "note": "clamped", "kind": "good"}]}')
-    const r = (await post('ai', ask(), FRIEND)).body
-    expect(r.marks).toEqual([
-      { image: 0, box: [100, 200, 150, 320], shape: 'circle', note: 'sign', kind: 'wrong' },
-      { image: 0, box: [0, 200, 150, 1000], shape: 'box', note: 'clamped', kind: 'good' },
+  const LINED = "STUDENT'S WORK (check this), lines 1 to 4"
+  it('survive only whole, on pages that were sent and lines that were stamped', async () => {
+    up = () => gem(JSON.stringify({ score: 3, summary: 'ok', marks: [{ image: 1, line: 2, kind: 'wrong', note: 'Sign error: should be -2x' }, { image: 1, line: '4', kind: 'good', note: ' Nice   step ' }, { image: 2, line: 1, note: 'no page' }, { image: 0, line: 1, note: 'no image' }, { image: 1, line: 5, note: 'no line' }, { image: 1, line: 0, note: 'no line' }, { image: 1, line: 1.5, note: 'no line' }, { image: 1, box: '100,200,150,320', note: 'a guess' }, { image: 1, line: 1, note: '' }, { image: 1, line: 2, kind: 'wrong', note: 'Sign error: should be -2x' }] }))
+    expect((await post('ai', ask({ labels: [LINED] }), FRIEND)).body.marks).toEqual([
+      { image: 0, line: 2, note: 'Sign error: should be -2x', kind: 'wrong' },
+      { image: 0, line: 4, note: 'Nice step', kind: 'good' },
     ])
+  })
+  it('a page without stamped numbers, as an older app sends it, gets none', async () => {
+    up = () => gem('{"score": 3, "summary": "ok", "marks": [{"image": 1, "line": 1, "note": "x"}]}')
+    expect((await post('ai', ask(), FRIEND)).body.marks).toEqual([])
   })
   it('a check without places carries none', async () => {
     up = () => gem('{"score": 4, "summary": "ok"}')
     expect((await post('ai', ask(), FRIEND)).body.marks).toEqual([])
   })
-  it('the global image number of the label is understood', async () => {
-    const body = [JSON.stringify({ v: 3, mode: 'check', lang: 'en', title: 't', labels: ['PROBLEM STATEMENT', 'PROBLEM STATEMENT', "STUDENT'S WORK (check this)"] }), 'AAAA', 'AAAA', 'AAAA'].join('\n')
-    up = () => gem('{"score": 3, "summary": "ok", "marks": [{"image": 3, "box": "100,200,150,320", "note": "here"}]}')
-    expect((await post('ai', body, FRIEND)).body.marks).toEqual([{ image: 0, box: [100, 200, 150, 320], shape: 'box', note: 'here', kind: 'wrong' }])
+  it('the image number of the label counts, also where it could be the number of a page', async () => {
+    const body = [JSON.stringify({ v: 3, mode: 'check', lang: 'en', title: 't', labels: ['PROBLEM STATEMENT', LINED, LINED] }), 'AAAA', 'AAAA', 'AAAA'].join('\n')
+    up = () => gem(JSON.stringify({ score: 3, summary: 'ok', marks: [2, 3, 1].map(image => ({ image, line: 1, note: `n${image}` })) }))
+    expect((await post('ai', body, FRIEND)).body.marks.map((m: any) => [m.note, m.image])).toEqual([['n2', 0], ['n3', 1], ['n1', 0]])
   })
 })
 

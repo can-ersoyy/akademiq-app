@@ -3,7 +3,9 @@ import { backend } from './backend'
 import { load, flush, newId } from '../pen/ink'
 import { snapshot, type PageSpec } from '../pen/surface'
 import { answerOf, isPractice, regionOf, type Problem } from './course'
-import type { AiSolutionRec, CheckMark, CheckRec, CourseRec, FileRec, Stroke } from './types'
+import { strokeLines, type InkLine } from './lines'
+import { workLabel } from './answers'
+import type { AiMark, AiSolutionRec, CheckMark, CheckRec, CourseRec, FileRec, Stroke } from './types'
 import { syncSoon } from './sync'
 import { typedText } from './typed'
 import { askLocal, type By } from './local'
@@ -74,18 +76,27 @@ export async function shots(pages: PageSpec[], max: number) { const out: string[
 /** Sends written pages and the typed answer to the AI. With `exam`, the score is in points of the exam and missing parts count. */
 export async function askCheck(course: CourseRec, p: Problem, mine: { page: PageSpec; strokes: Stroke[] }[], solution: FileRec | null, exam?: number, typed = '') {
   const problem = await shots(await regionOf(p.file, p.index), 6), solved = await officialShots(p, solution)
-  const pages: string[] = []
-  for (const m of mine.slice(0, 10)) pages.push(await snapshot(m.page, m.strokes))
+  // Each written line gets its number beside it, on the picture for the AI only. The answer names the number, not a place.
+  const pages: string[] = [], sent = mine.slice(0, 10).map(m => ({ ...m, lines: strokeLines(m.strokes, m.page) }))
+  for (const m of sent) pages.push(await snapshot(m.page, m.strokes, 1200, m.lines))
   const r = await backend.ai({
     mode: 'check', lang: answerLang(course), title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, typed: typed || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
-    hasSolution: !!solved.images.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK (check this)")],
+    hasSolution: !!solved.images.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...sent.map(m => workLabel(m.lines.length))],
   }, [...problem, ...solved.images, ...pages])
-  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length, marks: pinned(r.marks, mine) } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official' | 'marks'>
+  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length, marks: pinned(r.marks, sent) } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official' | 'marks'>
 }
 
-/** Keeps every mark with the page it was drawn on, so that it stays there however the pages change later. */
-export function pinned(marks: CheckMark[] | undefined, mine: { page: PageSpec }[]): CheckMark[] | undefined {
-  return marks?.map(m => { const at = mine[m.image]?.page; return at ? { ...m, page: at.key, band: [at.y0 ?? 0, at.y1 ?? 1] as [number, number] } : m })
+/** Keeps every mark with the page it was drawn on, so that it stays there however the pages change later. A line number becomes the exact box of that line's ink. */
+export function pinned(marks: AiMark[] | undefined, mine: { page: PageSpec; strokes?: Stroke[]; lines?: InkLine[] }[]): CheckMark[] | undefined {
+  const found = new Map<number, InkLine[]>()
+  const linesOf = (i: number) => { const m = mine[i], l = found.get(i) ?? m?.lines ?? (m?.strokes ? strokeLines(m.strokes, m.page) : []); found.set(i, l); return l }
+  return marks?.flatMap((m): CheckMark[] => {
+    const at = mine[m.image]?.page, place = at ? { page: at.key, band: [at.y0 ?? 0, at.y1 ?? 1] as [number, number] } : {}
+    if (m.line === undefined) return m.box ? [{ ...m, box: m.box, shape: m.shape ?? 'box', ...place }] : []
+    // No such line: better no mark than one in an empty place.
+    const l = linesOf(m.image).find(l => l.line === m.line)
+    return l ? [{ ...m, box: l.box, shape: l.block ? 'box' : 'underline', ...place }] : []
+  })
 }
 
 export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<CheckRec> {

@@ -6,8 +6,9 @@ import { change, densify, eraseFrom, layInk, load, newId, outline, paintStroke, 
 import { FAR, isResting, PALM, tooWide, TRAVEL, underHand } from './palm'
 import { PressWatch } from './press'
 import { onTools, tools } from './tools'
-import { boxOf, lassoed, moved, recognise, scaled, shapePoints, straighten } from './shapes'
-import { markLine } from '../lib/marks'
+import { box, boxOf, lassoed, moved, recognise, scaled, shapePoints, straighten } from './shapes'
+import { penMarks, plainNote, type Area, type PenMark } from '../lib/marks'
+import { badgeSpots, type InkLine } from '../lib/lines'
 import { onPicture, picturesReady } from './pictures'
 
 export interface PageSpec {
@@ -89,6 +90,8 @@ export class Surface {
   private dragSel: { id: number; type: string; page: Page; origin: Stroke[]; from: { x: number; y: number }; dx: number; dy: number; /** Pulled at its corner: how much larger it gets, and the box it had. */ grow?: { f: number; box: [number, number, number, number] } } | null = null
   /** The marks of the newest check, drawn on the paper itself. Each mark names its page and crop, and is placed when drawn. */
   private overlay: { key: string; band?: [number, number]; mark: CheckMark }[] = []
+  /** Where the notes of a page found room. They stay there while the student goes on writing. */
+  private notes = new WeakMap<Page, PenMark[]>()
 
   constructor(private host: HTMLElement, private courseId: string, private cb: { history?: (undo: boolean, redo: boolean) => void; wrote?: (pageKey: string) => void; focus?: () => void; zoom?: (percent: number) => void; selection?: (n: number) => void } = {}) {
     host.classList.add('surface')
@@ -277,22 +280,46 @@ export class Surface {
       const x0 = -v.x / (v.k * p.s), x1 = x0 + this.size.w / (v.k * p.s)
       // Pictures lie under the writing, whenever they were added.
       for (const under of [true, false]) for (const s of p.strokes) { if ((s.t === 'image') !== under) continue; const b = shapeOf(s); if (b.y1 > y0 && b.y0 < y1 && b.x1 > x0 && b.x0 < x1) paintStroke(c, s, b.path) }
-      // The marks of the check, over the writing: one line each, with its note beside where it begins.
-      const band = [p.y0 ?? 0, p.y1 ?? 1] as [number, number], u = p.w / 1000
-      for (const o of this.overlay) {
-        if (o.key !== p.key || (o.band && (Math.abs(o.band[0] - band[0]) > 1e-6 || Math.abs(o.band[1] - band[1]) > 1e-6))) continue
-        const at = (x: number, y: number): [number, number] => [x / 1000 * p.w, (band[0] + (y / 1000) * (band[1] - band[0])) * p.h]
-        const L = markLine(o.mark).map(([x, y]) => at(x, y))
-        c.strokeStyle = c.fillStyle = o.mark.kind === 'good' ? '#2c8a4b' : '#d43c2a'
-        c.lineWidth = 2.6 * u; c.lineCap = 'round'; c.lineJoin = 'round'
-        c.beginPath(); L.forEach(([x, y], i) => { if (i) c.lineTo(x, y); else c.moveTo(x, y) }); c.stroke()
-        if (o.mark.note) { const [nx, ny] = L[0], t = o.mark.note.length > 28 ? o.mark.note.slice(0, 27) + '…' : o.mark.note, ty = Math.max(ny - 14 * u, band[0] * p.h + 30 * u)
-          c.font = `600 ${24 * u}px system-ui, sans-serif`; c.lineWidth = 5 * u; c.strokeStyle = '#fff'; c.strokeText(t, nx, ty); c.fillText(t, nx, ty) }
-      }
+      this.drawNotes(c, p)
       c.restore()
     }
     // The highlight of the selection is on the other layer and has to move with the view.
     if (this.sel && !this.dragSel && !this.lasso && !this.stroke && !this.eraser) { this.clearLive(); this.drawSel() }
+  }
+  /** The marks of the check, over the writing: a stroke at the line, and the note in the hand of a tutor. */
+  private drawNotes(c: CanvasRenderingContext2D, p: Page) {
+    const top = p.y0 ?? 0, end = p.y1 ?? 1, u = p.w / 1000, font = (size: number) => `600 ${size}px Hand, cursive`
+    let notes = this.notes.get(p)
+    if (!notes) {
+      const mine = this.overlay.filter(o => o.key === p.key && (!o.band || (Math.abs(o.band[0] - top) < 1e-6 && Math.abs(o.band[1] - end) < 1e-6))).map(o => o.mark)
+      if (!mine.length) return
+      const h = (end - top) * p.h, ink = p.strokes.filter(s => s.t !== 'marker').map((s): Area => { const b = box(s); return [b[0] / 10, b[1] / 10 - top * p.h, b[2] / 10, b[3] / 10 - top * p.h] }).filter(b => b[3] > 0 && b[1] < h)
+      c.save()
+      notes = penMarks(mine, { w: p.w, h }, ink, (t, size) => { c.font = font(size); return c.measureText(t).width })
+      c.restore()
+      // Before the writing is loaded there is nothing to keep clear of.
+      if (p.strokes.length) this.notes.set(p, notes)
+    }
+    c.save(); c.translate(0, top * p.h); c.lineCap = 'round'; c.lineJoin = 'round'; c.textBaseline = 'middle'
+    const line = (l: [number, number][], width: number) => {
+      c.lineWidth = width; c.beginPath(); c.moveTo(...l[0])
+      for (let i = 1; i < l.length - 1; i++) c.quadraticCurveTo(...l[i], (l[i][0] + l[i + 1][0]) / 2, (l[i][1] + l[i + 1][1]) / 2)
+      c.lineTo(...l[l.length - 1]); c.stroke()
+    }
+    for (const m of notes) {
+      c.strokeStyle = c.fillStyle = m.kind === 'good' ? '#23803f' : '#d0301f'
+      m.lines.forEach((l, i) => line(l, (i ? 1.6 : 3.2) * u))
+    }
+    // All text comes after all strokes, with a border of paper around it, so it can be read over ruled lines too.
+    for (const { note: n, kind } of notes) if (n) {
+      c.font = font(n.size); c.fillStyle = kind === 'good' ? '#23803f' : '#d0301f'
+      const row = (i: number) => n.box[1] + 2 * u + (i + 0.5) * n.lead
+      c.strokeStyle = '#fff'; for (const l of n.sign) line(l, 9 * u)
+      c.lineWidth = 7 * u; n.rows.forEach((t, i) => c.strokeText(t, n.x, row(i)))
+      n.rows.forEach((t, i) => c.fillText(t, n.x, row(i)))
+      c.strokeStyle = c.fillStyle; for (const l of n.sign) line(l, 3.2 * u)
+    }
+    c.restore()
   }
   private paper(c: CanvasRenderingContext2D, p: Page) {
     const kind = tools().paper
@@ -759,8 +786,13 @@ export class Surface {
 
   /** The marks of the newest check, drawn on the paper itself. Each mark names the page it belongs to. */
   setOverlay(items: { key: string; band?: [number, number]; mark: CheckMark }[] | null) {
-    this.overlay = items ?? []
+    const next = items ?? [], was = this.overlay
+    // Writing on gives a new list with the same marks: the notes must not jump then.
+    if (next.length === was.length && next.every((o, i) => o.mark === was[i].mark && o.key === was[i].key && o.band?.[0] === was[i].band?.[0] && o.band?.[1] === was[i].band?.[1])) return
+    this.overlay = next; this.notes = new WeakMap()
     this.redraw()
+    // A canvas does not wait for a font. The width of the notes depends on it, so they are placed again once it is there.
+    if (next.length) void document.fonts?.load('600 36px Hand', next.map(o => plainNote(o.mark.note)).join(' ')).then(() => { if (!this.dead && this.overlay === next) { this.notes = new WeakMap(); this.redraw() } }, () => {})
   }
 
   private touchDown(e: PointerEvent, x: number, y: number, now: number) {
@@ -826,19 +858,38 @@ export class Surface {
   }
 }
 
-/** Draws one page region with its ink into a JPEG, for the AI check. */
-export async function snapshot(p: PageSpec, strokes: Stroke[], width = 1200): Promise<string> {
+/** Draws one page region with its ink into a JPEG, for the AI. With `lines`, a strip at the left has the number of each written line. */
+export async function snapshot(p: PageSpec, strokes: Stroke[], width = 1200, lines: InkLine[] = []): Promise<string> {
   await picturesReady(strokes)
-  const y0 = p.y0 ?? 0, y1 = p.y1 ?? 1, scale = width / p.w
-  const cv = document.createElement('canvas')
-  cv.width = width; cv.height = Math.max(1, Math.round((y1 - y0) * p.h * scale))
-  const c = cv.getContext('2d')!
-  c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height)
+  const y0 = p.y0 ?? 0, y1 = p.y1 ?? 1, scale = width / p.w, strip = lines.length ? 76 : 0
+  const page = document.createElement('canvas')
+  page.width = width; page.height = Math.max(1, Math.round((y1 - y0) * p.h * scale))
+  const c = page.getContext('2d')!
+  c.fillStyle = '#fff'; c.fillRect(0, 0, page.width, page.height)
   if (p.pdf) {
-    const page = await (await pdfOf(p.pdf.sha)).getPage(p.pdf.page)
-    await page.render({ canvas: cv, viewport: page.getViewport({ scale, offsetY: -y0 * p.h * scale }) }).promise
+    const pdf = await (await pdfOf(p.pdf.sha)).getPage(p.pdf.page)
+    await pdf.render({ canvas: page, viewport: pdf.getViewport({ scale, offsetY: -y0 * p.h * scale }) }).promise
   }
   c.setTransform(scale, 0, 0, scale, 0, -y0 * p.h * scale)
   for (const under of [true, false]) for (const s of strokes) if ((s.t === 'image') === under) paintStroke(c, s)
-  return cv.toDataURL('image/jpeg', 0.82).split(',')[1]
+  return (strip ? stamped(page, lines, strip) : page).toDataURL('image/jpeg', 0.82).split(',')[1]
+}
+/** The numbers stand beside the page and not on it, so they never cover writing that begins at the edge. */
+function stamped(page: HTMLCanvasElement, lines: InkLine[], strip: number) {
+  const cv = document.createElement('canvas'), c = cv.getContext('2d')!, H = page.height
+  cv.width = page.width + strip; cv.height = H
+  c.fillStyle = '#e8ecfb'; c.fillRect(0, 0, strip, H); c.drawImage(page, strip, 0)
+  const px = (v: number) => (v / 1000) * H, step = Math.min(38, H / lines.length)
+  const spots = badgeSpots(lines.map(l => (l.block ? px(l.box[0]) + step / 2 : px((l.box[0] + l.box[2]) / 2))), step, H), r = Math.min(17, step / 2)
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineCap = 'round'
+  lines.forEach((l, i) => {
+    const a = px(l.box[0]), b = Math.max(a + 6, px(l.box[2]))
+    c.strokeStyle = c.fillStyle = '#1a319f'
+    c.lineWidth = 4; c.beginPath(); c.moveTo(strip - 8, a + 2); c.lineTo(strip - 8, b - 2); c.stroke()
+    // A badge that had to give way still shows which bar is its own.
+    c.lineWidth = 2; c.beginPath(); c.moveTo(28 + r, spots[i]); c.lineTo(strip - 8, Math.min(b, Math.max(a, spots[i]))); c.stroke()
+    c.beginPath(); c.arc(28, spots[i], Math.max(6, r), 0, 7); c.fill()
+    c.fillStyle = '#fff'; c.font = `700 ${Math.max(9, r * 1.35)}px system-ui, sans-serif`; c.fillText(String(l.line), 28, spots[i] + 1)
+  })
+  return cv
 }

@@ -112,7 +112,27 @@
 .visual .plot-presets .plot-reset {
   margin-left: auto;
 }
+/* The drawing of Plotly. Until it is there, the same place shows the drawing in SVG or a short note. */
+.visual .plotly-box {
+  position: relative;
+}
+.visual .plotly-in {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.visual .plotly-wait {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.5rem;
+  height: 100%;
+  color: var(--soft);
+  text-align: center;
+}
 @media print {
+  .visual .modebar-container {
+    display: none;
+  }
   .visual .plot-controls,
   .visual .plot-readout {
     display: none;

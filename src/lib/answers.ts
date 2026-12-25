@@ -51,24 +51,30 @@ export function readJson(text: string): Record<string, unknown> {
   try { return JSON.parse(fixed) as Record<string, unknown> } catch { return JSON.parse(fixed.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, s) => s ?? '')) as Record<string, unknown> }
 }
 
+const LINES = /\blines 1 to (\d+)/
+/** The label of a written page. The AI reads the number of its lines there, and so does `clean`. */
+export const workLabel = (lines: number) => `STUDENT'S WORK (check this)${lines ? `, lines 1 to ${lines}` : ''}`
+const shorten = (s: string, most: number) => (s.length <= most ? s : s.slice(0, most - 1).replace(/\s+\S*$/, '') + '…')
+
 export function clean(text: string, max = 5, labels: string[] = []) {
   const raw = readJson(text)
   const str = (v: unknown) => (typeof v === 'string' ? v : '').slice(0, 3000)
   const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
   const score = typeof raw.score === 'number' || typeof raw.score === 'string' ? Number(raw.score) : NaN
   if (!Number.isFinite(score)) throw new Error('no score in the answer')
-  // The places of the feedback, drawn by hand. Only marks on pages that were sent survive, and only whole ones.
-  // The model may count the image among the work pages alone, or give the number that stands in its label over all images. Both are accepted.
+  // The places of the feedback: the number of a written line, as it is stamped beside the writing. The label of an image says
+  // how many it has ("lines 1 to 7"), so a line that does not exist is dropped, and so is every mark without a number.
+  // The image is the number in its label over all images. Some models count the pages of the work alone: accepted if it can mean nothing else.
+  const work = labels.flatMap((l, i) => (/WORK/.test(l) ? [i] : [])), seen = new Set<string>()
   const marks = arr(raw.marks).flatMap(m => {
-    const o = (m ?? {}) as { image?: unknown; box?: unknown; shape?: unknown; note?: unknown; kind?: unknown }
-    const image = Math.round(Number(o.image)), b = String(o.box ?? '').split(',').map(n => Number(n)), note = str(o.note).slice(0, 60)
-    const shape = o.shape === 'circle' || o.shape === 'underline' ? o.shape : 'box'
-    const work = labels.filter(l => /WORK/.test(l)).length
-    const global = /WORK/.test(labels[image - 1] ?? '') ? labels.slice(0, image - 1).filter(l => /WORK/.test(l)).length : -1
-    const index = image >= 1 && image <= work ? image - 1 : global
-    if (!(index >= 0) || b.length !== 4 || b.some(n => !Number.isFinite(n)) || !note) return []
-    const box = b.map(n => Math.round(Math.min(1000, Math.max(0, n)))) as [number, number, number, number]
-    return [{ image: index, box, shape, note, kind: o.kind === 'good' ? 'good' : 'wrong' }]
+    const o = (m ?? {}) as { image?: unknown; line?: unknown; note?: unknown; kind?: unknown }
+    const n = Math.round(Number(o.image)), line = Number(o.line), note = shorten(str(o.note).replace(/\s+/g, ' ').trim(), 90)
+    const image = work.includes(n - 1) ? work.indexOf(n - 1) : n >= 1 && n <= work.length ? n - 1 : -1
+    if (image < 0 || !note || !Number.isInteger(line) || line < 1 || line > Number(LINES.exec(labels[work[image]])?.[1] ?? 0)) return []
+    const kind: 'good' | 'wrong' = o.kind === 'good' ? 'good' : 'wrong', same = `${image}/${line}/${kind}/${note}`
+    if (seen.has(same)) return []
+    seen.add(same)
+    return [{ image, line, note, kind }]
   }).slice(0, 8)
   return {
     score: Math.round(Math.min(max, Math.max(0, score)) * 2) / 2, summary: str(raw.summary),

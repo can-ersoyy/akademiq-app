@@ -23,10 +23,11 @@ export default defineConfig({
     },
     workbox: {
       importScripts: ['/heal.js'],
-      globIgnores: ['heal.js', 'py/**', 'static/notebook.worker-*.js', 'static/local.worker-*.js', 'static/bit.worker-*.js', 'static/ort-wasm-*.wasm'],
-      // Large and only for those who turn on the AI on their device, or let it hear.
+      globIgnores: ['heal.js', 'py/**', 'static/notebook.worker-*.js', 'static/local.worker-*.js', 'static/bit.worker-*.js', 'static/plotly*.js', 'static/ort-wasm-*.wasm'],
+      // Large and only for those who turn on the AI on their device, let it hear, or open a plot. Stored on first use.
       runtimeCaching: [
         { urlPattern: /\/static\/local\.worker-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-local', expiration: { maxEntries: 1 } } },
+        { urlPattern: /\/static\/plotly[^/]*\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-plotly', expiration: { maxEntries: 1 } } },
         { urlPattern: /\/py\/[^/]+\/[^/]+$|\/static\/notebook\.worker-[^/]+\.js$|^https:\/\/cdn\.jsdelivr\.net\/pyodide\/|^https:\/\/files\.pythonhosted\.org\//, handler: 'CacheFirst', options: { cacheName: 'akademiq-python', expiration: { maxEntries: 90 } } },
         { urlPattern: /\/static\/ort-wasm-[^/]+\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-speech', expiration: { maxEntries: 2 } } },
       ],
