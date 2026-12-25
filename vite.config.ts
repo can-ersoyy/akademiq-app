@@ -23,9 +23,11 @@ export default defineConfig({
     },
     workbox: {
       importScripts: ['/heal.js'],
-      globIgnores: ['heal.js', 'py/**', 'static/notebook.worker-*.js', 'static/local.worker-*.js', 'static/bit.worker-*.js', 'static/ort-wasm-*.wasm'],
+      globIgnores: ['heal.js', 'py/**', 'static/notebook.worker-*.js', 'static/local.worker-*.js', 'static/bit.worker-*.js', 'static/ort-wasm-*.wasm', 'static/lexend-*.woff2', 'static/source-serif-4-*.woff2'],
       // Large and only for those who turn on the AI on their device, or let it hear.
       runtimeCaching: [
+        // The letters of the studio design: only for those who choose it.
+        { urlPattern: /\/static\/(?:lexend|source-serif-4)-[^/]+\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-letters', expiration: { maxEntries: 24 } } },
         { urlPattern: /\/static\/local\.worker-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-local', expiration: { maxEntries: 1 } } },
         { urlPattern: /\/py\/[^/]+\/[^/]+$|\/static\/notebook\.worker-[^/]+\.js$|^https:\/\/cdn\.jsdelivr\.net\/pyodide\/|^https:\/\/files\.pythonhosted\.org\//, handler: 'CacheFirst', options: { cacheName: 'akademiq-python', expiration: { maxEntries: 90 } } },
         { urlPattern: /\/static\/ort-wasm-[^/]+\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'akademiq-speech', expiration: { maxEntries: 2 } } },

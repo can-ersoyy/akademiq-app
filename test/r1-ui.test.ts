@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileRec, Marker, Topic } from '../src/lib/types'
 
@@ -324,6 +325,34 @@ describe('easier reading', async () => {
     setLook({ easier: true }); expect(document.documentElement.dataset.read).toBe('easier')
     setLook({ easier: false }); expect(document.documentElement.dataset.read).toBe('normal')
     expect(JSON.parse(localStorage.getItem('akademiq-theme')!).easier).toBe(false)
+  })
+})
+
+describe('the two designs', async () => {
+  const { setLook, DESIGNS } = await import('../src/lib/theme'), css = readFileSync('src/styles/studio.css', 'utf8'), boot = readFileSync('public/boot.js', 'utf8'), root = document.documentElement
+  it('starts with the classic one, and changes at once without touching the colours', () => {
+    expect(root.dataset.look).toBe('classic')
+    const theme = root.dataset.theme
+    setLook({ design: 'studio' }); expect(root.dataset.look).toBe('studio'); expect(root.dataset.theme).toBe(theme)
+    expect(JSON.parse(localStorage.getItem('akademiq-theme')!).design).toBe('studio')
+    setLook({ design: 'classic' }); expect(root.dataset.look).toBe('classic')
+  })
+  it('is there before anything is drawn, and a value nobody knows means classic', () => {
+    const begin = boot.slice(boot.indexOf('try { var look'), boot.indexOf('var seen'))
+    for (const [stored, want] of [['{"theme":"dark","design":"studio"}', 'studio'], ['{"theme":"dark"}', 'classic'], ['{"design":"other"}', 'classic']]) {
+      localStorage.setItem('akademiq-theme', stored); new Function(begin)(); expect(root.dataset.look).toBe(want)
+    }
+    expect(Object.keys(DESIGNS)).toEqual(['classic', 'studio']); setLook({ design: 'classic' })
+  })
+  it('keeps every rule of studio to itself', () => {
+    const flat = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    let depth = 0, media = 0
+    for (const m of flat.matchAll(/([^{};]*)([{};])/g)) {
+      const head = m[1].trim()
+      if (m[2] === '{') { if (depth === media) { if (/^@media/.test(head)) media++; else if (!/^@keyframes studio-/.test(head)) expect(head).toMatch(/^(:where\()?:root\[data-look="studio"\]/) } depth++ }
+      if (m[2] === '}') { depth--; if (depth < media) media = depth }
+    }
+    expect(depth).toBe(0)
   })
 })
 

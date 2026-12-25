@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { moved, saveOrder } from '../lib/order'
+import { huesOf, moved, saveOrder } from '../lib/order'
 import type { CourseRec } from '../lib/types'
 import { languageName } from '../lib/languages'
 import { Icon, IconButton, Meter } from './kit'
@@ -25,6 +25,8 @@ export function CourseGrid({ list, onMenu }: { list: CourseCard[]; onMenu: (cour
   useEffect(() => () => stop.current?.(), [])
   useLayoutEffect(() => { if (focus.current) { ul.current?.querySelector<HTMLElement>(`[data-grab="${CSS.escape(focus.current)}"]`)?.focus(); focus.current = '' } })
   const cards = own ? [...list].sort((a, b) => own.indexOf(a.course.id) - own.indexOf(b.course.id)) : list
+
+  const hues = huesOf(list.map(c => c.course))
 
   function place(from: number, to: number) {
     if (from === to || to < 0 || to >= cards.length) return
@@ -65,7 +67,7 @@ export function CourseGrid({ list, onMenu }: { list: CourseCard[]; onMenu: (cour
     const a = boxes.current[i], b = boxes.current[to]
     return a && b ? { transform: `translate(${b.x - a.x}px,${b.y - a.y}px)` } : undefined
   }
-  return <ul className={'courses' + (drag ? ' moving' : '')} ref={ul}>{cards.map(({ title, course, all, done, exams, sheets, topics }, i) => <li key={course.id} className={(drag?.from === i ? 'held' : '') + (cards.length > 1 ? ' movable' : '')} style={shift(i)}>
+  return <ul className={'courses' + (drag ? ' moving' : '')} ref={ul}>{cards.map(({ title, course, all, done, exams, sheets, topics }, i) => <li key={course.id} data-hue={hues.get(course.id)} className={(drag?.from === i ? 'held' : '') + (cards.length > 1 ? ' movable' : '')} style={shift(i)}>
     <a href={`#/c/${course.id}`}>
       <h2>{title}</h2>
       <p>{!topics || (!course.from && sheets + exams) ? `${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}, ${exams} past ${exams === 1 ? 'exam' : 'exams'}` : `${topics} ${topics === 1 ? 'topic' : 'topics'}`}</p>
