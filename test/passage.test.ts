@@ -39,6 +39,12 @@ describe('finding a selection in the source', () => {
     expect(findPassage(s, 'the slope', seen('the slope the slope Why').length)!.start).toBe(s.lastIndexOf('the slope'))
   })
   it('does not reach across the border of a box', () => { expect(get('one\n\n```tip\ntwo\n```', 'one two')).toBeUndefined() })
+  it('still finds regular text when an unclosed formula sits before or after a box', () => {
+    const s = 'Broken $$ x + 1\n\n```example\nTITLE: Demo\nRegular text inside.\n```\n\nMore $$ y = 2'
+    expect(get(s, 'Regular text inside.')).toBe('Regular text inside.')
+    expect(get(s, 'Broken')).toBe('Broken')
+    expect(get(s, 'More')).toBe('More')
+  })
   it('keeps signs that were selected, and only those', () => { expect(get('Say (this). Then', '(this).')).toBe('(this).'); expect(get('Say (this). Then', 'this')).toBe('this') })
 })
 

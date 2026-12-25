@@ -17,20 +17,34 @@ const maths = () => new RegExp(MATHS, 'g')
 const HIDDEN = new RegExp([MATHS, FIG, String.raw`(?<=\])\([^)\s]*(?:\s+"[^"]*")?\)`, String.raw`^[ \t]*(?:\`\`\`|~~~).*$`, String.raw`^TITLE[ \t]*:`, String.raw`^[ \t>]*\d+[.)](?=[ \t])`, String.raw`&(?:[a-z]+|#\d+);`, String.raw`<\/?(?:br|b|i|em|strong|sub|sup|u|p|div|span|code)\b[^>]*>`].join('|'), 'gim')
 const KEEP = /[\p{L}\p{N}]/u
 
+/** Pieces separated by fenced blocks, matching Reader.tsx so an unclosed formula cannot reach across a box. */
+function slices(source: string): [number, number][] {
+  const out: [number, number][] = []
+  let at = 0
+  for (const m of source.matchAll(BLOCK)) {
+    if (m.index > at) out.push([at, m.index])
+    if (!/^(?:plot|diagram|chart)$/.test(m[1])) { const b = m[0].indexOf('\n') + 1, e = m[0].lastIndexOf('\n'); if (e > b) out.push([m.index + b, m.index + e]) }
+    at = m.index + m[0].length
+  }
+  if (at < source.length) out.push([at, source.length])
+  return out
+}
+
 /** The letters and digits of a text that can be seen, and where each of them stands. */
 function letters(source: string): { text: string; at: number[] } {
-  const skip: [number, number][] = [...source.matchAll(BLOCK)].filter(m => /^(?:plot|diagram|chart)$/.test(m[1])).map(m => [m.index, m.index + m[0].length])
-  const drawn = skip.length
-  for (const m of source.matchAll(HIDDEN)) if (!/^(?:\\[[(b]|\$)/.test(m[0]) && !skip.slice(0, drawn).some(([a, b]) => m.index >= a && m.index < b)) skip.push([m.index, m.index + m[0].length])
-  skip.sort((a, b) => a[0] - b[0])
-  let text = '', s = 0
+  let text = ''
   const at: number[] = []
-  for (let i = 0; i < source.length;) {
-    while (s < skip.length && skip[s][1] <= i) s++
-    if (s < skip.length && skip[s][0] <= i) { i = skip[s][1]; continue }
-    const c = String.fromCodePoint(source.codePointAt(i)!)
-    if (KEEP.test(c)) { text += c; for (let n = 0; n < c.length; n++) at.push(i + n) }
-    i += c.length
+  for (const [a, b] of slices(source)) {
+    const part = source.slice(a, b), skip: [number, number][] = []
+    for (const m of part.matchAll(HIDDEN)) if (!/^(?:\\[[(b]|\$)/.test(m[0])) skip.push([m.index, m.index + m[0].length])
+    skip.sort((x, y) => x[0] - y[0])
+    for (let i = 0, s = 0; i < part.length;) {
+      while (s < skip.length && skip[s][1] <= i) s++
+      if (s < skip.length && skip[s][0] <= i) { i = skip[s][1]; continue }
+      const c = String.fromCodePoint(part.codePointAt(i)!)
+      if (KEEP.test(c)) { text += c; for (let n = 0; n < c.length; n++) at.push(a + i + n) }
+      i += c.length
+    }
   }
   return { text, at }
 }
@@ -41,7 +55,8 @@ export const seen = (shown: string) => [...shown].filter(c => KEEP.test(c)).join
 function units(source: string): { a: number; b: number; inner: boolean }[] {
   const out: { a: number; b: number; inner: boolean }[] = []
   const add = (r: RegExp, inner: boolean) => { for (const m of source.matchAll(r)) if (!out.some(u => !u.inner && m.index >= u.a && m.index < u.b)) out.push({ a: m.index, b: m.index + m[0].length, inner }) }
-  add(maths(), false); add(new RegExp(FIG, 'g'), false)
+  for (const [a, b] of slices(source)) for (const m of source.slice(a, b).matchAll(maths())) out.push({ a: a + m.index, b: a + m.index + m[0].length, inner: false })
+  add(new RegExp(FIG, 'g'), false)
   add(/^[ \t]*(```|~~~)(?!(?:tip|trick|proof|example|deep)\b)[^\n]*\n[\s\S]*?\n[ \t]*\1[ \t]*$/gm, false)
   add(/`[^`\n]+`/g, false); add(/(?<!!)\[[^\]\n]*\]\([^)\n]*\)/g, false)
   add(/\*\*(?=\S)[^\n]+?\*\*/g, true); add(/(?<![*\w])\*(?=[^\s*])[^*\n]+\*(?!\*)/g, true); add(/(?<![\w_])__?(?=[^\s_])[^_\n]+__?(?!\w)/g, true)
