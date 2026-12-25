@@ -14,6 +14,7 @@ import { useSwipeDown } from './Phone'
 import { leftOf } from '../lib/quota'
 import { Left, useQuota } from './Quota'
 import { Content } from './Reader'
+import { Explain } from './Explain'
 import { answerLang } from '../lib/translate'
 import { modelName } from './Which'
 import { Button, Check, DIALOG, Icon, IconButton } from './kit'
@@ -137,7 +138,7 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
     {side ? <Memory courseId={courseId} notes={d?.notes} chats={d?.chats ?? []} onOpen={c => { setId(c); setSide('') }} onGone={c => { if (c === id) setId('') }} /> : <>
       <div className="aka-list" ref={list} aria-live="polite">
         {!messages.length && <div className="aka-start"><p>Ask me anything about this course. I know its topics and problems, how far you are, and {screen ? 'what is on your screen.' : 'nothing about your screen, because that is off.'}</p><div className="aka-ideas">{IDEAS[spot.kind].map(t => <Button key={t} disabled={!can || busy} onClick={() => ask(t)}>{t}</Button>)}</div></div>}
-        {messages.map(m => <Message key={m.id} m={m} />)}
+        {messages.map((m, i) => <Message key={m.id} m={m} courseId={courseId} chatId={id} index={i} />)}
         {busy && <p className="aka-wait" role="status">{here.state === 'loading' && who === 'device' ? 'Starting the AI on this device' : 'aka is thinking'}<i /><i /><i /></p>}
         {error && <p className="bad" role="alert">{error}</p>}
         {open && !out && (error || stuck === open) && <Button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: who })}>Try again</Button>}
@@ -162,9 +163,9 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
       </footer></>}
   </aside>
 }
-function Message({ m }: { m: ChatMessage }) {
+function Message({ m, courseId, chatId, index }: { m: ChatMessage; courseId: string; chatId: string; index: number }) {
   if (m.role === 'user') return <div className="msg mine">{m.quote && <blockquote>{m.quote}</blockquote>}<p>{m.text}</p></div>
-  return <div className="msg"><Content text={m.text} images={[]} /><p className="fine">{m.saw?.length ? `Looked at: ${m.saw.join(', ')}. ` : ''}Can be wrong. {modelName(m.model ?? '')}</p></div>
+  return <div className="msg"><Explain place={`chat/${chatId}/${index}`} where={{ courseId, title: 'Chat' }} edit={{ kind: 'chat', id: chatId, msg: index, courseId, title: 'Chat' }}><Content text={m.text} images={[]} /></Explain><p className="fine">{m.saw?.length ? `Looked at: ${m.saw.join(', ')}. ` : ''}Can be wrong. {modelName(m.model ?? '')}</p></div>
 }
 type Notes = Awaited<ReturnType<typeof db.get<'notes'>>>
 function Memory({ courseId, notes, chats, onOpen, onGone }: { courseId: string; notes: Notes; chats: Awaited<ReturnType<typeof chatsOf>>; onOpen: (id: string) => void; onGone: (id: string) => void }) {

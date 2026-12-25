@@ -9,6 +9,8 @@ import { syncSoon } from '../lib/sync'
 import { shownOf as translated, type Shown as Names } from '../lib/translate'
 import type { DailyRec } from '../lib/types'
 import { Rich } from './bits'
+import { Explain } from './Explain'
+import { reviewTarget } from './Review'
 import { useLive } from './hooks'
 import { MainTop } from './Main'
 import { Content } from './Reader'
@@ -68,7 +70,7 @@ function Questions({ courseId, cards }: { courseId: string; cards: Shown['cards'
   useEffect(() => setOpen(false), [c?.k])
   if (!c) return <p className="daily-ready"><Icon name="check" size={18} />All {cards.length === 1 ? '' : cards.length + ' '}answered</p>
   const grade = (g: Grade) => { setOpen(false); if (g === 'again') setLate(l => [...l.filter(k => k !== c.k), c.k]); void answer(courseId, { id: c.k, q: c.q, a: c.a, review: c.review }, g) }
-  return <div className="daily-card"><p className="fine">{cards.length - todo.length + 1} of {cards.length}. {c.why}{c.href && <> · <a href={c.href}>To the topic</a></>}</p><Rich text={c.q} />
-    {open ? <><div className="daily-answer"><Content text={c.a} images={[]} /></div><Row><Button variant="danger" onClick={() => grade('again')}>Forgotten</Button><Button onClick={() => grade('hard')}>Hard</Button><Button onClick={() => grade('got')}>Got it</Button><Button variant="primary" onClick={() => grade('easy')}>Easy</Button></Row></>
+  return <div className="daily-card"><p className="fine">{cards.length - todo.length + 1} of {cards.length}. {c.why}{c.href && <> · <a href={c.href}>To the topic</a></>}</p><Explain place={`daily/${c.k}/q`} where={{ courseId, title: 'Review' }} edit={reviewTarget(courseId, c.k, 'q')}><Rich text={c.q} /></Explain>
+    {open ? <><div className="daily-answer"><Explain place={`daily/${c.k}/a`} where={{ courseId, title: 'Review' }} edit={reviewTarget(courseId, c.k, 'a')}><Content text={c.a} images={[]} /></Explain></div><Row><Button variant="danger" onClick={() => grade('again')}>Forgotten</Button><Button onClick={() => grade('hard')}>Hard</Button><Button onClick={() => grade('got')}>Got it</Button><Button variant="primary" onClick={() => grade('easy')}>Easy</Button></Row></>
       : <Row><Button variant="primary" onClick={() => setOpen(true)}>Show answer</Button></Row>}</div>
 }

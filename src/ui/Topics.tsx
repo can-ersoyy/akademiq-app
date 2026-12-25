@@ -97,7 +97,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       {!d.lesson && <Unwritten course={d.course} topicId={topicId} problems={problems.length > 0} />}
       {d.lesson && !d.lesson.extras && backend.signedIn() && <Extras course={d.course} topic={topicHere} />}
       {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }} edit={d.course!.archived || d.lesson!.missing?.length ? undefined : { kind: 'lesson', part: s.kind, id: d.lesson!.id, courseId, lang: d.tongue || undefined, title: topic.title }}><FormulaPlay all={s.kind === 'formulas'}><Content text={s.text} images={d.lesson!.images} lang={lang} /></FormulaPlay></Explain></section>)}
-      {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} /></section>}
+      {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} courseId={courseId} title={topic.title} lang={d.tongue || undefined} archived={!!d.course.archived} /></section>}
       {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0], topic.id)}><b>{d.shown.name(ps[0].file)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p, topic.id)} title={d.shown.marker(p.file, p.marker)} aria-label={`${p.marker.label} ${d.shown.marker(p.file, p.marker)}${d.progress.get(p.key) === 'done' ? ', done' : d.progress.get(p.key) === 'started' ? ', started' : ''}`.trim()}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) ? <DropSet file={ps[0].file} /> : ps[0].file.mime === 'application/pdf' && <a className="apart" href={`#/c/${courseId}/split/${ps[0].file.id}`}>Split or change topics</a>}</div></li>)}</ul></section>}
       <Quizzes courseId={courseId} topicId={topicId} />
       <FromSheet courseId={courseId} topic={topicHere} files={d.files} name={d.shown.name} />
@@ -183,10 +183,11 @@ export function Rewriting({ course, topicId }: { course: CourseRec; topicId: str
   return null
 }
 
-function Cards({ lesson }: { lesson: LessonRec }) {
+function Cards({ lesson, courseId, title, lang, archived }: { lesson: LessonRec; courseId: string; title: string; lang?: string; archived?: boolean }) {
   const [i, setI] = useState(0), [open, setOpen] = useState(false)
   const c = lesson.cards[i], n = lesson.cards.length
   const move = (d: number) => { setI((i + d + n) % n); setOpen(false) }
-  return <div className="cards"><div className="card" aria-live="polite"><Rich text={c.q} />{open ? <div className="answer"><Rich text={c.a} /></div> : <Button onClick={() => setOpen(true)}>Show answer</Button>}</div>
+  const edit = (side: 'q' | 'a') => archived || lesson.missing?.length ? undefined : { kind: 'card' as const, id: lesson.id, card: i, side, courseId, lang, title }
+  return <div className="cards"><div className="card" aria-live="polite"><Explain place={`${lesson.id}/card/${i}/q${lang ? '@' + lang : ''}`} where={{ courseId, title }} edit={edit('q')}><Rich text={c.q} /></Explain>{open ? <div className="answer"><Explain place={`${lesson.id}/card/${i}/a${lang ? '@' + lang : ''}`} where={{ courseId, title }} edit={edit('a')}><Rich text={c.a} /></Explain></div> : <Button onClick={() => setOpen(true)}>Show answer</Button>}</div>
     <Row><IconButton label="Previous question" icon="back" onClick={() => move(-1)} /><span className="pos">{i + 1} / {n}</span><IconButton label="Next question" icon="next" onClick={() => move(1)} /></Row></div>
 }

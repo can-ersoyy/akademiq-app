@@ -6,6 +6,7 @@ import type { QuizQuestion, QuizRec } from '../lib/types'
 import { modelName } from './Which'
 import { HomeButton } from './Main'
 import { Rich } from './bits'
+import { Explain } from './Explain'
 import { go, useLive } from './hooks'
 import { back } from './nav'
 import './quiz.css'
@@ -54,9 +55,9 @@ function Asking({ quiz, run, onChange, onEnd, onLeave }: { quiz: QuizRec; run: G
   const set = (p: Pick) => onChange({ ...run, picks: { ...run.picks, [n]: p } })
   const next = () => { if (!run.limit && !seen) onChange({ ...run, seen: [...run.seen, n] }); else if (last) end(run); else onChange({ ...run, i: i + 1 }) }
   return <><div className="quiz-top"><span className="pos">{i + 1} / {order.length}</span><Meter percent={(100 * (i + (seen ? 1 : 0))) / order.length} />{run.limit > 0 && <span className={'clock' + (left < 30 ? ' soon' : '')} role="timer" aria-label="Time left">{clock(Math.max(0, left))}</span>}</div>
-    <form onSubmit={e => { e.preventDefault(); next() }}><div ref={box} tabIndex={-1} className="quiz-q" aria-live="polite"><Rich text={q.q} />{q.type === 'many' && <p className="fine">Several answers can be right.</p>}</div>
-      <Answer key={n} q={q} pick={pick} onPick={set} shown={seen} />
-      {seen && <Verdict q={q} pick={pick} own={run.own.includes(n)} onOwn={() => onChange({ ...run, own: [...run.own, n] })} />}
+    <form onSubmit={e => { e.preventDefault(); next() }}><div ref={box} tabIndex={-1} className="quiz-q" aria-live="polite"><Explain place={`quiz/${quiz.id}/${n}/q`} where={{ courseId: quiz.courseId, title: quiz.title }} edit={{ kind: 'quiz', id: quiz.id, q: n, field: 'q', courseId: quiz.courseId, title: quiz.title }}><Rich text={q.q} /></Explain>{q.type === 'many' && <p className="fine">Several answers can be right.</p>}</div>
+      <Answer key={n} quiz={quiz} n={n} q={q} pick={pick} onPick={set} shown={seen} />
+      {seen && <Verdict quiz={quiz} n={n} q={q} pick={pick} own={run.own.includes(n)} onOwn={() => onChange({ ...run, own: [...run.own, n] })} />}
       <Row className="quiz-go">{run.limit > 0 && <IconButton label="Question before" icon="back" type="button" disabled={i === 0} onClick={() => onChange({ ...run, i: i - 1 })} />}
         <Button variant="primary" disabled={!run.limit && !seen && isRight(q, pick) === null}>{!run.limit && !seen ? 'Check' : last ? 'Finish' : 'Next'}</Button>
         {!run.limit && !seen && <Button type="button" onClick={() => onChange({ ...run, picks: { ...run.picks, [n]: [] }, seen: [...run.seen, n] })}>I do not know</Button>}
@@ -64,19 +65,19 @@ function Asking({ quiz, run, onChange, onEnd, onLeave }: { quiz: QuizRec; run: G
       {run.limit > 0 && last && open > 0 && <p className="fine">{open} {open === 1 ? 'question is' : 'questions are'} still without an answer.</p>}</form></>
 }
 
-function Answer({ q, pick, onPick, shown }: { q: QuizQuestion; pick: Pick | undefined; onPick: (p: Pick) => void; shown: boolean }) {
+function Answer({ quiz, n, q, pick, onPick, shown }: { quiz: QuizRec; n: number; q: QuizQuestion; pick: Pick | undefined; onPick: (p: Pick) => void; shown: boolean }) {
   if (q.type === 'number' || q.type === 'word') return <label>{q.type === 'number' ? 'Your result, such as 2.5 or 3/4' : 'Your answer'}<input autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={shown} value={typeof pick === 'string' ? pick : ''} onChange={e => onPick(e.target.value)} /></label>
   const list = Array.isArray(pick) ? pick : [], many = q.type === 'many', options = q.type === 'true' ? ['True', 'False'] : q.options!
   return <div className="quiz-options" role={many ? 'group' : 'radiogroup'} aria-label="Answers">{options.map((o, k) => {
     const on = list.includes(k), right = q.right!.includes(k)
-    return <label key={k} className={'quiz-option' + (on ? ' on' : '') + (shown ? right ? ' right' : on ? ' wrong' : '' : '')}><input type={many ? 'checkbox' : 'radio'} name="answer" checked={on} disabled={shown} onChange={() => onPick(many ? on ? list.filter(x => x !== k) : [...list, k] : [k])} /><span><Rich text={o} inline /></span>{shown && (right || on) && <Icon name={right ? 'check' : 'close'} size={18} />}{shown && (right || on) && <span className="unseen">{right ? 'Right answer' : 'Not right'}</span>}</label>
+    return <label key={k} className={'quiz-option' + (on ? ' on' : '') + (shown ? right ? ' right' : on ? ' wrong' : '' : '')}><input type={many ? 'checkbox' : 'radio'} name="answer" checked={on} disabled={shown} onChange={() => onPick(many ? on ? list.filter(x => x !== k) : [...list, k] : [k])} /><span>{q.type === 'true' ? <Rich text={o} inline /> : <Explain place={`quiz/${quiz.id}/${n}/o${k}`} where={{ courseId: quiz.courseId, title: quiz.title }} edit={{ kind: 'quiz', id: quiz.id, q: n, field: 'option', opt: k, courseId: quiz.courseId, title: quiz.title }}><Rich text={o} inline /></Explain>}</span>{shown && (right || on) && <Icon name={right ? 'check' : 'close'} size={18} />}{shown && (right || on) && <span className="unseen">{right ? 'Right answer' : 'Not right'}</span>}</label>
   })}</div>
 }
 
-function Verdict({ q, pick, own, onOwn }: { q: QuizQuestion; pick: Pick | undefined; own: boolean; onOwn?: () => void }) {
+function Verdict({ quiz, n, q, pick, own, onOwn }: { quiz: QuizRec; n: number; q: QuizQuestion; pick: Pick | undefined; own: boolean; onOwn?: () => void }) {
   const r = own || isRight(q, pick)
   return <div className={'quiz-why ' + (r ? 'right' : 'wrong')} role="status"><p><b>{r ? 'Right' : r === null ? 'No answer' : 'Not right'}</b></p>
-    {q.answer && <p>{q.type === 'number' ? 'Result' : 'Answer'}: <Rich text={q.answer[0]} inline /></p>}{q.why && <Rich text={q.why} />}
+    {q.answer && <p>{q.type === 'number' ? 'Result' : 'Answer'}: <Rich text={q.answer[0]} inline /></p>}{q.why && <Explain place={`quiz/${quiz.id}/${n}/why`} where={{ courseId: quiz.courseId, title: quiz.title }} edit={{ kind: 'quiz', id: quiz.id, q: n, field: 'why', courseId: quiz.courseId, title: quiz.title }}><Rich text={q.why} /></Explain>}
     {!r && q.type === 'word' && isRight(q, pick) === false && onOwn && <Button type="button" onClick={onOwn}>I meant the same</Button>}</div>
 }
 
@@ -91,5 +92,5 @@ function Result({ quiz, run, onAgain, home }: { quiz: QuizRec; run: Going; onAga
   }, [right])
   return <><div className="quiz-score"><b>{right} of {order.length}</b><span>{clock(seconds)} min{run.limit > 0 && seconds >= run.limit ? ', the time was up' : ''}</span></div>
     <Row>{wrong.length > 0 && <Button variant="primary" onClick={() => onAgain(mixed(wrong), 0)}>{wrong.length === 1 ? 'Practise the wrong one' : `Practise the ${wrong.length} wrong ones`}</Button>}<Button onClick={() => onAgain(mixed(all(quiz)), run.limit)}>Take it again</Button><Button onClick={() => back(home)}>Back to the topic</Button></Row>
-    <ol className="quiz-review">{order.map(i => { const q = quiz.questions[i]; return <li key={i}><Rich text={q.q} /><Answer q={q} pick={run.picks[i]} shown onPick={() => {}} /><Verdict q={q} pick={run.picks[i]} own={own.includes(i)} onOwn={() => setOwn([...own, i])} /></li> })}</ol></>
+    <ol className="quiz-review">{order.map(i => { const q = quiz.questions[i]; return <li key={i}><Explain place={`quiz/${quiz.id}/${i}/q`} where={{ courseId: quiz.courseId, title: quiz.title }} edit={{ kind: 'quiz', id: quiz.id, q: i, field: 'q', courseId: quiz.courseId, title: quiz.title }}><Rich text={q.q} /></Explain><Answer quiz={quiz} n={i} q={q} pick={run.picks[i]} shown onPick={() => {}} /><Verdict quiz={quiz} n={i} q={q} pick={run.picks[i]} own={own.includes(i)} onOwn={() => setOwn([...own, i])} /></li> })}</ol></>
 }

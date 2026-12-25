@@ -147,4 +147,26 @@ describe('a passage of a saved text', async () => {
     await applyDraft(S, { passage: await locatePassage(S, 'Same', 0), text: 'Better' }); await applyDraft(A, { passage: await locatePassage(A, 'My', 0), text: 'Our' })
     expect(await db.get('typeset', 'f/1')).toMatchObject({ text: 'Same task.', solution: 'Better way.' }); expect((await db.get('aisolution', 'f/1'))?.text).toBe('Our way.')
   })
+  it('changes quizzes, flashcards, chat messages and explained terms and saves them', async () => {
+    await db.put('lesson', { ...lesson, cards: [{ q: 'Old Q', a: 'Old A' }] })
+    await db.put('quiz', { id: 'q1', courseId: 'c', topicId: 't1', title: 'Quiz 1', questions: [{ type: 'one', q: 'Broken Q', options: ['Opt A', 'Opt B'], right: [0], why: 'Broken $\\frac{1}{2$ why.' }], tries: [], model: 'm', at: 1 })
+    await db.put('chat', { id: 'ch1', courseId: 'c', at: 1, messages: [{ id: 'm1', role: 'user', text: 'hi', at: 1 }, { id: 'm2', role: 'assistant', text: 'Broken answer.', at: 2 }] })
+    await db.put('term', { id: 'tm1', courseId: 'c', place: 'p', start: 0, quote: 'q', term: 't', around: 'a', text: 'Old explanation.', model: 'm', at: 1 })
+    const Qwhy = { kind: 'quiz', id: 'q1', q: 0, field: 'why', courseId: 'c', title: 'Quiz 1' } as const
+    const Qopt = { kind: 'quiz', id: 'q1', q: 0, field: 'option', opt: 1, courseId: 'c', title: 'Quiz 1' } as const
+    const Card = { kind: 'card', id: 'c/t1', card: 0, side: 'a', courseId: 'c', title: 'Topic' } as const
+    const Chat = { kind: 'chat', id: 'ch1', msg: 1, courseId: 'c', title: 'Chat' } as const
+    const Term = { kind: 'term', id: 'tm1', courseId: 'c', title: 'Review' } as const
+    const undo = await applyDraft(Qwhy, { passage: await locatePassage(Qwhy, '$\\frac{1}{2$', 7), text: '$\\frac{1}{2}$' })
+    expect((await db.get('quiz', 'q1'))?.questions[0].why).toBe('Broken $\\frac{1}{2}$ why.')
+    await undo(); expect((await db.get('quiz', 'q1'))?.questions[0].why).toBe('Broken $\\frac{1}{2$ why.')
+    await applyDraft(Qopt, { passage: await locatePassage(Qopt, 'Opt B', 0), text: 'Option B' })
+    await applyDraft(Card, { passage: await locatePassage(Card, 'Old A', 0), text: 'Fixed A' })
+    await applyDraft(Chat, { passage: await locatePassage(Chat, 'Broken', 0), text: 'Fixed' })
+    await applyDraft(Term, { passage: await locatePassage(Term, 'Old', 0), text: 'New' })
+    expect((await db.get('quiz', 'q1'))?.questions[0].options).toEqual(['Opt A', 'Option B'])
+    expect((await db.get('lesson', 'c/t1'))?.cards[0].a).toBe('Fixed A')
+    expect((await db.get('chat', 'ch1'))?.messages[1].text).toBe('Fixed answer.')
+    expect((await db.get('term', 'tm1'))?.text).toBe('New explanation.')
+  })
 })

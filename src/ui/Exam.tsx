@@ -17,6 +17,7 @@ import { back } from './nav'
 import { Looks, ThemeButton } from './Theme'
 import { shownOf } from '../lib/translate'
 import { Content } from './Reader'
+import { Explain } from './Explain'
 import { Board, useSplitPane } from './Study'
 import { PhoneBottom, PhoneTools, usePhone, type View } from './Phone'
 import { Toolbar } from './Toolbar'
@@ -166,7 +167,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
           <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
             <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <Button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</Button>)}</nav>
             {text && (!phone || t!.doubt) && <div className="pane-tools"><Segmented><Button aria-pressed={reading} onClick={() => setOriginal(false)}>Text</Button><Button aria-pressed={!reading} onClick={() => setOriginal(true)}>Original</Button></Segmented>{t!.doubt && <span className="fine">The text may be incomplete. Compare it with the original.</span>}</div>}
-            {reading && <div className="read"><Content text={text} images={t!.images} /></div>}
+            {reading && <div className="read"><Explain key={tab} place={`${problem.key}/${tab}`} where={{ courseId: a.courseId, title: `${marker.label} ${marker.title}`.trim(), problem: tab === 'problem' }} edit={{ kind: 'typeset', part: tab === 'problem' ? 'text' : 'solution', id: problem.key, courseId: a.courseId, title: `${marker.label} ${marker.title}`.trim(), exact: true }}><Content text={text} images={t!.images} /></Explain></div>}
             {tab === 'mark' && <div className="read"><Mark mark={a.marks[marker.id]} max={max} own={a.own?.[marker.id]} /></div>}
             {ref.note && !reading && tab !== 'mark' && <p className="pane-note">{ref.note}</p>}
             {!reading && tab !== 'mark' && <Board label={tab === 'solution' ? 'Pages of the solution' : 'Pages of the exam'} locked={review} late={a.state === 'late'} pages={ref.pages} resetKey={ref.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, left: s }))} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={wrote} />}

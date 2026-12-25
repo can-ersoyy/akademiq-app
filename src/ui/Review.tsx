@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react'
 import { answer, queue, type Grade, type Item } from '../lib/review'
 import { Rich } from './bits'
+import { Explain } from './Explain'
 import { Content } from './Reader'
+import type { Target } from '../lib/rework'
 import { Button, Row } from './kit'
+
+export function reviewTarget(courseId: string, itemId: string, side: 'q' | 'a'): Target | undefined {
+  if (itemId.startsWith('card:')) {
+    const rest = itemId.slice(5), cut = rest.lastIndexOf(':')
+    return cut > 0 ? { kind: 'card', id: rest.slice(0, cut), card: Number(rest.slice(cut + 1)), side, courseId, title: 'Review' } : undefined
+  }
+  if (itemId.startsWith('term:') && side === 'a') return { kind: 'term', id: itemId.slice(5), courseId, title: 'Review' }
+  return undefined
+}
 
 /** Spaced repetition: the cards of the chapters and the explained terms come back before they are forgotten.
  *  Rendered inside the Course as the "Review" tab, so it has no header of its own. */
@@ -22,8 +33,8 @@ export function Review({ courseId }: { courseId: string }) {
     <p className="fine">{items.filter(x => x.review).length} to repeat · {items.filter(x => !x.review).length} new</p>
     {item ? <>
       <p className="fine">{i + 1} of {items.length}{item.review ? ` · last interval ${item.review.days === 1 ? '1 day' : `${item.review.days} days`}` : ' · new'}{item.href && <> · <a href={item.href}>To the topic</a></>}</p>
-      <div className="card question"><Rich text={item.q} /></div>
-      {open && <div className="card answer"><Content text={item.a} images={[]} /></div>}
+      <div className="card question"><Explain place={`review/${item.id}/q`} where={{ courseId, title: 'Review' }} edit={reviewTarget(courseId, item.id, 'q')}><Rich text={item.q} /></Explain></div>
+      {open && <div className="card answer"><Explain place={`review/${item.id}/a`} where={{ courseId, title: 'Review' }} edit={reviewTarget(courseId, item.id, 'a')}><Content text={item.a} images={[]} /></Explain></div>}
       {open ? <Row>
         <Button variant="danger" onClick={() => grade('again')}>Forgotten</Button>
         <Button onClick={() => grade('hard')}>Hard</Button>
