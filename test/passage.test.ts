@@ -45,6 +45,11 @@ describe('finding a selection in the source', () => {
     expect(get(s, 'Broken')).toBe('Broken')
     expect(get(s, 'More')).toBe('More')
   })
+  it('finds regular text between two boxes', () => {
+    const s = '```tip\nA helpful tip.\n```\n\nRegular prose between boxes.\n\n```example\nTITLE: Demo\nInside the second box.\n```'
+    expect(get(s, 'Regular prose between boxes.')).toBe('Regular prose between boxes.')
+    expect(get(s, 'Inside the second box.')).toBe('Inside the second box.')
+  })
   it('keeps signs that were selected, and only those', () => { expect(get('Say (this). Then', '(this).')).toBe('(this).'); expect(get('Say (this). Then', 'this')).toBe('this') })
 })
 

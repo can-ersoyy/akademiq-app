@@ -14,7 +14,7 @@ const MATHS = String.raw`\\begin\{(align|equation|gather|cases)\*?\}[\s\S]+?\\en
 const FIG = String.raw`!\[[^\]]*\]\([^)]*\)`
 const maths = () => new RegExp(MATHS, 'g')
 /** What stands in the source but not on the screen. A formula comes first, so that nothing inside of it is taken for Markdown. */
-const HIDDEN = new RegExp([MATHS, FIG, String.raw`(?<=\])\([^)\s]*(?:\s+"[^"]*")?\)`, String.raw`^[ \t]*(?:\`\`\`|~~~).*$`, String.raw`^TITLE[ \t]*:`, String.raw`^[ \t>]*\d+[.)](?=[ \t])`, String.raw`&(?:[a-z]+|#\d+);`, String.raw`<\/?(?:br|b|i|em|strong|sub|sup|u|p|div|span|code)\b[^>]*>`].join('|'), 'gim')
+const HIDDEN = new RegExp([MATHS, FIG, String.raw`(?<=\])\([^)\s]*(?:\s+"[^"]*")?\)`, String.raw`^[ \t]*(?:\`\`\`|~~~).*$`, String.raw`^[ \t]*(?:\*\*)?TITLE(?:\*\*)?[ \t]*:`, String.raw`^[ \t>]*\d+[.)](?=[ \t])`, String.raw`&(?:[a-z]+|#\d+|#x[0-9a-f]+);`, String.raw`<\/?(?:br|b|i|em|strong|sub|sup|u|p|div|span|code)\b[^>]*>`].join('|'), 'gim')
 const KEEP = /[\p{L}\p{N}]/u
 
 /** Pieces separated by fenced blocks, matching Reader.tsx so an unclosed formula cannot reach across a box. */
@@ -55,9 +55,12 @@ export const seen = (shown: string) => [...shown].filter(c => KEEP.test(c)).join
 function units(source: string): { a: number; b: number; inner: boolean }[] {
   const out: { a: number; b: number; inner: boolean }[] = []
   const add = (r: RegExp, inner: boolean) => { for (const m of source.matchAll(r)) if (!out.some(u => !u.inner && m.index >= u.a && m.index < u.b)) out.push({ a: m.index, b: m.index + m[0].length, inner }) }
-  for (const [a, b] of slices(source)) for (const m of source.slice(a, b).matchAll(maths())) out.push({ a: a + m.index, b: a + m.index + m[0].length, inner: false })
+  for (const [a, b] of slices(source)) {
+    const part = source.slice(a, b)
+    for (const m of part.matchAll(maths())) out.push({ a: a + m.index, b: a + m.index + m[0].length, inner: false })
+    for (const m of part.matchAll(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?\n[ \t]*\1[ \t]*$/gm)) { const s = a + m.index; if (!out.some(u => !u.inner && s >= u.a && s < u.b)) out.push({ a: s, b: s + m[0].length, inner: false }) }
+  }
   add(new RegExp(FIG, 'g'), false)
-  add(/^[ \t]*(```|~~~)(?!(?:tip|trick|proof|example|deep)\b)[^\n]*\n[\s\S]*?\n[ \t]*\1[ \t]*$/gm, false)
   add(/`[^`\n]+`/g, false); add(/(?<!!)\[[^\]\n]*\]\([^)\n]*\)/g, false)
   add(/\*\*(?=\S)[^\n]+?\*\*/g, true); add(/(?<![*\w])\*(?=[^\s*])[^*\n]+\*(?!\*)/g, true); add(/(?<![\w_])__?(?=[^\s_])[^_\n]+__?(?!\w)/g, true)
   return out
@@ -96,7 +99,7 @@ export function findPassage(source: string, selected: string, before = 0): Passa
   }
   const text = source.slice(start, end)
   // A selection stays inside of one box, so a passage with half of one was found in the wrong place.
-  return /^[ \t]*```(?:plot|diagram|chart|tip|trick|proof|example|deep)\b/m.test(text) ? null : { start, end, text }
+  return /^[ \t]*```[ \t]*(?:plot|diagram|chart|tip|trick|proof|example|deep)\b/m.test(text) ? null : { start, end, text }
 }
 
 /** Puts something else in the place of a passage. Also finds it again if the text before it changed. null: it is gone, or no longer the only one. */
