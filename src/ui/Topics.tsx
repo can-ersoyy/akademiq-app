@@ -28,6 +28,9 @@ import { back } from './nav'
 import './quiz.css'
 import { link, topicProblems } from './steps'
 import { Button, ButtonLink, Icon, IconButton, Meter, Missing, Notice, Row } from './kit'
+import { useFolio } from './folio/look'
+import { OutlineButton } from './folio/Outline'
+import { Reading, TopicMargin } from './folio/pages'
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
@@ -73,6 +76,7 @@ export function TopicList({ course, plan, files, done, lessons }: { course: Cour
 }
 
 export function TopicPage({ courseId, topicId }: { courseId: string; topicId: string }) {
+  const folio = useFolio()
   const d = useLive(async () => {
     const [course, plan, lesson, files, progress] = await Promise.all([db.get('course', courseId), db.get('plan', courseId), db.get('lesson', `${courseId}/${topicId}`), db.list('file', courseId), db.list('progress', courseId)])
     const shown = await shownOf(course), mine = lesson && shown.lesson(lesson), other = mine !== lesson
@@ -89,7 +93,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
   for (const p of problems) bySheet.set(p.file.id, [...(bySheet.get(p.file.id) ?? []), p])
   const lang = d.tongue || d.course.lang, name = HEADINGS[lang], topicHere = d.source!, next = d.plan.topics[at + 1]
   return <main className="course" lang={lang} dir={isRtl(lang) ? 'rtl' : undefined}>
-    <header className="bar"><HomeButton /><IconButton label="Back to the course" icon="back" onClick={() => back(`/c/${courseId}`)} /><span className="grow" /><LanguageButton course={d.course} small /><IconButton label="Previous topic" icon="back" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)} /><span className="pos">{at + 1} / {d.plan.topics.length}</span><IconButton label="Next topic" icon="next" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)} /></header>
+    <header className="bar"><HomeButton />{folio ? <button className="fo-back" aria-label={`Back to the course: ${d.shown.title(d.course, d.plan)}`} onClick={() => back(`/c/${courseId}`)}><Icon name="back" /><span>{d.shown.title(d.course, d.plan)}</span></button> : <IconButton label="Back to the course" icon="back" onClick={() => back(`/c/${courseId}`)} />}<span className="grow" />{folio && <OutlineButton />}<LanguageButton course={d.course} small /><IconButton label="Previous topic" icon="back" disabled={at < 1} onClick={() => go(`/c/${courseId}/t/${d.plan!.topics[at - 1].id}`, true)} /><span className="pos">{at + 1} / {d.plan.topics.length}</span><IconButton label="Next topic" icon="next" disabled={!next} onClick={() => go(`/c/${courseId}/t/${next!.id}`, true)} />{folio && <Reading />}</header>
     <article className="lesson" key={topicId}>
       <h1>{topic.title}</h1>{d.lesson && <p className="depth-line"><DepthTag depth={d.lesson.depth} /></p>}<p className="lead">{topic.summary}</p>
       {d.lesson && d.shown.lang && !d.tongue && <Notice as="p">This topic is not translated yet, so you see the original.</Notice>}
@@ -107,6 +111,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       {d.lesson && <WriteAgain course={d.course} topicId={topicId} />}
       {next && <ButtonLink className="main-link" href={`#/c/${courseId}/t/${next.id}`}>Next: {next.title}</ButtonLink>}
     </article>
+    {folio && <TopicMargin key={topicId + '/margin'} problems={problems} status={d.progress} names={d.shown} topicId={topic.id} />}
   </main>
 }
 /** A topic without a text yet. It can be written alone, without the rest of the course. */

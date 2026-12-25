@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
 import { isNote } from '../lib/notes'
+import { hasPart, isLoose, openPart, PARTS } from '../lib/parts'
 import { isPractice, pretty, problemsOf } from '../lib/course'
 import { keepOffline, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
@@ -30,8 +31,8 @@ import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
 import { autoStart, repairTexts, separateMissing, writeSheet } from '../lib/writer'
 import { Button, ButtonLink, Check, Dialog, Icon, IconButton, Missing, NavTabs, Notice, Row } from './kit'
-
-const TABS = [['', 'Topics'], ['map', 'Map'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['forensics', 'Exam forensics'], ['notebooks', 'Notebooks'], ['files', 'Source files'], ['sort', 'Sorting']] as const
+import { useDocked, useFolio } from './folio/look'
+import { Cover } from './folio/pages'
 
 export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const data = useLive(async () => {
@@ -45,7 +46,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const [menu, setMenu] = useState(false)
   const [zip, setZip] = useState<File[] | null>(null)
   const [drop, setDrop] = useState(false)
-  const pick = useRef<HTMLInputElement>(null)
+  const pick = useRef<HTMLInputElement>(null), folio = useFolio(), docked = useDocked('page')
   const ready = !!data?.course && !data.course.deleted
   useEffect(() => { if (ready) void continueImport(courseId).catch(e => console.warn('akademiq import', e)).then(() => settleTopics(courseId)).catch(e => console.warn('akademiq topics', e)).then(() => autoStart(courseId)).then(() => separateMissing(courseId)).then(() => repairTexts(courseId)).catch(() => {}) }, [ready, courseId])
   const first = useFirstSync()
@@ -54,30 +55,38 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   if (!data.course || data.course.deleted) return <Missing title="This course is not on this device."><Button onClick={() => go('/')}>Back to courses</Button></Missing>
   const { course, files, progress, checks, exact, plan, lessons, shown } = data
   const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
-  const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
-  const has = (t: string) => t === '' || t === 'map' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'notebooks' ? true : t === 'forensics' ? !!live.length || !!plan : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
-  const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
+  const loose = live.filter(isLoose), lectures = live.filter(f => f.category === 'lecture')
+  const has = (t: string) => hasPart(t, data), active = openPart(tab, has)
+  const own = !course.archived, finished = new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k)), topics = active === '' && !!plan
+  const writer = (live.length > 0 || plan) && active !== 'map' && active !== 'sort' && active !== 'files' && active !== 'notebooks' && active !== 'forensics' && own && <WriterPanel course={course} tab={active} />
+  const longer = topics && own && <AllLonger course={course} />, extras = topics && own && <AllExtras course={course} plan={plan} />, days = topics && own && <ExamPlan course={course} plan={plan} done={finished} />
+  const list = topics && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={finished} />
+  const more = <>{(active === '' || !plan) && own && <AddTopics course={course} plan={plan}>{!!plan?.topics.length && <ManageTopics course={course} plan={plan} />}</AddTopics>}
+    {active === '' && course.from === 'book' && <ButtonLink href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</ButtonLink>}</>
+  const language = (plan || live.length > 0) && <LanguageButton course={course} />
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
     <header className="bar"><HomeButton /><IconButton label="Find in the course" icon="find" onClick={() => go(`/c/${courseId}/search`)} /><span className="grow" />{!course.archived && <ButtonLink href={`#/c/${courseId}/link`}><Icon name="link" size={18} />Add link</ButtonLink>}<Button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</Button><IconButton label="Course options" icon="more" onClick={() => setMenu(true)} /></header>
     <div className="course-in">
-      <div className="title-row"><h1>{shown.title(course, plan)}</h1>{(plan || live.length > 0) && <LanguageButton course={course} />}</div>
+      {folio ? <Cover course={course} title={shown.title(course, plan)} plan={plan} files={live} progress={progress} lessons={lessons} names={shown} front={active === ''}>{language}</Cover>
+        : <div className="title-row"><h1>{shown.title(course, plan)}</h1>{language}</div>}
       {!!course.archived && <Notice as="section"><span>This course is in the archive.</span><Button onClick={() => void archive(courseId, false)}>Bring back</Button></Notice>}
       {!live.length && !plan && <Notice as="section"><span>This course has no files yet.</span><Button variant="primary" onClick={() => pick.current?.click()}>Add files</Button></Notice>}
-      <NavTabs label="Parts of the course" tabs={TABS.filter(([t]) => has(t)).map(([t, name]) => ({ href: `#/c/${courseId}${t ? '/' + t : ''}`, name, on: active === t }))} />
-      {(live.length > 0 || plan) && active !== 'map' && active !== 'sort' && active !== 'files' && active !== 'notebooks' && active !== 'forensics' && !course.archived && <WriterPanel course={course} tab={active} />}
+      {/* Folio has the parts in the contents, as long as these stand beside the page. */}
+      {!docked && <NavTabs label="Parts of the course" tabs={PARTS.filter(([t]) => has(t)).map(([t, name]) => ({ href: `#/c/${courseId}${t ? '/' + t : ''}`, name, on: active === t }))} />}
+      {folio && active === '' ? <div className="fo-spread"><div className="fo-main">{list}{more}</div><aside className="fo-aside" aria-label="Plan and tools">{days}{writer}{longer}{extras}</aside></div> : <>
+      {writer}
       {active === 'review' && <Review courseId={courseId} />}
-      {active === '' && plan && !course.archived && <AllLonger course={course} />}
-      {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
-      {active === '' && plan && !course.archived && <ExamPlan course={course} plan={plan} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
-      {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
+      {longer}
+      {extras}
+      {days}
+      {list}
       {active === 'map' && plan && <KnowledgeMap course={course} plan={plan} shown={shown.plan(course, plan)} />}
-      {(active === '' || !plan) && !course.archived && <AddTopics course={course} plan={plan}>{!!plan?.topics.length && <ManageTopics course={course} plan={plan} />}</AddTopics>}
-      {active === '' && course.from === 'book' && <ButtonLink href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</ButtonLink>}
+      {more}
       {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <><ForensicsLink files={files} /><MockExam course={course} /></>}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
       {active === 'forensics' && <Forensics course={course} files={files} plan={plan} shown={shown} onAdd={() => pick.current?.click()} />}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'notebooks' && <Notebooks courseId={courseId} shown={shown} />}
-      {active === 'sort' && real.length > 0 && <Sorting files={real} />}
+      {active === 'sort' && real.length > 0 && <Sorting files={real} />}</>}
     </div>
     <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={e => { if (e.target.files?.length) setZip([...e.target.files]); setMenu(false); e.target.value = '' }} />
     {menu && <Options course={course} onClose={() => setMenu(false)} />}

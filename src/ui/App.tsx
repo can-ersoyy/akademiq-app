@@ -33,6 +33,8 @@ import { notNow, updateNow, useVersion } from '../lib/version'
 import { go, useRoute } from './hooks'
 import { watchPages } from './nav'
 import { Button, TooltipHost } from './kit'
+import { useFolio } from './folio/look'
+import { Shell } from './folio/Shell'
 
 watchPages()
 
@@ -87,6 +89,8 @@ export function App() {
     return () => { document.removeEventListener('visibilitychange', ask); removeEventListener('online', ask) }
   }, [user?.id])
   useEffect(() => (studying ? countTime(studying) : undefined), [studying, user?.id])
+  // The opening page and an app that does not know yet who is there have nothing around them.
+  const landing = a === 'welcome' || (route === '/' && known !== true), shell = useFolio() && !landing
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
   if (route === '/' && known === null) page = <></>
   if (a === 'welcome' || (route === '/' && known === false)) page = <Landing onStart={enter} onSignIn={user ? undefined : () => setDialog('account')} />
@@ -112,7 +116,7 @@ export function App() {
     else if (b === 'sheet') page = <FormulaSheet key={key + id} courseId={id} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /><TooltipHost /></>
+  return <>{shell && <Shell key="shell" route={route} user={user} onAccount={() => setDialog('account')} />}{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {

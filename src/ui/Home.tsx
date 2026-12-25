@@ -17,6 +17,8 @@ import { shownOf } from '../lib/translate'
 import { MainTop } from './Main'
 import { go, useLive, useSync } from './hooks'
 import { Button, Check, Dialog, Icon, Meter, Notice, Row, Stack } from './kit'
+import { Dashboard } from './folio/Dashboard'
+import { useFolio } from './folio/look'
 
 // The accounts whose courses have arrived on this device since the app was opened.
 const arrived = new Set<string>()
@@ -38,7 +40,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const [local, setLocal] = useState(0)
   const [choose, setChoose] = useState(false)
   const [menu, setMenu] = useState('')
-  const how = useInstall(), first = useFirstSync()
+  const how = useInstall(), first = useFirstSync(), folio = useFolio()
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
   const all = useLive(async () => {
     const list = (await db.list('course')).filter(c => !c.deleted).sort(byOrder)
@@ -66,11 +68,11 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
         <Options onZip={() => pick.current?.click()} />
         {!user && <p>Works without an account. <Button variant="text" onClick={onAccount}>Sign in</Button> to sync your devices and use the AI check.</p>}
       </section>}
-      {!!all?.length && <>
+      {!!all?.length && (folio ? <Dashboard user={user} cards={courses!} onMenu={setMenu} onAdd={() => setChoose(true)}>{old.length > 0 && <Archive list={old} onMenu={setMenu} />}</Dashboard> : <>
         <div className="title-row"><h1>Courses</h1><Button variant="primary" onClick={() => setChoose(true)}><Icon name="plus" />Add course</Button></div>
         {courses!.length ? <CourseGrid list={courses!} onMenu={setMenu} /> : <p>All your courses are in the archive.</p>}
         {old.length > 0 && <Archive list={old} onMenu={setMenu} />}
-      </>}
+      </>)}
       {android && how !== 'installed' && <p>Using a tablet? {how === 'ready' ? <Button variant="text" onClick={() => void install()}>Install akademiq as an app</Button> : <Button variant="text" onClick={() => go('/settings')}>Install akademiq as an app</Button>}</p>}
     </div>
     <input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { take(e.target.files); e.target.value = '' }} />
@@ -84,6 +86,13 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
 function Archive({ list, onMenu }: { list: CourseCard[]; onMenu: (courseId: string) => void }) {
   return <details className="archive"><summary>Archive ({list.length})</summary>
     <ul>{list.map(({ course, title, all, done }) => <li key={course.id}><a href={`#/c/${course.id}`}><b>{title}</b><span className="fine">{all > 0 ? `${done} of ${all} problems done, archived` : 'Archived'} {new Date(course.archived!).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</span></a><Button onClick={() => void archive(course.id, false)} aria-label={`Bring back ${title}`}>Bring back</Button><MenuButton title={title} onClick={() => onMenu(course.id)} /></li>)}</ul></details>
+}
+
+/** The ways to add a course, from every page. */
+export function AddCourse({ onClose }: { onClose: () => void }) {
+  const pick = useRef<HTMLInputElement>(null), [zip, setZip] = useState<File[] | null>(null)
+  if (zip) return <ImportDialog files={zip} onClose={onClose} />
+  return <Dialog title="Add course" onClose={onClose}><Options onZip={() => pick.current?.click()} /><input ref={pick} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={e => { if (e.target.files?.length) setZip([...e.target.files]) }} /></Dialog>
 }
 
 const MB = (n: number) => `${Math.round(n / 1024 ** 2)} MB`

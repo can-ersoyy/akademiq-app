@@ -11,6 +11,8 @@ import { go, useLive } from './hooks'
 import { back } from './nav'
 import './quiz.css'
 import { Button, Icon, IconButton, Meter, Missing, Radio, Row } from './kit'
+import { useFolio } from './folio/look'
+import { QuizKeys, QuizRegister } from './folio/pages'
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`
 /** Seconds for each question. */
@@ -44,7 +46,7 @@ function Start({ quiz, onStart, onDrop }: { quiz: QuizRec; onStart: (order: numb
 }
 
 function Asking({ quiz, run, onChange, onEnd, onLeave }: { quiz: QuizRec; run: Going; onChange: (g: Going) => void; onEnd: (g: Going) => void; onLeave: () => void }) {
-  const [now, setNow] = useState(Date.now()), box = useRef<HTMLDivElement>(null), done = useRef(false)
+  const [now, setNow] = useState(Date.now()), box = useRef<HTMLDivElement>(null), done = useRef(false), folio = useFolio()
   const order = run.order.filter(i => quiz.questions[i]), i = Math.min(run.i, order.length - 1), n = order[i], q = quiz.questions[n], pick = run.picks[n], seen = run.seen.includes(n), left = run.limit - (now - run.at) / 1000
   const end = (g: Going) => { if (!done.current) { done.current = true; onEnd(g) } }
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
@@ -54,9 +56,10 @@ function Asking({ quiz, run, onChange, onEnd, onLeave }: { quiz: QuizRec; run: G
   const last = i === order.length - 1, open = order.filter(x => isRight(quiz.questions[x], run.picks[x]) === null).length
   const set = (p: Pick) => onChange({ ...run, picks: { ...run.picks, [n]: p } })
   const next = () => { if (!run.limit && !seen) onChange({ ...run, seen: [...run.seen, n] }); else if (last) end(run); else onChange({ ...run, i: i + 1 }) }
-  return <><div className="quiz-top"><span className="pos">{i + 1} / {order.length}</span><Meter percent={(100 * (i + (seen ? 1 : 0))) / order.length} />{run.limit > 0 && <span className={'clock' + (left < 30 ? ' soon' : '')} role="timer" aria-label="Time left">{clock(Math.max(0, left))}</span>}</div>
+  return <><div className="quiz-top"><span className="pos">{i + 1} / {order.length}</span>{folio ? <QuizRegister quiz={quiz} run={run} order={order} at={i} onPick={k => onChange({ ...run, i: k })} /> : <Meter percent={(100 * (i + (seen ? 1 : 0))) / order.length} />}{run.limit > 0 && <span className={'clock' + (left < 30 ? ' soon' : '')} role="timer" aria-label="Time left">{clock(Math.max(0, left))}</span>}</div>
     <form onSubmit={e => { e.preventDefault(); next() }}><div ref={box} tabIndex={-1} className="quiz-q" aria-live="polite"><Explain place={`quiz/${quiz.id}/${n}/q`} where={{ courseId: quiz.courseId, title: quiz.title }} edit={{ kind: 'quiz', id: quiz.id, q: n, field: 'q', courseId: quiz.courseId, title: quiz.title }}><Rich text={q.q} /></Explain>{q.type === 'many' && <p className="fine">Several answers can be right.</p>}</div>
       <Answer key={n} quiz={quiz} n={n} q={q} pick={pick} onPick={set} shown={seen} />
+      {folio && !seen && (q.type === 'true' || q.options) && <QuizKeys count={q.type === 'true' ? 2 : q.options!.length} onPick={k => { const on = Array.isArray(pick) ? pick : []; set(q.type !== 'many' ? [k] : on.includes(k) ? on.filter(x => x !== k) : [...on, k]) }} />}
       {seen && <Verdict quiz={quiz} n={n} q={q} pick={pick} own={run.own.includes(n)} onOwn={() => onChange({ ...run, own: [...run.own, n] })} />}
       <Row className="quiz-go">{run.limit > 0 && <IconButton label="Question before" icon="back" type="button" disabled={i === 0} onClick={() => onChange({ ...run, i: i - 1 })} />}
         <Button variant="primary" disabled={!run.limit && !seen && isRight(q, pick) === null}>{!run.limit && !seen ? 'Check' : last ? 'Finish' : 'Next'}</Button>

@@ -18,6 +18,7 @@ const PATHS: Record<string, string> = {
   sound: 'M3 10v4h4l5 4V6l-5 4H3zM16 8a5 5 0 010 8M18.5 5.5a9 9 0 010 13',
   soundoff: 'M3 10v4h4l5 4V6l-5 4H3zM16 9l6 6M22 9l-6 6',
   shape: 'M4 4h9v9H4zM15.500 9.500a5.500 5.500 0 1 1-6 6', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.500 8.500h.01', snip: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 12h6M12 9v6', shuffle: 'M3 7h4l10 10h4M18 14l3 3-3 3M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3', days: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4M9 15l2 2 4-4', star: 'M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z',
+  contents: 'M4 6h.01M9 6h11M4 12h.01M9 12h11M4 18h.01M9 18h11', chart: 'M5 20v-8M12 20V4M19 20v-5', inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1.500 3h5l1.500-3h5',
   lasso: 'M14 3.5c3.9 0 7 2.2 7 5s-3.1 5-7 5c-1.2 0-2.4-.2-3.4-.6-.6 1.9-2 3.1-3.1 4.3-1 1.1-1.7 2-1.4 3.3.2.8 1 1.5 2 1.5',
 }
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {

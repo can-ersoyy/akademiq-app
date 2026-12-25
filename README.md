@@ -13,7 +13,7 @@
 - **Room to write:** a pen area next to every problem, with zoom, palm rejection and a pressure eraser.
 - **Feedback:** hints, checked handwriting with points, solutions where no official one exists, and AI practice problems.
 - **aka, the helper of every course:** a chat that knows the course, the progress and what is on the screen. It answers directly, guides in small steps or only asks questions, and remembers what helps with learning.
-- **Looks:** two designs, Classic (ruled paper, the default) and Studio (blocks of colour, a book face for reading), each in light, dark, sepia and grayscale, also for PDF pages and paper.
+- **Looks:** three designs, Classic (ruled paper, the default), Studio (blocks of colour, a book face for reading) and Folio (a textbook with a yellow spine, built differently: a menu and the contents at the side, a dashboard, a margin beside the text), each in light, dark, sepia and grayscale, also for PDF pages and paper.
 - **Archive:** finished courses move out of the way and can come back at any time.
 - **Languages:** any course can be translated into 15 languages, with a language menu for each course.
 - **Exam mode:** past exams against the clock, with points at the end.
@@ -38,7 +38,8 @@
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
 | Screens | `src/ui/` |
 | Shared parts of the interface: buttons, dialogs, tooltips, tabs, layout | `src/ui/kit/`, on Base UI where focus and layers matter |
-| Looks: colours, type and spacing as tokens, then one file per area | `src/styles/` (`tokens.css` first, the Studio design only in `studio.css`) |
+| Looks: colours, type and spacing as tokens, then one file per area | `src/styles/` (`tokens.css` first, the Studio design only in `studio.css`, Folio only in `folio.css`) |
+| Folio: its menu, dashboard and page parts, which the other designs never show | `src/ui/folio/` |
 | Page for new visitors, also at `#/welcome` | `src/ui/Landing.tsx`, `src/landing.css` |
 | Main menu (Courses, Inbox, Daily, Analytics, later parts) | `src/ui/Main.tsx` |
 | Exam mode: clock, fresh paper, copy at the end of the time, points | `src/lib/exam.ts`, `src/ui/Exam.tsx` |

@@ -14,6 +14,8 @@ import { HomeButton } from './Main'
 import { go, useSync } from './hooks'
 import { syncNow } from '../lib/sync'
 import { Button, Check, Radio, Row, Stack } from './kit'
+import { useFolio } from './folio/look'
+import { Margin, OutlineButton } from './folio/Outline'
 
 export function PenSettings() {
   const t = useTools()
@@ -45,9 +47,9 @@ export function PenSettings() {
 }
 
 export function Settings({ user, onAccount, onSignOut }: { user: User | null; onAccount: () => void; onSignOut: () => void }) {
-  const s = useSync()
+  const s = useSync(), folio = useFolio()
   return <main className="course">
-    <header className="bar"><HomeButton /></header>
+    <header className="bar"><HomeButton />{folio && <><span className="grow" /><OutlineButton /></>}</header>
     <div className="course-in settings">
       <h1>Settings</h1>
       <section><h2>Account</h2>
@@ -72,6 +74,7 @@ export function Settings({ user, onAccount, onSignOut }: { user: User | null; on
       <section><h2>Speech on this device (experiment)</h2><SpeechOn /></section>
       <section><h2>Free AI of akademiq</h2><p>Free models from Google Gemini, with OpenRouter as a backup, unless you chose your own AI above. For a check, the problem, its official solution and the pages you wrote on are sent. To write a course, the lecture, exercise and exam pages are sent. On free plans, providers may use what they receive to improve their products, so leave out names and student numbers.</p></section>
     </div>
+    {folio && <Margin />}
   </main>
 }
 

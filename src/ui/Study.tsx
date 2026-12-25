@@ -39,6 +39,8 @@ import { onItsWay, preferNow, repairTexts, writeNow, type How } from '../lib/wri
 import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
 import { Button, Dialog, Icon, IconButton, Missing, Notice, Row, Segmented } from './kit'
+import { useFolio } from './folio/look'
+import { DeskRegister } from './folio/pages'
 
 type Hist = { undo: boolean; redo: boolean }
 const PAPER = { w: 1000, h: 1414 }
@@ -139,7 +141,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const [original, setOriginal] = useState<boolean | null>(null)
   const [size, setSize] = useState(() => Number(localStorage.getItem('akademiq-text')) || 1)
   const writer = useWriter()
-  const look = useLook()
+  const look = useLook(), folio = useFolio()
   const { part, box, grip } = useSplitPane()
 
   const extra = extras.find(f => tab === 'x' + f.id)
@@ -290,10 +292,10 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       <div className="where"><h1>{title || shown.name(file)}</h1><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span><SavedMark /></div>
       {!phone && <>
       <IconButton label="Previous problem" icon="back" disabled={at < 1} onClick={() => step(problems[at - 1])} />
-      <span className="pos" title={topicId ? 'Problems of this topic' : 'Problems of this sheet'}>{at + 1} / {problems.length}</span>
+      {folio && !narrow && problems.length > 1 ? <DeskRegister courseId={course.id} problems={problems} problem={problem} topic={!!topicId} names={shown} onPick={step} /> : <span className="pos" title={topicId ? 'Problems of this topic' : 'Problems of this sheet'}>{at + 1} / {problems.length}</span>}
       {next ?? <IconButton label="Next problem" icon="next" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])} />}
       {!narrow && <><button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
-      <ThemeButton /><QuotaPill /></>}
+      {!folio && <><ThemeButton /><QuotaPill /></>}</>}
       <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button></>}
       <RecordingNow />
       <AkaButton courseId={course.id} />

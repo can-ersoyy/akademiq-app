@@ -16,37 +16,57 @@ import { MainTop } from './Main'
 import { Content } from './Reader'
 import { link } from './steps'
 import { Button, Icon, IconButton, Meter, Row } from './kit'
+import { useFolio } from './folio/look'
+import { Marks } from './folio/Register'
+import type { Cell } from './folio/overview'
 
 const KEY = 'akademiq-daily', KINDS = ['course', 'file', 'progress', 'check', 'attempt', 'plan', 'lesson', 'review', 'term', 'log', 'hint', 'daily', 'translation'] as const
 const amountOf = (): Amount => { try { const a = localStorage.getItem(KEY); return a && a in AMOUNTS ? a as Amount : 'normal' } catch { return 'normal' } }
 const NAMES: Record<Amount, string> = { light: 'A little', normal: 'Normal', much: 'A lot' }
 
-/** Tasks for today, for every course that is not in the archive. */
-export function Daily({ user, onAccount }: { user: User | null; onAccount: () => void }) {
+/** The tasks of today for every course that is not in the archive. Whoever asks first on a day has them drawn. */
+export function useDaily(account?: string) {
   const [day, setDay] = useState(() => dayOf(new Date())), [amount, setAmount] = useState(amountOf)
   // The page can stay open over midnight.
   useEffect(() => { const look = () => setDay(dayOf(new Date())), t = setInterval(look, 30_000); document.addEventListener('visibilitychange', look); return () => { clearInterval(t); document.removeEventListener('visibilitychange', look) } }, [])
   const data = useLive(async () => Promise.all((await db.list('course')).filter(c => !c.deleted && !c.archived).sort(byOrder).map(async course => {
     const id = course.id, [plan, files, progress, checks, attempts, lessons, reviews, terms, logs, hints, last] = await Promise.all([db.get('plan', id), db.list('file', id), db.list('progress', id), db.list('check', id), db.list('attempt', id), db.list('lesson', id), db.list('review', id), db.list('term', id), db.list('log', id), db.list('hint', id), db.get('daily', id)])
     return { known: { course, plan, files, progress, checks, attempts, lessons, reviews, terms, logs, hints, last } satisfies Known, names: await translated(course) }
-  })), [...KINDS], [user?.id])
+  })), [...KINDS], [account])
   useEffect(() => {
     for (const { known } of data ?? []) { const next = recordOf(known); if (next) void db.put('daily', next).then(() => syncSoon()).catch(() => {}) }
   }, [data, day])
   const list = useMemo(() => (data ?? []).map(({ known, names }) => ({ known, names, rec: known.last?.day === day ? known.last : undefined })).map(x => ({ ...x, shown: x.rec && shownOf(x.rec, x.known, amount) })), [data, day, amount])
   const all = list.reduce((n, x) => n + (x.shown?.all ?? 0), 0), done = list.reduce((n, x) => n + (x.shown?.done ?? 0), 0)
   const hues = huesOf((data ?? []).map(x => x.known.course))
+  return { day, data, list, all, done, hues, amount, setAmount: (a: Amount) => { setAmount(a); try { localStorage.setItem(KEY, a) } catch { /* private mode */ } } }
+}
+
+/** The page with the tasks of today. */
+export function Daily({ user, onAccount }: { user: User | null; onAccount: () => void }) {
+  const { day, data, list, all, done, hues, amount, setAmount } = useDaily(user?.id), folio = useFolio()
   return <main className="home">
     <MainTop at="/daily" user={user} onAccount={onAccount} />
     {data && <div className="home-in daily">
-      <div className="title-row"><h1>Today</h1><label className="daily-amount">Per course<select value={amount} onChange={e => { const a = e.target.value as Amount; setAmount(a); try { localStorage.setItem(KEY, a) } catch { /* private mode */ } }}>{Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
+      <div className="title-row"><h1>Today</h1><label className="daily-amount">Per course<select value={amount} onChange={e => setAmount(e.target.value as Amount)}>{Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
       {!data.length ? <p>Add a course first. Its tasks for the day then show up here. <a href="#/">Go to courses</a></p> : <>
-        <div className="daily-sum"><p>{new Date(`${day}T12:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}. {all ? done === all ? 'Everything is done for today.' : `${done} of ${all} done.` : ''}</p>{all > 0 && <Meter percent={(100 * done) / all} role="img" aria-label={`${done} of ${all} done`} />}</div>
+        <div className="daily-sum"><p>{new Date(`${day}T12:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}. {all ? done === all ? 'Everything is done for today.' : `${done} of ${all} done.` : ''}</p>{all > 0 && (folio ? <Marks label={`${done} of ${all} done`} cells={dailyCells(list)} /> : <Meter percent={(100 * done) / all} role="img" aria-label={`${done} of ${all} done`} />)}</div>
         {list.map(x => <Today key={x.known.course.id} hue={hues.get(x.known.course.id)} known={x.known} names={x.names} rec={x.rec} shown={x.shown} />)}
         <p className="fine">Drawn anew every day. What you find hard, left unfinished or have not touched for a while comes up more often. No AI is used for this.</p>
       </>}
     </div>}
   </main>
+}
+
+/** All tasks of the day in one row: problems, topics and questions, course by course. */
+export function dailyCells(list: ReturnType<typeof useDaily>['list']): Cell[] {
+  let n = 0
+  return list.flatMap(({ known, names, shown: s }) => {
+    if (!s) return []
+    const topics = new Map((known.plan ? names.plan(known.course, known.plan).topics : []).map(t => [t.id, t.title]))
+    const cell = (key: string, name: string, done: boolean, href?: string): Cell => ({ key: `${known.course.id} ${key}`, label: String(++n), name, state: done ? 'done' : 'open', href })
+    return [...s.problems.map(x => cell(x.k, `${x.p.marker.label} ${names.marker(x.p.file, x.p.marker)}`.trim() || names.name(x.p.file), x.done, '#' + link(x.p))), ...s.topics.map(x => cell(x.k, topics.get(x.k) ?? x.title, x.done, `#/c/${known.course.id}/t/${x.k}`)), ...s.cards.map(x => cell(x.k, 'Question', x.done))]
+  })
 }
 
 function Today({ hue, known: k, names, rec, shown: s }: { hue?: number; known: Known; names: Names; rec?: DailyRec; shown?: Shown }) {

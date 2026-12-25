@@ -1,7 +1,7 @@
 import { DESIGNS, setLook, THEMES, useLook, type Design, type Theme } from '../lib/theme'
 import { Button, Check, Icon, Popover, Stack } from './kit'
 
-const ABOUT: Record<Design, string> = { classic: 'Ruled paper and blue ink', studio: 'Calm blocks of colour, round controls, a book face for reading' }
+const ABOUT: Record<Design, string> = { classic: 'Ruled paper and blue ink', studio: 'Calm blocks of colour, round controls, a book face for reading', folio: 'A textbook with a yellow spine: contents at the side, and a margin beside the text' }
 /** Choice of the look. It changes at once, so there is nothing to save. */
 export function Looks() {
   const l = useLook()

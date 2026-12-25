@@ -2,7 +2,7 @@
 // Courses and handwriting are kept in a different place and are never touched here.
 (function () {
   // The look, before anything is drawn. The same rules are in src/lib/theme.ts.
-  try { var look = JSON.parse(localStorage.getItem('akademiq-theme') || '{}'), t = look.theme || 'light'; document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light') : t; document.documentElement.dataset.look = look.design === 'studio' ? 'studio' : 'classic' } catch (e) { /* private mode */ }
+  try { var look = JSON.parse(localStorage.getItem('akademiq-theme') || '{}'), t = look.theme || 'light'; document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light') : t; document.documentElement.dataset.look = look.design === 'studio' || look.design === 'folio' ? look.design : 'classic' } catch (e) { /* private mode */ }
   var seen = [], root = function () { return document.getElementById('root') }
   var empty = function () { return !root() || !root().childElementCount }
   function tell(text) { try { fetch('/api/oops', { method: 'POST', body: String(text).slice(0, 900), keepalive: true }).catch(function () {}) } catch (e) { /* offline */ } }

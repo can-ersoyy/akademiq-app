@@ -328,28 +328,33 @@ describe('easier reading', async () => {
   })
 })
 
-describe('the two designs', async () => {
-  const { setLook, DESIGNS } = await import('../src/lib/theme'), css = readFileSync('src/styles/studio.css', 'utf8'), boot = readFileSync('public/boot.js', 'utf8'), root = document.documentElement
+describe('the three designs', async () => {
+  const { setLook, DESIGNS } = await import('../src/lib/theme'), boot = readFileSync('public/boot.js', 'utf8'), root = document.documentElement
   it('starts with the classic one, and changes at once without touching the colours', () => {
     expect(root.dataset.look).toBe('classic')
     const theme = root.dataset.theme
-    setLook({ design: 'studio' }); expect(root.dataset.look).toBe('studio'); expect(root.dataset.theme).toBe(theme)
-    expect(JSON.parse(localStorage.getItem('akademiq-theme')!).design).toBe('studio')
+    for (const design of ['studio', 'folio'] as const) {
+      setLook({ design }); expect(root.dataset.look).toBe(design); expect(root.dataset.theme).toBe(theme)
+      expect(JSON.parse(localStorage.getItem('akademiq-theme')!).design).toBe(design)
+    }
     setLook({ design: 'classic' }); expect(root.dataset.look).toBe('classic')
   })
   it('is there before anything is drawn, and a value nobody knows means classic', () => {
     const begin = boot.slice(boot.indexOf('try { var look'), boot.indexOf('var seen'))
-    for (const [stored, want] of [['{"theme":"dark","design":"studio"}', 'studio'], ['{"theme":"dark"}', 'classic'], ['{"design":"other"}', 'classic']]) {
+    for (const [stored, want] of [['{"theme":"dark","design":"studio"}', 'studio'], ['{"theme":"sepia","design":"folio"}', 'folio'], ['{"theme":"dark"}', 'classic'], ['{"design":"other"}', 'classic']]) {
       localStorage.setItem('akademiq-theme', stored); new Function(begin)(); expect(root.dataset.look).toBe(want)
     }
-    expect(Object.keys(DESIGNS)).toEqual(['classic', 'studio']); setLook({ design: 'classic' })
+    expect(Object.keys(DESIGNS)).toEqual(['classic', 'studio', 'folio'])
+    // boot.js runs without the program, so it has a list of its own.
+    for (const d of Object.keys(DESIGNS)) { localStorage.setItem('akademiq-theme', JSON.stringify({ design: d })); new Function(begin)(); expect(root.dataset.look).toBe(d) }
+    setLook({ design: 'classic' })
   })
-  it('keeps every rule of studio to itself', () => {
-    const flat = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  it.each(['studio', 'folio'])('keeps every rule of %s to itself', name => {
+    const flat = readFileSync(`src/styles/${name}.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     let depth = 0, media = 0
     for (const m of flat.matchAll(/([^{};]*)([{};])/g)) {
       const head = m[1].trim()
-      if (m[2] === '{') { if (depth === media) { if (/^@media/.test(head)) media++; else if (!/^@keyframes studio-/.test(head)) expect(head).toMatch(/^(:where\()?:root\[data-look="studio"\]/) } depth++ }
+      if (m[2] === '{') { if (depth === media) { if (/^@media/.test(head)) media++; else if (!head.startsWith(`@keyframes ${name}-`)) for (const one of head.split(/,(?![^(]*\))/)) expect(one.trim().replace(/^:where\(/, '').startsWith(`:root[data-look="${name}"]`), one).toBe(true) } depth++ }
       if (m[2] === '}') { depth--; if (depth < media) media = depth }
     }
     expect(depth).toBe(0)
