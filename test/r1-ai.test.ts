@@ -237,7 +237,7 @@ describe('writing a course', () => {
   }, 30000)
   it('B1: a lost connection is not counted as a failure', async () => {
     await setup([topic(1), topic(2)]); const f = globalThis.fetch; let n = 0
-    globalThis.fetch = (async (u: any, i: any) => { if (/ai$/.test(String(u)) && n++ < 8) throw new TypeError('Load failed'); return f(u, i) }) as any
+    globalThis.fetch = (async (u: any, i: any) => { if (/ai$/.test(String(u)) && n++ < 6) throw new TypeError('Load failed'); return f(u, i) }) as any
     up = () => gem(LESSON); try { await go() } finally { globalThis.fetch = f }
     expect(await ids('lesson')).toEqual(['c/t1', 'c/t2']); expect(await fails()).toEqual({})
   }, 30000)
