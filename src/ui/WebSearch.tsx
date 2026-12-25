@@ -3,6 +3,7 @@ import { backend, type WebResult } from '../lib/backend'
 import { saveLink } from '../lib/inbox'
 import { openPage, type Readable } from '../lib/web'
 import { Button, Icon, IconButton } from './kit'
+import { Resizable } from './Resizable'
 
 type Search = { at: 'idle' } | { at: 'busy' } | { at: 'done'; query: string; results: WebResult[]; few: boolean } | { at: 'error'; text: string }
 type Page = { from: WebResult; page?: Readable; error?: string }
@@ -17,7 +18,7 @@ const Out = ({ url, label, children }: { url: string; label?: string; children: 
 export function WebSearch({ query = '', lang, style, onClose }: { query?: string; lang?: string; style?: CSSProperties; onClose: () => void }) {
   const [text, setText] = useState(() => query.slice(0, 200)), [search, setSearch] = useState<Search>({ at: 'idle' }), [open, setOpen] = useState<Page | null>(null), [saved, setSaved] = useState('')
   // Only the last thing that was asked for may change the card. 0: it is closed.
-  const card = useRef<HTMLDivElement>(null), turn = useRef(0)
+  const card = useRef<HTMLElement>(null), turn = useRef(0)
 
   const find = useCallback(async (words: string) => {
     const q = words.trim(), mine = ++turn.current
@@ -45,7 +46,7 @@ export function WebSearch({ query = '', lang, style, onClose }: { query?: string
   }
 
   // It can stand inside the form of a quiz, so it is no form itself and none of its buttons may send one.
-  return <div ref={card} tabIndex={-1} className="explain-card drawn websearch" role="dialog" aria-label="Web search" style={style} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') onClose() }}>
+  return <Resizable ref={card} min={{ width: 280, height: 200 }} tabIndex={-1} className="explain-card drawn websearch" role="dialog" aria-label="Web search" style={style} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') onClose() }}>
     <header>{open ? <><IconButton type="button" label="Back to the results" icon="back" size={18} onClick={back} /><b>{open.page?.title ?? open.from.title}</b></> : <b>Web search</b>}<IconButton type="button" label="Close" icon="close" size={18} onClick={onClose} /></header>
     {!open && <div className="websearch-bar" role="search"><input type="search" enterKeyHint="search" aria-label="Search the web" placeholder="Search the web" maxLength={200} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void find(text) } }} /><IconButton type="button" label="Search" icon="find" size={18} disabled={!text.trim()} onClick={() => void find(text)} /></div>}
     <div className="explain-text" hidden={!!open} aria-live="polite">
@@ -60,5 +61,5 @@ export function WebSearch({ query = '', lang, style, onClose }: { query?: string
       {open.error ? <p className="bad" role="alert">{open.error}</p> : open.page ? <div className="rich websearch-page" dangerouslySetInnerHTML={{ __html: open.page.html }} /> : <p role="status">Opening the page</p>}
     </div>}
     {open && <footer><Button type="button" variant="text" disabled={!!saved && saved !== 'Saving did not work'} onClick={() => void save(open.from)}>Save to Inbox</Button><Out url={open.from.url}>Open original</Out><span className="fine" role="status">{saved}</span></footer>}
-  </div>
+  </Resizable>
 }

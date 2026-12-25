@@ -18,6 +18,7 @@ import { Explain } from './Explain'
 import { answerLang } from '../lib/translate'
 import { modelName } from './Which'
 import { Button, Check, DIALOG, Icon, IconButton } from './kit'
+import { Resizable } from './Resizable'
 
 const IDEAS: Record<Spot['kind'], string[]> = {
   course: ['What should I do next?', 'Where am I weak in this course?', 'Quiz me on what I have done so far'],
@@ -130,7 +131,7 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   // An answer needs a moment from the database to the screen. Only a question that stays without one can be asked again.
   useEffect(() => { if (!open) return; const t = setTimeout(() => setStuck(open), 900); return () => clearTimeout(t) }, [open])
   const can = backend.signedIn() || who === 'device', phone = innerWidth <= 600
-  return <aside ref={box} className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
+  return <Resizable as="aside" ref={box} min={{ width: 320, height: 420 }} place={right} remember="akademiq-aka-size" className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
     <header {...swipe}><b className="aka-name">aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
       {!side && messages.length > 0 && <IconButton label="New chat" icon="plus" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }} />}
       {onSide && !phone && <IconButton label={`Move to the ${right ? 'left' : 'right'}`} icon={right ? 'back' : 'next'} onClick={onSide} />}
@@ -161,7 +162,7 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
           <button className="aka-eye" aria-pressed={voice} title={voice ? 'aka reads the answers out loud' : 'aka stays silent'} onClick={() => setVoice(!voice)}><Icon name={voice ? 'sound' : 'soundoff'} size={18} />{voice ? 'Reads out loud' : 'Silent'}</button>
           <span className="fine">{who === 'cloud' ? <Left /> : 'Knows less, cannot see images'}</span></div>
       </footer></>}
-  </aside>
+  </Resizable>
 }
 function Message({ m, courseId, chatId, index }: { m: ChatMessage; courseId: string; chatId: string; index: number }) {
   if (m.role === 'user') return <div className="msg mine">{m.quote && <blockquote>{m.quote}</blockquote>}<p>{m.text}</p></div>

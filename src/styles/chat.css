@@ -44,6 +44,50 @@
 .explain-button:disabled {
   opacity: 0.8;
 }
+/* The edges and corners of a floating window, see Resizable.tsx. Mostly outside, so that they leave the scrollbar free. */
+.resize {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  user-select: none;
+}
+.resize:is(.n, .s) {
+  inset-inline: 0;
+  height: 9px;
+  cursor: ns-resize;
+}
+.resize:is(.e, .w) {
+  inset-block: 0;
+  width: 9px;
+  cursor: ew-resize;
+}
+.resize:is(.nw, .ne, .sw, .se) {
+  width: 16px;
+  height: 16px;
+}
+.resize:is(.nw, .se) {
+  cursor: nwse-resize;
+}
+.resize:is(.ne, .sw) {
+  cursor: nesw-resize;
+}
+.resize:is(.n, .nw, .ne) {
+  top: -6px;
+}
+.resize:is(.s, .sw, .se) {
+  bottom: -6px;
+}
+.resize:is(.w, .nw, .sw) {
+  left: -6px;
+}
+.resize:is(.e, .ne, .se) {
+  right: -6px;
+}
+@media (max-width: 600px) {
+  .resize {
+    display: none;
+  }
+}
 .explain-card {
   position: fixed;
   z-index: 20;
@@ -73,6 +117,7 @@
   overflow-wrap: anywhere;
 }
 .explain-text {
+  flex: 1 1 auto;
   overflow: auto;
   padding: 0.1rem 0.9rem 0.5rem;
   min-height: 0;
@@ -303,7 +348,6 @@
   border: var(--line);
   border-radius: var(--r3);
   box-shadow: var(--e3);
-  overflow: clip;
 }
 .aka-panel.right {
   right: 14px;

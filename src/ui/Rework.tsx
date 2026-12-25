@@ -8,6 +8,7 @@ import type { Fix } from '../../worker/prompts'
 import { Rich } from './bits'
 import { modelName, Which } from './Which'
 import { Button, IconButton, Row } from './kit'
+import { Resizable } from './Resizable'
 
 type Job = { fix: Fix; wish: string; last?: string }
 type Step = { at: 'choose' } | { at: 'which'; job: Job } | { at: 'busy' } | { at: 'draft'; draft: Draft; job: Job } | { at: 'done'; undo: () => Promise<void> } | { at: 'undone' }
@@ -17,7 +18,7 @@ const FIXES: [Fix, string, string][] = [['latex', 'Fix LaTeX', 'Repairs formulas
 export function Rework({ target, selected, before, style, onClose }: { target: Target; selected: string; before: number; style: CSSProperties; onClose: () => void }) {
   // The text can change on the screen while this is open, but the passage stays that of the start.
   const [t] = useState(target), [passage, setPassage] = useState<Passage | null>(null), [step, setStep] = useState<Step>({ at: 'choose' }), [wish, setWish] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false)
-  const live = useRef(true), card = useRef<HTMLDivElement>(null), local = useSyncExternalStore(onLocal, localState)
+  const live = useRef(true), card = useRef<HTMLElement>(null), local = useSyncExternalStore(onLocal, localState)
   useEffect(() => { live.current = true; card.current?.focus({ preventScroll: true }); return () => { live.current = false } }, [])
   useEffect(() => { locatePassage(t, selected, before).then(p => { if (live.current) setPassage(p) }, e => { if (live.current) setError(aiError(e)) }) }, [t, selected, before])
   const close = () => { if (!saving) onClose() }
@@ -31,7 +32,7 @@ export function Rework({ target, selected, before, style, onClose }: { target: T
   }
   const save = async (go: () => Promise<Step>) => { setSaving(true); setError(''); try { const next = await go(); if (live.current) setStep(next) } catch (e) { if (live.current) setError(aiError(e)) } if (live.current) setSaving(false) }
   const can = !!passage && (backend.signedIn() || !!local.size)
-  return <div ref={card} tabIndex={-1} className="explain-card drawn rework" role="dialog" aria-label="Fix this passage" style={style} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
+  return <Resizable ref={card} min={{ width: 280, height: 200 }} tabIndex={-1} className="explain-card drawn rework" role="dialog" aria-label="Fix this passage" style={style} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
     <header><b>Fix this passage</b><IconButton label="Close" icon="close" size={18} disabled={saving} onClick={close} /></header>
     <div className="explain-text" aria-live="polite">
       {passage && step.at !== 'done' && step.at !== 'undone' && <div className="rework-old"><Rich text={passage.text} /></div>}
@@ -47,5 +48,5 @@ export function Rework({ target, selected, before, style, onClose }: { target: T
     </div>
     {step.at === 'draft' && <footer><Button variant="primary" disabled={saving} onClick={() => void save(async () => ({ at: 'done', undo: await applyDraft(t, step.draft) }))}>{saving ? 'Saving' : 'Replace'}</Button><Button variant="text" disabled={saving} onClick={() => void run({ ...step.job, last: step.draft.text })}>Try again</Button><Button variant="text" disabled={saving} onClick={() => { setError(''); setStep({ at: 'choose' }) }}>Something else</Button><span className="fine">{modelName(step.draft.model)}. Can be wrong</span></footer>}
     {step.at === 'done' && <footer><Button variant="text" disabled={saving} onClick={() => void save(async () => { await step.undo(); return { at: 'undone' } })}>Undo</Button><Button variant="text" disabled={saving} onClick={close}>Close</Button></footer>}
-  </div>
+  </Resizable>
 }
