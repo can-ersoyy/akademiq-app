@@ -13,6 +13,8 @@ import { go, useLive } from './hooks'
 import { AkaButton } from './Chat'
 import { HomeButton } from './Main'
 import { SavedMark } from './Saved'
+import { TypedAnswer, useTyped, WorkHead } from './TypedAnswer'
+import { examTyped } from '../lib/typed'
 import { back } from './nav'
 import { Looks, ThemeButton } from './Theme'
 import { shownOf } from '../lib/translate'
@@ -104,6 +106,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
     const shown = await shownOf(await db.get('course', a.courseId))
     return { shown, typeset: t?.sha === a.file.sha && (!t.area || t.area === areaOf(a.file, problem.index)) ? shown.typeset(t) : undefined, solution: files.find(f => !f.deleted && f.forId === a.file.id && f.category === 'solution' && f.mime === 'application/pdf') }
   }, ['typeset', 'file', 'course', 'translation'], [problem.key, a.file.sha])
+  const typed = useTyped(examTyped(id, marker.id), `e:${id}:${marker.id}:w:`), { typing } = typed
   const covered = !review && (over || a.state === 'up' || a.since === null)
   // For the study coach, as on the study page.
   useEffect(() => { if (!covered && !review) return countUse(s => evidence(a.courseId, problem.key, 'sec', s)) }, [covered, review, a.courseId, problem.key])
@@ -136,12 +139,12 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
   const work = useMemo<PageSpec[]>(() => Array.from({ length: n }, (_, i) => ({ ...PAPER, key: workKey(a, marker.id, i) })), [n, id, marker.id])
   const wrote = (key: string) => { if (key.includes(':w:')) grow(Number(key.split(':').pop()) + 2) }
 
-  const side = (phone ? view === 'problem' : focus === 'left') && surfaces.left ? 'left' : 'right', target = surfaces[side]
+  const side = (phone ? view === 'problem' : focus === 'left') && surfaces.left ? 'left' : 'right', target = side === 'right' && typing ? null : surfaces[side]
   const t = extra?.typeset, text = tab === 'problem' ? t?.text : tab === 'solution' && solution && t?.solutionSha === solution.sha ? t.solution : ''
   const reading = !!text && !(original ?? t!.doubt), max = maxOf(a).get(marker.id)!
   const tabs = [...(review ? [['mark', 'Result']] : []), ['problem', 'Problem'], ['sheet', 'Whole exam'], ...(solution ? [['solution', 'Solution']] : [])]
   const finish = async () => { await handIn(id); setAsk(''); go(`/c/${a.courseId}/a/${id}`, true); if (backend.signedIn()) void grade(id) }
-  const undoing = { canUndo: hist[side].undo, canRedo: hist[side].redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
+  const undoing = { canUndo: !!target && hist[side].undo, canRedo: !!target && hist[side].redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
   // After the last problem of a result there is always a way on.
   const end = review && at === problems.length - 1 && <button className="end" onClick={() => back(`/c/${a.courseId}/a/${id}`)}>Back to the result</button>
   const list = <button className="pos" disabled={covered || (review && !phone)} aria-label={`Problem ${at + 1} of ${problems.length}. Show all`} onClick={() => setAsk('list')}>{at + 1} / {problems.length}</button>
@@ -173,9 +176,9 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
             {!reading && tab !== 'mark' && <Board label={tab === 'solution' ? 'Pages of the solution' : 'Pages of the exam'} locked={review} late={a.state === 'late'} pages={ref.pages} resetKey={ref.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, left: s }))} onFocus={() => setFocus('left')} onHistory={v => setHist(x => ({ ...x, left: v }))} onWrote={wrote} />}
           </section>
           {!phone && grip}
-          <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')}>{review && a.frozen && <p className="pane-note">Orange was written after the time was up.</p>}<Board label="Your paper" locked={review} late={a.state === 'late'} pages={work} resetKey={problem.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, right: s }))} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={wrote} /></section>
+          <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')}>{(!review || typed.text.trim()) && <WorkHead answer={typed} inked={review ? typed.paper : n > 1} locked={review} />}{review && a.frozen && !typing && <p className="pane-note">Orange was written after the time was up.</p>}<div className={'work-body' + (typing ? ' typing' : '')}><Board label="Your paper" locked={review} late={a.state === 'late'} pages={work} resetKey={problem.key} courseId={a.courseId} onReady={s => setSurfaces(x => ({ ...x, right: s }))} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={wrote} />{typing && <TypedAnswer key={typed.id} answer={typed} courseId={a.courseId} locked={review} frozen={a.frozen} />}</div></section>
         </div>
-        {phone && <PhoneBottom view={view} onView={setView} tools={!review && (view === 'work' || (!reading && tab !== 'mark')) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>{list}{!review && <Button variant="primary" onClick={() => setAsk('hand')}>Hand in</Button>}</PhoneBottom>}
+        {phone && <PhoneBottom view={view} onView={setView} tools={!review && (view === 'work' ? !typing : !reading && tab !== 'mark') && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>{list}{!review && <Button variant="primary" onClick={() => setAsk('hand')}>Hand in</Button>}</PhoneBottom>}
         {menu && <Dialog title={`${marker.label} ${marker.title}`} onClose={() => setMenu(false)}>
           <div className="menu-step"><Button disabled={at < 1} onClick={() => { setMenu(false); go(to(problems[at - 1]), true) }}><Icon name="back" size={18} />Previous</Button><span className="pos">{at + 1} of {problems.length}</span>{end || <Button disabled={at >= problems.length - 1} onClick={() => { setMenu(false); go(to(problems[at + 1]), true) }}>Next<Icon name="next" size={18} /></Button>}</div>
           {text && <Button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</Button>}
@@ -184,7 +187,7 @@ function Desk({ a, problems, problem }: { a: AttemptRec; problems: Problem[]; pr
     {ask && <Dialog title={ask === 'hand' ? 'Hand in the exam?' : 'All problems'} onClose={() => setAsk('')}>
       {ask === 'hand' && a.state === 'running' && <p>{clockText(Math.max(0, left(a)))} left.</p>}
       <div className="chips">{problems.map(p => <button key={p.key} className={'chip ' + (empty && !empty.has(p.marker.id) ? 'started' : '')} title={p.marker.title} onClick={() => { setAsk(''); go(to(p), true) }}>{p.marker.label || 'All'}</button>)}</div>
-      <p className="fine">{!empty ? 'Looking at your pages' : empty.size ? `Blue: you wrote something. ${empty.size} still empty.` : 'You wrote something for every problem.'}</p>
+      <p className="fine">{!empty ? 'Looking at your work' : empty.size ? `Blue: you wrote something. ${empty.size} still empty.` : 'You wrote something for every problem.'}</p>
       {ask === 'hand' && <Row><Button variant="primary" onClick={() => void finish()}>Hand in</Button><Button onClick={() => setAsk('')}>Keep writing</Button></Row>}
     </Dialog>}
   </main>

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { huesOf, moved, saveOrder } from '../lib/order'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { moved, saveOrder } from '../lib/order'
 import type { CourseRec } from '../lib/types'
 import { languageName } from '../lib/languages'
 import { Icon, IconButton, Meter } from './kit'
@@ -13,7 +13,7 @@ export function MenuButton({ title, onClick }: { title: string; onClick: () => v
 }
 
 /** The courses. Drag the handle, or press the arrow keys on it, to change their order. */
-export function CourseGrid({ list, onMenu, row }: { list: CourseCard[]; onMenu: (courseId: string) => void; /** Draws a course in another way. Moving and the menu stay the same. */ row?: (c: CourseCard) => ReactNode }) {
+export function CourseGrid({ list, onMenu }: { list: CourseCard[]; onMenu: (courseId: string) => void }) {
   const [own, setOwn] = useState<string[] | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const ul = useRef<HTMLUListElement>(null)
@@ -25,8 +25,6 @@ export function CourseGrid({ list, onMenu, row }: { list: CourseCard[]; onMenu: 
   useEffect(() => () => stop.current?.(), [])
   useLayoutEffect(() => { if (focus.current) { ul.current?.querySelector<HTMLElement>(`[data-grab="${CSS.escape(focus.current)}"]`)?.focus(); focus.current = '' } })
   const cards = own ? [...list].sort((a, b) => own.indexOf(a.course.id) - own.indexOf(b.course.id)) : list
-
-  const hues = huesOf(list.map(c => c.course))
 
   function place(from: number, to: number) {
     if (from === to || to < 0 || to >= cards.length) return
@@ -67,15 +65,15 @@ export function CourseGrid({ list, onMenu, row }: { list: CourseCard[]; onMenu: 
     const a = boxes.current[i], b = boxes.current[to]
     return a && b ? { transform: `translate(${b.x - a.x}px,${b.y - a.y}px)` } : undefined
   }
-  return <ul className={'courses' + (drag ? ' moving' : '')} ref={ul}>{cards.map((card, i) => { const { title, course, all, done, exams, sheets, topics } = card; return <li key={course.id} data-hue={hues.get(course.id)} className={(drag?.from === i ? 'held' : '') + (cards.length > 1 ? ' movable' : '')} style={shift(i)}>
-    {row ? row(card) : <a href={`#/c/${course.id}`}>
+  return <ul className={'courses' + (drag ? ' moving' : '')} ref={ul}>{cards.map(({ title, course, all, done, exams, sheets, topics }, i) => <li key={course.id} className={(drag?.from === i ? 'held' : '') + (cards.length > 1 ? ' movable' : '')} style={shift(i)}>
+    <a href={`#/c/${course.id}`}>
       <h2>{title}</h2>
       <p>{!topics || (!course.from && sheets + exams) ? `${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}, ${exams} past ${exams === 1 ? 'exam' : 'exams'}` : `${topics} ${topics === 1 ? 'topic' : 'topics'}`}</p>
       {!!course.langs?.length && <p className="in"><Icon name="globe" size={15} />{[course.lang, ...course.langs.filter(l => l !== course.lang)].map(languageName).join(', ')}</p>}
       {all > 0 && <Meter percent={all ? (100 * done) / all : 0} role="img" aria-label={`${done} of ${all} problems done`} />}
       {all > 0 && <p className="count">{done} of {all} problems done</p>}
-    </a>}
+    </a>
     {cards.length > 1 && <IconButton className="grab" label={`Move ${course.title}, place ${i + 1} of ${cards.length}. Use the arrow keys.`} hint="Drag to change the order" icon="grab" data-grab={course.id} onPointerDown={e => start(e, i)} onContextMenu={e => e.preventDefault()} onKeyDown={e => { const d = /^Arrow(Left|Up)$/.test(e.key) ? -1 : /^Arrow(Right|Down)$/.test(e.key) ? 1 : 0; if (d) { e.preventDefault(); focus.current = course.id; place(i, i + d) } }} />}
     <MenuButton title={title} onClick={() => onMenu(course.id)} />
-  </li> })}</ul>
+  </li>)}</ul>
 }

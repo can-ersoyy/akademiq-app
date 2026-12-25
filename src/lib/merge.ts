@@ -60,7 +60,8 @@ export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: an
     }
     return { data: { ...b, cells: joinCells(b.cells, a.cells), at: Math.max(a.at, b.at) }, dirty: true }
   }
-  if (kind === 'progress' || kind === 'review') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
+  // Of two typed answers, the one that was changed last stays, like the text of a notebook cell.
+  if (kind === 'progress' || kind === 'review' || kind === 'typed') return { data: mine.at >= theirs.at ? mine : theirs, dirty: mine.at >= theirs.at }
   if (kind === 'hint') return { data: { ...theirs, list: [...new Map([...(theirs as HintRec).list, ...(mine as HintRec).list].map(h => [h.id, h])).values()].sort((a, b) => a.at - b.at) }, dirty: true }
   if (kind === 'chat') {
     const a = mine as ChatRec, b = theirs as ChatRec, deleted = a.deleted || b.deleted

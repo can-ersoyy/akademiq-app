@@ -3,7 +3,8 @@ import { HttpError, json, readText } from './http'
 /*
  * Open sources for courses that start from a topic: Wikipedia articles and arXiv abstracts, and the
  * PDFs of arXiv papers. For a video, YouTube says its title and length.
- * For these, only fixed hosts are called, with an address built here. `page` alone passes on a website that a person entered.
+ * `websearch` finds pages on the whole web for a person who looks something up.
+ * For all of these, only fixed hosts are called, with an address built here. `page` alone passes on a website that a person entered.
  */
 export interface WebSource { title: string; url: string; text: string; kind: 'wikipedia' | 'arxiv' | 'wikibooks' | 'wikiversity' }
 const AGENT = { 'User-Agent': 'akademiq/1.0 (https://akademiq.app; study app)' }
@@ -57,6 +58,72 @@ export function publicUrl(s: unknown): URL | null {
     return /^https?:$/.test(u.protocol) && !u.port && !u.username && !u.password && h.length < 254 && /^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(h) && !/(?:^|\.)(?:localhost|local|internal|lan|home|corp|test|akademiq\.app)$/.test(h) ? u : null
   } catch { return null }
 }
+export interface WebResult { title: string; url: string; snippet: string; domain: string }
+const MOST_RESULTS = 10
+const SIGNS: Record<string, string> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', nbsp: ' ', ndash: '\u2013', mdash: '\u2014', hellip: '\u2026' }
+/** Marked words are joined again without a gap. Signs are decoded once, so that a written "&amp;lt;" stays what it was. */
+const words = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w+));/gi, (all, d, x, name) => {
+  if (name) return SIGNS[name.toLowerCase()] ?? all
+  const n = d ? Number(d) : parseInt(x, 16)
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' '
+}).replace(/\s+/g, ' ').trim()
+/** Only what `page` would open, and every address once. */
+function tidy(list: { title: string; url: string; snippet: string }[]): WebResult[] {
+  const seen = new Set<string>()
+  return list.flatMap(r => {
+    const u = publicUrl(r.url), title = r.title.slice(0, 200)
+    if (!u || !title || seen.has(u.href)) return []
+    seen.add(u.href)
+    return [{ title, url: u.href, snippet: r.snippet.slice(0, 400), domain: u.hostname.replace(/^www\./, '') }]
+  }).slice(0, MOST_RESULTS)
+}
+/** The address behind a link of DuckDuckGo. null: an ad, or a page of DuckDuckGo itself. */
+function behind(href: string): string | null {
+  try {
+    const own = (u: URL) => /(?:^|\.)duckduckgo\.com$/.test(u.hostname), u = new URL(words(href), 'https://duckduckgo.com')
+    if (!own(u)) return u.href
+    const to = u.pathname === '/l/' ? u.searchParams.get('uddg') : null
+    return to && !own(new URL(to)) ? to : null
+  } catch { return null }
+}
+/** The results of the DuckDuckGo page without scripts. */
+export function readDdg(html: string): WebResult[] {
+  // Each piece reaches from one title to the next, so a result without a snippet never takes that of its neighbour.
+  return tidy(html.split(/(?=<a\b[^>]*\bclass="result__a")/).slice(1).flatMap(part => {
+    const [, tag, title] = /^(<a\b[^>]*>)([\s\S]*?)<\/a>/.exec(part) ?? [], url = tag && behind(/\bhref="([^"]*)"/.exec(tag)?.[1] ?? '')
+    return url ? [{ title: words(title.replace(/<span class="result__type">[\s\S]*?<\/span>/, '')), url, snippet: words(/<(a|div|td)\b[^>]*\bclass="result__snippet"[^>]*>([\s\S]*?)<\/\1>/.exec(part)?.[2] ?? '') }] : []
+  }))
+}
+/** The results of the Brave Web Search API. */
+export function readBrave(d: unknown): WebResult[] {
+  const list = (d as { web?: { results?: unknown } } | null)?.web?.results
+  return Array.isArray(list) ? tidy(list.map(r => ({ title: words(String(r?.title ?? '')), url: String(r?.url ?? ''), snippet: words(String(r?.description ?? '')) }))) : []
+}
+async function brave(q: string, lang: 'de' | 'en', key: string): Promise<WebResult[]> {
+  const r = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=${MOST_RESULTS}&search_lang=${lang}`, { headers: { Accept: 'application/json', 'X-Subscription-Token': key }, signal: AbortSignal.timeout(8000) })
+  if (!r.ok) { void r.body?.cancel(); throw new Error(`brave ${r.status}`) }
+  return readBrave(await r.json())
+}
+async function ddg(q: string, lang: 'de' | 'en'): Promise<WebResult[]> {
+  // If it asks for a person, it answers 202. That must not be kept.
+  const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}${lang === 'de' ? '&kl=de-de' : ''}`, { headers: { ...AGENT, Accept: 'text/html' }, signal: AbortSignal.timeout(8000), cf: { cacheEverything: true, cacheTtlByStatus: { '200': 3600, '201-599': -1 } } })
+  if (r.status !== 200) { void r.body?.cancel(); throw new Error(`ddg ${r.status}`) }
+  return readDdg(await r.text())
+}
+/** Searches the whole web: with Brave if there is a key, else with DuckDuckGo. If neither has anything, with Wikipedia and arXiv. */
+export async function websearch(url: URL, env: Pick<Env, 'BRAVE_API_KEY'>): Promise<Response> {
+  const query = (url.searchParams.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 200), lang = url.searchParams.get('lang') === 'de' ? 'de' : 'en', key = env.BRAVE_API_KEY
+  if (!query) throw new HttpError(400, 'request')
+  const failed = (e: unknown) => { console.warn(JSON.stringify({ event: 'websearch', error: String(e) })) }
+  for (const [provider, ask] of [...(key ? [['brave', () => brave(query, lang, key)] as const] : []), ['ddg', () => ddg(query, lang)] as const]) {
+    try { const results = await ask(); if (results.length) return json({ query, provider, results }) } catch (e) { failed(e) }
+  }
+  const all = await Promise.allSettled([wiki(query, lang, 'wikipedia', 5), arxiv(query)])
+  for (const r of all) if (r.status === 'rejected') failed(r.reason)
+  if (all.every(r => r.status === 'rejected')) throw new HttpError(502, 'nosearch')
+  return json({ query, provider: 'fallback', results: tidy(all.flatMap(r => (r.status === 'fulfilled' ? r.value : [])).map(s => ({ title: s.title, url: s.url, snippet: s.text.replace(/\s+/g, ' ').trim().slice(0, 300) }))) })
+}
+
 /** Passes on a website that a signed-in person entered. The app takes the words out of it. It is never sent as a page, so nothing in it can run here. */
 export async function page(req: Request): Promise<Response> {
   if (req.method !== 'POST') throw new HttpError(405, 'method')

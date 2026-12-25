@@ -147,6 +147,9 @@ export interface InkRec {
   removed: string[]
 }
 
+/** An answer written with the keyboard, in Markdown with LaTeX. The id is the key of the problem, see typed.ts. */
+export interface TypedRec { id: string; courseId: string; text: string; at: number }
+
 export interface ProgressRec {
   id: string
   courseId: string
@@ -348,6 +351,7 @@ export interface Kinds {
   course: CourseRec
   file: FileRec
   ink: InkRec
+  typed: TypedRec
   progress: ProgressRec
   check: CheckRec
   aisolution: AiSolutionRec

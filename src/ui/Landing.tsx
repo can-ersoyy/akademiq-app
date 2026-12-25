@@ -42,7 +42,7 @@ function usePaper() {
     const down = (e: PointerEvent) => { if (e.pointerType === 'touch' || e.button || (e.target as Element).closest('a,button')) return; e.preventDefault(); id = e.pointerId; now = { id: '', t: 'pen', c: '', w: 5, p: at(e) }; host.setPointerCapture(id) }
     const move = (e: PointerEvent) => { if (!now || e.pointerId !== id) return; for (const x of e.getCoalescedEvents?.() ?? [e]) now.p.push(...at(x)); paint() }
     const up = (e: PointerEvent) => { if (!now || e.pointerId !== id) return; if (now.p.length > 9) { strokes.push(now); setWrote(true) } now = null; paint() }
-    size(); const ro = new ResizeObserver(size); ro.observe(host); const look = new MutationObserver(paint); look.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-look'] })
+    size(); const ro = new ResizeObserver(size); ro.observe(host); const look = new MutationObserver(paint); look.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     host.addEventListener('pointerdown', down); host.addEventListener('pointermove', move); host.addEventListener('pointerup', up); host.addEventListener('pointercancel', up)
     return () => { ro.disconnect(); look.disconnect(); host.removeEventListener('pointerdown', down); host.removeEventListener('pointermove', move); host.removeEventListener('pointerup', up); host.removeEventListener('pointercancel', up) }
   }, [])

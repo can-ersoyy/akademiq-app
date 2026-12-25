@@ -9,6 +9,8 @@ import { hearQuota, setQuota, setProviders, type Quota } from './quota'
 export interface RemoteRow { kind: Kind; id: string; rev: number; data: any }
 export interface PushItem { kind: Kind; id: string; base: number; data: any }
 export interface PushResult { kind: Kind; id: string; rev: number; conflict?: boolean; data?: any }
+export interface WebResult { title: string; url: string; snippet: string; domain: string }
+export interface WebSearchAnswer { query: string; provider: 'brave' | 'ddg' | 'fallback'; results: WebResult[] }
 export interface User { id: string; email: string; owner?: boolean }
 import { ApiError } from './apierror'
 export { ApiError }
@@ -130,6 +132,8 @@ export const backend = {
   async ownModels(provider: string, key: string): Promise<{ id: string; name: string }[]> { return (await (await call('own', { method: 'POST', body: JSON.stringify({ provider }), headers: { 'Content-Type': 'application/json', 'X-Own-Key': key } })).json()).models },
   /** Open sources about a topic. */
   async sources(q: string, lang: 'de' | 'en', /** Also textbooks and courses, not only articles. */ wide = false): Promise<{ title: string; url: string; text: string }[]> { return (await call(`sources?lang=${lang}&q=${encodeURIComponent(q)}${wide ? '&wide=1' : ''}`)).json() },
+  /** Searches the whole web. No AI is involved. */
+  async websearch(q: string, lang = 'en'): Promise<WebSearchAnswer> { return (await call(`websearch?lang=${encodeURIComponent(lang)}&q=${encodeURIComponent(q)}`)).json() },
   /** A public website or PDF, as it is. */
   async page(url: string): Promise<Blob> { return (await call('page', { method: 'POST', body: JSON.stringify({ url }), headers: { 'Content-Type': 'application/json' } })).blob() },
   async arxivTitle(id: string): Promise<string> { return (await (await call(`arxiv?id=${encodeURIComponent(id)}`)).json()).title ?? '' },

@@ -13,7 +13,7 @@
 - **Room to write:** a pen area next to every problem, with zoom, palm rejection and a pressure eraser.
 - **Feedback:** hints, checked handwriting with points, solutions where no official one exists, and AI practice problems.
 - **aka, the helper of every course:** a chat that knows the course, the progress and what is on the screen. It answers directly, guides in small steps or only asks questions, and remembers what helps with learning.
-- **Looks:** three designs, Classic (ruled paper, the default), Studio (blocks of colour, a book face for reading) and Folio (a textbook with a yellow spine, built differently: a menu and the contents at the side, a dashboard, a margin beside the text), each in light, dark, sepia and grayscale, also for PDF pages and paper.
+- **Looks:** light, dark, sepia and grayscale, also for PDF pages and paper.
 - **Archive:** finished courses move out of the way and can come back at any time.
 - **Languages:** any course can be translated into 15 languages, with a language menu for each course.
 - **Exam mode:** past exams against the clock, with points at the end.
@@ -38,8 +38,7 @@
 | Pen: ink, zoom, pressure eraser, palm rejection, undo | `src/pen/` |
 | Screens | `src/ui/` |
 | Shared parts of the interface: buttons, dialogs, tooltips, tabs, layout | `src/ui/kit/`, on Base UI where focus and layers matter |
-| Looks: colours, type and spacing as tokens, then one file per area | `src/styles/` (`tokens.css` first, the Studio design only in `studio.css`, Folio only in `folio.css`) |
-| Folio: its menu, dashboard and page parts, which the other designs never show | `src/ui/folio/` |
+| Looks: colours, type and spacing as tokens, then one file per area | `src/styles/` (`tokens.css` first) |
 | Page for new visitors, also at `#/welcome` | `src/ui/Landing.tsx`, `src/landing.css` |
 | Main menu (Courses, Inbox, Daily, Analytics, later parts) | `src/ui/Main.tsx` |
 | Exam mode: clock, fresh paper, copy at the end of the time, points | `src/lib/exam.ts`, `src/ui/Exam.tsx` |
@@ -58,6 +57,7 @@
 | aka, the chat of a course | `src/lib/tutor.ts` (what it knows), `chat.ts`, `src/ui/Chat.tsx`, mode `chat` in `worker/prompts.ts` |
 | How long topics get, written part by part | `src/lib/depth.ts`, `writeLong` in `writer.ts`, `src/ui/Length.tsx` |
 | Websites and open textbooks as sources | `src/lib/web.ts`, `worker/sources.ts` |
+| Web search and the reader inside the app, without AI | `src/ui/WebSearch.tsx`, `src/lib/web.ts`, `websearch` in `worker/sources.ts` |
 | Own API keys (Gemini, OpenRouter, OpenAI, Claude) | `src/lib/own.ts`, `withOwnKey` in `worker/ai.ts`, `src/ui/OwnAi.tsx` |
 | Ollama, asked straight from the browser | `src/lib/ollama.ts` |
 | Blocks for proofs, examples, tricks and deep dives | `src/lib/boxes.ts`, `src/ui/Reader.tsx` |
@@ -79,6 +79,7 @@
 
 Cloudflare builds and deploys every push to `main` (build command `npm run build`, deploy command `npx wrangler deploy`).
 The AI keys are Worker secrets named `GEMINI_API_KEY` and `OPENROUTER_API_KEY`. Never put them in this repo.
+The web search needs no key. With the secret `BRAVE_API_KEY` it asks Brave first instead of DuckDuckGo.
 After adding a file to `migrations/`, run `npx wrangler d1 migrations apply akademiq --remote`.
 
 `npm run build` also runs the logic tests, so a failing test stops a release.

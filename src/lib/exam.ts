@@ -3,6 +3,7 @@ import { ApiError } from './backend'
 import { AI_ERRORS, aiError, askCheck, inside } from './check'
 import { problemsOf, regionOf, type Problem } from './course'
 import { syncSoon } from './sync'
+import { examTyped, settledTyped, typedText } from './typed'
 import { flush, load, newId, settled } from '../pen/ink'
 import type { PageSpec } from '../pen/surface'
 import type { AttemptRec, CheckMark, CheckRec, CourseRec, ExamMark, FileRec, Stroke } from './types'
@@ -42,15 +43,17 @@ export const drop = (id: string) => change(id, () => ({ deleted: true }))
 
 /** Keeps a copy of everything written until now, so that writing on cannot change the result in time. */
 export async function timeUp(id: string) {
-  await settled()
+  await Promise.all([settled(), settledTyped()])
   const a = await db.get('attempt', id)
   if (!a || a.state !== 'running') return
   const mine = await db.range('ink', `e:${id}:`)
   if (mine.length) await db.put('ink', ...mine.map(i => ({ ...i, id: 't' + i.id })))
+  const typed = await db.range('typed', `e:${id}:`)
+  if (typed.length) await db.put('typed', ...typed.map(t => ({ ...t, id: 't' + t.id })))
   await change(id, x => (x.state === 'running' ? { state: 'up', frozen: true, used: x.minutes * MIN, since: null } : {}))
 }
 export const writeOn = (id: string) => change(id, a => (a.state === 'up' ? { state: 'late', since: Date.now() } : {}))
-export async function handIn(id: string) { await settled(); await change(id, a => (a.state === 'done' ? {} : { used: elapsed(a), since: null, state: 'done' })) }
+export async function handIn(id: string) { await Promise.all([settled(), settledTyped()]); await change(id, a => (a.state === 'done' ? {} : { used: elapsed(a), since: null, state: 'done' })) }
 
 // Paper -----------------------------------------------------------------
 
@@ -70,7 +73,9 @@ async function written(a: AttemptRec, p: Problem, early: boolean): Promise<Writt
   for (const page of pages) { const strokes = (await load((early ? 't' : '') + page.key)).filter(s => inside(s, page)); if (strokes.length) out.push({ page, strokes }) }
   return out
 }
-export async function emptyProblems(a: AttemptRec): Promise<Problem[]> { await flush(); const out: Problem[] = []; for (const p of problemsOf(a.file)) if (!(await written(a, p, false)).length) out.push(p); return out }
+/** What was typed for a problem, or with `early` only what was there when the time was up. */
+export const typedIn = (a: AttemptRec, marker: string, early = false) => typedText((early ? 't' : '') + examTyped(a.id, marker))
+export async function emptyProblems(a: AttemptRec): Promise<Problem[]> { await flush(); const out: Problem[] = []; for (const p of problemsOf(a.file)) if (!(await typedIn(a, p.marker.id)) && !(await written(a, p, false)).length) out.push(p); return out }
 
 // Points ----------------------------------------------------------------
 
@@ -144,16 +149,16 @@ export async function grade(id: string): Promise<void> {
 }
 
 async function gradeOne(a: AttemptRec, course: CourseRec, p: Problem, max: number, solution: FileRec | null) {
-  const check = async (w: Written) => {
-    if (!w.length) return { mark: { points: 0, good: [], wrong: [], summary: '', model: '', empty: true } as ExamMark, marks: undefined as CheckMark[] | undefined }
-    const r = await askCheck(course, p, w, solution, max)
+  const check = async (w: Written, typed: string) => {
+    if (!w.length && !typed) return { mark: { points: 0, good: [], wrong: [], summary: '', model: '', empty: true } as ExamMark, marks: undefined as CheckMark[] | undefined }
+    const r = await askCheck(course, p, w, solution, max, typed)
     return { mark: { points: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: r.official } as ExamMark, marks: r.marks }
   }
-  const inTime = await written(a, p, a.frozen), first = await check(inTime), mark = first.mark
+  const inTime = await written(a, p, a.frozen), typed = await typedIn(a, p.marker.id, a.frozen), first = await check(inTime, typed), mark = first.mark
   if (a.frozen) {
     const ids = (w: Written) => w.flatMap(x => x.strokes.map(s => s.id)).sort().join()
-    const all = await written(a, p, false)
-    if (ids(all) !== ids(inTime)) mark.late = (await check(all)).mark
+    const all = await written(a, p, false), whole = await typedIn(a, p.marker.id)
+    if (ids(all) !== ids(inTime) || whole !== typed) mark.late = (await check(all, whole)).mark
   }
   await change(a.id, x => ({ marks: { ...x.marks, [p.marker.id]: mark } }))
   if (mark.empty) return

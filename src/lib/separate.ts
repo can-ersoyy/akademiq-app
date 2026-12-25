@@ -34,8 +34,8 @@ export async function askWhere(file: FileRec, lang: 'de' | 'en', doc: DocText): 
 
 /** The keys of all problems of a course with something of the person on them, or something the AI made for them. */
 export async function workedOn(courseId: string): Promise<Set<string>> {
-  const [ink, checks, hints, solutions, progress, terms] = await Promise.all([db.list('ink', courseId), db.list('check', courseId), db.list('hint', courseId), db.list('aisolution', courseId), db.list('progress', courseId), db.list('term', courseId)])
-  return new Set([...ink.filter(i => i.strokes.length && i.id.startsWith('w:')).map(i => i.id.slice(2, i.id.lastIndexOf(':'))), ...checks.map(c => c.problemId), ...hints.filter(h => h.list.length).map(h => h.id), ...solutions.map(s => s.id), ...progress.filter(p => p.status !== 'open' || p.pages > 0).map(p => p.id), ...terms.map(t => t.place.split('/').slice(0, 2).join('/'))])
+  const [ink, typed, checks, hints, solutions, progress, terms] = await Promise.all([db.list('ink', courseId), db.list('typed', courseId), db.list('check', courseId), db.list('hint', courseId), db.list('aisolution', courseId), db.list('progress', courseId), db.list('term', courseId)])
+  return new Set([...ink.filter(i => i.strokes.length && i.id.startsWith('w:')).map(i => i.id.slice(2, i.id.lastIndexOf(':'))), ...typed.filter(t => t.text.trim() && t.id.includes('/')).map(t => t.id), ...checks.map(c => c.problemId), ...hints.filter(h => h.list.length).map(h => h.id), ...solutions.map(s => s.id), ...progress.filter(p => p.status !== 'open' || p.pages > 0).map(p => p.id), ...terms.map(t => t.place.split('/').slice(0, 2).join('/'))])
 }
 /** True if the person already worked on the sheet as a whole. That page then stays next to the new problems. */
 export async function usedWhole(file: FileRec): Promise<boolean> { return (await workedOn(file.courseId)).has(`${file.id}/all`) }

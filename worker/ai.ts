@@ -268,7 +268,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if (a.mode === 'chat' && (typeof a.question !== 'string' || !a.question.trim())) throw new HttpError(400, 'request')
   if (a.mode === 'rework' && (typeof a.context !== 'string' || !a.context.trim() || (a.fix === 'own' && (typeof a.question !== 'string' || !a.question.trim())))) throw new HttpError(400, 'request')
   if (a.mode === 'watch' && !goodClip(a.video)) throw new HttpError(400, 'request')
-  if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l))) throw new HttpError(400, 'empty')
+  if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l)) && !(typeof a.typed === 'string' && a.typed.trim())) throw new HttpError(400, 'empty')
 
   if (a.own !== undefined) return withOwnKey(req, a, images, ctx)
 

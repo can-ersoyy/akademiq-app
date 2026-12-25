@@ -1,0 +1,152 @@
+.work-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0.3rem 0.6rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.work-head button {
+  gap: 0.4rem;
+}
+.work-key {
+  font-family: "STIX Two Text", Georgia, serif;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.work-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.work-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+  container-type: inline-size;
+}
+/* The paper stays where it is, so that nothing has to be loaded again and pictures can still be put on it. */
+.work-body.typing > .board {
+  visibility: hidden;
+}
+.typed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.typed-tools {
+  flex: none;
+  border-bottom: 1px solid var(--rule);
+}
+.typed-groups,
+.typed-presets {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 0.4rem;
+}
+.typed-groups button {
+  flex: none;
+  min-height: 44px;
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-size: 0.92rem;
+}
+.typed-groups button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.4em;
+}
+.typed-groups .typed-eye {
+  margin-left: auto;
+  position: sticky;
+  right: 0;
+  background: var(--paper);
+}
+.typed-presets {
+  gap: 0.3rem;
+  padding-bottom: 0.4rem;
+}
+.typed-presets button {
+  flex: none;
+  min-width: 44px;
+  height: 48px;
+  padding: 0 0.6rem;
+  overflow: hidden;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  font-weight: 400;
+}
+.typed-presets button:hover {
+  border-color: var(--ink);
+}
+.typed-presets .katex {
+  font-size: 1em;
+}
+/* Tall signs have to fit into the row. */
+.typed-presets button:has(.mtable, .op-limits) .katex {
+  font-size: 0.72em;
+}
+.typed-fields {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr);
+}
+.typed-fields.alone {
+  grid-template-rows: minmax(0, 1fr);
+}
+.typed-fields textarea {
+  height: 100%;
+  resize: none;
+  padding: 0.9rem 1rem;
+  border: 0;
+  border-radius: 0;
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+.typed-fields textarea:focus-visible {
+  outline-offset: -2px;
+}
+.typed-view {
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0.9rem 1rem 2rem;
+  font-size: 1.05rem;
+}
+.typed-view:focus-visible {
+  outline-offset: -2px;
+}
+.typed-fields .typed-view {
+  border-top: 1px solid var(--rule);
+}
+.typed-late {
+  margin-top: 1.4rem;
+  color: var(--late);
+}
+.typed-full {
+  flex: none;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--hint);
+}
+@container (min-width: 680px) {
+  .typed-fields:not(.alone) {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .typed-fields .typed-view {
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+  }
+}

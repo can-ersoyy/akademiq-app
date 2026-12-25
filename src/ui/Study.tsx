@@ -27,6 +27,7 @@ import { Lecture } from './Lecture'
 import { shownOf, zipTexts, type Shown } from '../lib/translate'
 import { isRtl } from '../lib/languages'
 import { SavedMark } from './Saved'
+import { TypedAnswer, useTyped, WorkHead } from './TypedAnswer'
 import { AddButtons, NotesPane, RecordingNow, Snipper } from './Notes'
 import { addPicture, startRecording, voicesOf } from '../lib/notes'
 import { setTools } from '../pen/tools'
@@ -39,8 +40,6 @@ import { onItsWay, preferNow, repairTexts, writeNow, type How } from '../lib/wri
 import { separate } from '../lib/separate'
 import { backend } from '../lib/backend'
 import { Button, Dialog, Icon, IconButton, Missing, Notice, Row, Segmented } from './kit'
-import { useFolio } from './folio/look'
-import { DeskRegister } from './folio/pages'
 
 type Hist = { undo: boolean; redo: boolean }
 const PAPER = { w: 1000, h: 1414 }
@@ -136,12 +135,13 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const ai = useLive(() => db.get('aisolution', problem.key), ['aisolution'], [problem.key])
   const given = useLive(() => db.get('hint', problem.key), ['hint'], [problem.key])
   const [tip, setTip] = useState(false)
+  const typed = useTyped(problem.key, `w:${problem.key}:`), { typing, setTyping } = typed
   const typeset = useLive(async () => { const t = await db.get('typeset', problem.key); return t?.sha === file.sha && (!t.area || t.area === areaOf(file, problem.index)) ? t : undefined }, ['typeset'], [problem.key, file])
   useEffect(() => { void repairTexts(course.id).catch(() => {}) }, [course.id])
   const [original, setOriginal] = useState<boolean | null>(null)
   const [size, setSize] = useState(() => Number(localStorage.getItem('akademiq-text')) || 1)
   const writer = useWriter()
-  const look = useLook(), folio = useFolio()
+  const look = useLook()
   const { part, box, grip } = useSplitPane()
 
   const extra = extras.find(f => tab === 'x' + f.id)
@@ -179,8 +179,8 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   }, [course.id, problem.key])
 
   const side = (phone ? view === 'problem' : focus === 'left') && left ? 'left' : 'right'
-  const target = side === 'left' ? left : right
-  const h = hist[side]
+  const target = side === 'left' ? left : typing ? null : right
+  const h = target ? hist[side] : { undo: false, redo: false }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || /input|select|textarea/i.test((e.target as HTMLElement).tagName)) return
@@ -203,10 +203,10 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     try {
       const pic = await addPicture(course.id, b)
       // The lasso holds the new picture, so that it can be moved right away.
-      setTools({ tool: 'lasso' }); setView('work')
+      setTools({ tool: 'lasso' }); setTyping(false); setView('work')
       if (!right?.addPicture(pic.sha, pic.w, pic.h)) setError('Your paper is not ready yet. Try again in a moment.')
     } catch (e) { setError((e as Error).message === 'picture' ? 'This picture could not be opened. Try a JPEG or PNG.' : `The picture could not be saved. ${db.why(e)}`) }
-  }, [course.id, right])
+  }, [course.id, right, setTyping])
   useEffect(() => {
     const paste = (e: ClipboardEvent) => { if (/input|textarea/i.test((e.target as HTMLElement)?.tagName ?? '')) return; const f = [...(e.clipboardData?.files ?? [])].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); void put(f) } }
     addEventListener('paste', paste); return () => removeEventListener('paste', paste)
@@ -238,6 +238,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     setBusy('')
   }
   const [inked, setInked] = useState(0)
+  const ready = inked > 0 || !!typed.text.trim(), sends = [inked && `${inked} written ${inked === 1 ? 'page' : 'pages'}`, typed.text.trim() && 'your typed answer'].filter(Boolean).join(' and ')
   const [sent, setSent] = useState<{ page: PageSpec; strokes: Stroke[] }[]>([])
   useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) { setInked(w.length); setSent(w) } }, () => {}); run(); const off = db.onChange((k, id) => { if (k === 'ink' && (id.startsWith(`w:${problem.key}:`) || id.startsWith('p:'))) run() }); return () => { live = false; off() } }, [problem, work])
   // The newest check drew on the pages: its marks are drawn straight onto the problem page and onto the paper.
@@ -284,7 +285,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const solved = tab === 'solution' && (practice ? !!written : !!solution || !!ai)
   useEffect(() => { if (solved) evidence(course.id, problem.key, 'see') }, [solved, course.id, problem.key])
   useEffect(() => countUse(s => evidence(course.id, problem.key, 'sec', s)), [course.id, problem.key])
-  const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => { setTip(false); setAsking('') }} ask={asking === 'hint' && <Which device={inked ? 'Works offline. Cannot see what you wrote.' : 'Works offline. Knows less.'} onPick={by => void hint(by)} />} />
+  const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => { setTip(false); setAsking('') }} ask={asking === 'hint' && <Which device={inked ? 'Works offline. Cannot see your handwriting.' : 'Works offline. Knows less.'} onPick={by => void hint(by)} />} />
   return <main className={'study' + (phone ? ' phone' : '')}>
     <header className="bar">
       <HomeButton alone />
@@ -292,14 +293,14 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       <div className="where"><h1>{title || shown.name(file)}</h1><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span><SavedMark /></div>
       {!phone && <>
       <IconButton label="Previous problem" icon="back" disabled={at < 1} onClick={() => step(problems[at - 1])} />
-      {folio && !narrow && problems.length > 1 ? <DeskRegister courseId={course.id} problems={problems} problem={problem} topic={!!topicId} names={shown} onPick={step} /> : <span className="pos" title={topicId ? 'Problems of this topic' : 'Problems of this sheet'}>{at + 1} / {problems.length}</span>}
+      <span className="pos" title={topicId ? 'Problems of this topic' : 'Problems of this sheet'}>{at + 1} / {problems.length}</span>
       {next ?? <IconButton label="Next problem" icon="next" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])} />}
       {!narrow && <><button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
-      {!folio && <><ThemeButton /><QuotaPill /></>}</>}
+      <ThemeButton /><QuotaPill /></>}
       <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button></>}
       <RecordingNow />
       <AkaButton courseId={course.id} />
-      {!phone &&       <Button variant="primary" disabled={!!busy || !inked} title={inked ? `Sends ${inked} written ${inked === 1 ? 'page' : 'pages'}` : 'Write something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</Button>}
+      {!phone &&       <Button variant="primary" disabled={!!busy || !ready} title={ready ? `Sends ${sends}` : 'Write or type something first'} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check my work'}</Button>}
       {narrow && <IconButton label="More" icon="more" onClick={() => setMenu(true)} />}
     </header>
     {!phone && <Toolbar {...undoing} onFit={() => { left?.fit(); right?.fit() }} extra={adding()} />}
@@ -324,12 +325,15 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {!phone && tips}
       </section>
       {!phone && grip}
-      <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={e => { const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); void put(f) } }}><Board label="Your paper" pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} /></section>
+      <section className={'pane work' + (phone && view === 'problem' ? ' off' : '')} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={e => { const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); void put(f) } }}>
+        <WorkHead answer={typed} inked={inked > 0} />
+        <div className={'work-body' + (typing ? ' typing' : '')}><Board label="Your paper" pages={work} resetKey={problem.key} courseId={course.id} onReady={setRight} onFocus={() => setFocus('right')} onHistory={v => setHist(x => ({ ...x, right: v }))} onWrote={note} />
+          {typing && <TypedAnswer key={typed.id} answer={typed} courseId={course.id} onWrote={() => note('typed')} />}</div></section>
       {phone && tips}
     </div>
-    {phone && <PhoneBottom view={view} onView={setView} tools={(view === 'work' || !text) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>
+    {phone && <PhoneBottom view={view} onView={setView} tools={(view === 'work' ? !typing : !text) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>
       <IconButton className="hint-icon" label="Hint" icon="bulb" aria-pressed={tip} disabled={!!busy} onClick={toggleHint} />
-      <Button variant="primary" disabled={!!busy || !inked} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</Button></PhoneBottom>}
+      <Button variant="primary" disabled={!!busy || !ready} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</Button></PhoneBottom>}
     {snipping && <Snipper onClose={() => setSnipping(false)} onPaper={b => void put(b)} />}
     {menu && <Dialog title={title} onClose={() => setMenu(false)}>
       {phone && <div className="menu-step"><Button aria-label="Previous problem" disabled={at < 1} onClick={() => step(problems[at - 1])}><Icon name="back" size={18} />Previous</Button><span className="pos">{at + 1} of {problems.length}</span>{next ?? <Button aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])}>Next<Icon name="next" size={18} /></Button>}</div>}
@@ -378,7 +382,7 @@ function Tips({ list, busy, blocked, onAsk, onClose, ask }: { ask: React.ReactNo
       {list.length > 1 && <><IconButton label="Earlier hint" icon="back" size={18} disabled={i < 1} onClick={() => setI(i - 1)} /><IconButton label="Later hint" icon="next" size={18} disabled={i >= list.length - 1} onClick={() => setI(i + 1)} /></>}
       <span className="grow" /><IconButton label="Close hints" icon="close" size={18} onClick={onClose} /></header>
     <div className="tip-text" aria-live="polite">{busy ? <p>Thinking of a hint</p> : ask || (h && <Rich text={h.text} />)}</div>
-    {!busy && !ask && <footer><Button disabled={blocked} onClick={onAsk}>Another hint</Button><span className="fine">{h?.model.startsWith('device:') ? 'From an AI on a device, without your writing. Often wrong.' : <>Uses one AI request<Left before=", " />. Hints can be wrong.</>}</span></footer>}
+    {!busy && !ask && <footer><Button disabled={blocked} onClick={onAsk}>Another hint</Button><span className="fine">{h?.model.startsWith('device:') ? 'From an AI on a device, without your handwriting. Often wrong.' : <>Uses one AI request<Left before=", " />. Hints can be wrong.</>}</span></footer>}
   </aside>
 }
 

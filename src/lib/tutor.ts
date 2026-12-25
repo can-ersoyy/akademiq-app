@@ -8,6 +8,7 @@ import { pdfOf } from './pdf'
 import { readText } from './pdftext'
 import { span, statsOf } from './stats'
 import { openFile } from './sync'
+import { examTyped, typedText } from './typed'
 import { isVideoNotes, parseVideo, videoDoc } from './video'
 import { BLOCK } from './visuals'
 import type { AttemptRec, ChatMessage, CourseRec, FileRec, NotesRec, Topic } from './types'
@@ -124,8 +125,10 @@ export async function gather(course: CourseRec, spot: Spot, question: string, be
       add('THE PROBLEM', good && cut(plain(good.text), 6000)); add(isPractice(p.file) ? 'MODEL SOLUTION, written by AI, can be wrong. Do not give it away unasked' : 'OFFICIAL SOLUTION. Do not give it away unasked', good?.solution && cut(plain(good.solution), 6000)); add('SOLUTION WRITTEN BY AI, can be wrong', own && cut(own.text, 4000))
       add('HINTS THE STUDENT ALREADY HAS', ...hints.slice(-4).map(h => `- ${h.text.slice(0, 500)}`))
       add('VOICE NOTES OF THE STUDENT on this problem, written down by a small model that mishears', ...all.filter(f => !f.deleted && f.voice?.problem === p.key && f.voice.text).slice(-4).map(f => `- ${cut(f.voice!.text!, 1200)}`))
-      add('LAST CHECK OF THE HANDWRITING', last && `${last.score} of 5. ${last.summary}`, ...(last?.wrong ?? []).slice(0, 6).map(w => `- ${w.what} Fix: ${w.fix}`))
+      add('LAST CHECK OF THE WORK', last && `${last.score} of 5. ${last.summary}`, ...(last?.wrong ?? []).slice(0, 6).map(w => `- ${w.what} Fix: ${w.fix}`))
       saw.push(p.index < 0 ? pretty(p.file.name) : `Problem ${p.marker.label}`.trim()); brief = `The student works on this problem:\n${good ? cut(plain(good.text), 1500) : nameOf(p)}`
+      const typed = screen ? await typedText(a ? examTyped(a.id, p.marker.id) : p.key) : ''
+      if (typed) { add('ANSWER THE STUDENT TYPED for this problem, in Markdown with LaTeX', cut(typed, 8000)); saw.push('your typed answer'); brief += `\nThe student typed this answer:\n${cut(typed, 1000)}` }
       if (screen && !a) {
         if (!good) for (const s of await regionOf(p.file, p.index).then(r => shots(r, 3)).catch(() => [])) see(s, 'PROBLEM STATEMENT')
         if (solution && !good?.solution) { const s = await officialShots(p, solution, ' (do not give it away unasked)').catch(() => null); s?.images.slice(0, 3).forEach((x, i) => see(x, s.labels[i])) }
