@@ -3,6 +3,7 @@ import { pretty } from './course'
 import * as db from './db'
 import { isLang, LANGUAGES, languageName, type Lang } from './languages'
 import { askLocal, type By } from './local'
+import { UseCloud } from './loop'
 import { syncSoon } from './sync'
 import { isBox, readBox, writeBox } from './boxes'
 import { BLOCK, paragraphs } from './visuals'
@@ -217,16 +218,30 @@ export async function nextBatch(course: CourseRec, lang: Lang, fails: Record<str
   const first = todo[0], id = `t:${lang}:${first.what}`, some = fails[id] ? [first] : batches(todo)[0]
   return { id, label: `Translating into ${LANGUAGES[lang]}, ${pieces.length - left.length} of ${pieces.length} texts done`, run: by => translate(course, lang, some, by) }
 }
+/** A long text in pieces that a small model can translate without losing its end. They end after a line or sentence, and never inside of a tag. */
+export function portions(text: string, most = 2400): string[] {
+  const out = ['']
+  for (const part of text.match(/(?:<m(\d+)>[\s\S]*?<\/m\1>|(?!\n|[.!?:;]\s)[\s\S])*(?:\n|[.!?:;]\s|$)/g) ?? []) { if (out[out.length - 1] && out[out.length - 1].length + part.length > most) out.push(''); out[out.length - 1] += part }
+  return out
+}
 async function translate(course: CourseRec, lang: Lang, pieces: Piece[], by: By) {
   const flat = pieces.flatMap(p => p.texts), guarded = flat.map(guard), out: (string | null)[] = flat.map(() => null)
   let model = ''
   const open = () => out.flatMap((t, i) => (t === null ? [i] : []))
   // A second try only for what was lost or damaged.
   for (let round = 0; round < 2 && open().length; round++) {
-    if (by === 'device') for (const i of open()) {
-      const r = await askLocal(`You translate texts of a university course into ${languageName(lang)}. Answer only with the translation, without a comment. Keep Markdown. Copy everything between tags like <m1> and </m1> exactly, together with the tags. If the text already is in ${languageName(lang)}, repeat it.`, guarded[i].text.slice(0, 3000), Math.min(900, Math.round(guarded[i].text.length / 2) + 80), undefined, 0)
-      model = r.model; out[i] = unguard(r.text.replace(/^["“„](.*)["”“]$/s, '$1'), guarded[i].parts, flat[i])
-    } else {
+    if (by === 'device') try {
+      for (const i of open()) {
+        let text = ''
+        for (const part of portions(guarded[i].text)) {
+          const r = await askLocal(`You translate texts of a university course into ${languageName(lang)}. Answer only with the translation, without a comment. Keep Markdown. Copy everything between tags like <m1> and </m1> exactly, together with the tags. If the text already is in ${languageName(lang)}, repeat it.`, part.trim(), Math.min(900, Math.round(part.length / 2) + 80), undefined, 0, { whole: true })
+          model = r.model; text += r.text.replace(/^["“„](.*)["”“]$/s, '$1') + (/\s*$/.exec(part)?.[0] ?? '')
+        }
+        out[i] = unguard(text, guarded[i].parts, flat[i])
+      }
+    // What is translated already stays. The cloud only gets the rest.
+    } catch (e) { if (!(e instanceof UseCloud)) throw e; by = 'cloud' }
+    if (by === 'cloud') {
       const ask = open(), terms = await glossary(course, lang)
       const r = await backend.ai({ mode: 'translate', lang, title: course.title, labels: [], context: [...(terms.length ? ['ALREADY TRANSLATED, use the same terms:', ...terms, ''] : []), ...ask.flatMap((i, n) => [`=== ${n + 1} ===`, guarded[i].text])].join('\n') }, [])
       const got = readNumbered(String(r.text), !!r.cut)

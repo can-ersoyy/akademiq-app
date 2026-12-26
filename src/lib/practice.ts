@@ -1,10 +1,12 @@
-import { askHealed, askLocalHealed } from './heal'
+import { askHealed, askLocalForm } from './heal'
 import { isPractice, PRACTICE, problemsOf, type Problem } from './course'
 import * as db from './db'
 import { newId } from '../pen/ink'
 import { readPractice, type PracticeProblem } from './parse'
 import { answerLang } from './translate'
 import { languageName } from './languages'
+import { flat, form, list, listOf, parseForm, SLASHES, str, text } from './forms'
+import { UseCloud } from './loop'
 import { formula, onlyWords } from './visuals'
 import { syncSoon } from './sync'
 import type { CheckRec, CourseRec, FileRec, Topic, TypesetRec } from './types'
@@ -42,25 +44,28 @@ export async function writePractice(course: CourseRec, topic: Topic, how: Hardne
   await keep(course, topic, made, String(r.model))
 }
 
+/** The form in which a small model writes problems. */
+export const problemForm = (count: number) => form({ problems: list(form({ title: text, points: { type: 'integer' }, problem: text, solution: text, result: text }), count, count) })
+export const PROBLEM_RULES = `"title" has 2 to 6 words. "problem" is the text of the problem, with every number it needs. "solution" goes step by step and is short. "result" is the final result as one formula of numbers only, like 12.5 or 3*pi/4, or "" if it is no number. ${SLASHES}
+
+This is the form, with an example about cooking. Never copy its content:
+{"problems":[{"title":"Baking for more people","points":4,"problem":"A cake for 4 people needs 200 g of flour. How much is needed for 6 people?","solution":"One person needs $\\\\frac{200}{4} = 50$ g. Six people need $6 \\\\cdot 50 = 300$ g.","result":"300"}]}`
+/** The filled in form as the text that `readPractice` reads. */
+export function problemsText(answer: string): string {
+  const problems = listOf(parseForm<{ problems: { title: string; points: number; problem: string; solution: string; result: string }[] }>(answer).problems)
+  if (!problems.length) return answer
+  return [...problems.flatMap((p, i) => [`=== PROBLEM ${i + 1} ===`, `TITLE: ${flat(p.title)}`, `POINTS: ${flat(p.points)}`, str(p.problem), `=== SOLUTION ${i + 1} ===`, str(p.solution), ...(flat(p.result) ? [`RESULT: ${flat(p.result)}`] : [])]), '=== END ==='].join('\n')
+}
+
 /** Lets the AI on the device write 2 practice problems, offline and without a request. They carry their final result, so that it can be checked by calculation. */
 export async function writePracticeLocal(course: CourseRec, topic: Topic, how: Hardness = 'mixed'): Promise<void> {
   const [lesson, files] = await Promise.all([db.get('lesson', `${course.id}/${topic.id}`), db.list('file', course.id)])
   const old = files.filter(f => f.topicId === topic.id && isPractice(f) && !f.deleted).flatMap(f => problemsOf(f).map(p => p.marker.title)).filter(Boolean).slice(0, 12)
-  const r = await askLocalHealed(
-    `You write practice problems for a university student about one topic. Answer in ${languageName(answerLang(course))}. Answer with 2 problems in exactly this form:
-=== PROBLEM 1 ===
-TITLE: 2 to 6 words
-POINTS: a number between 2 and 15
-the text of the problem, with every number it needs
-=== SOLUTION 1 ===
-the solution, step by step and short
-RESULT: the final result, as one formula of numbers only, like RESULT: 12.5 or RESULT: 3*pi/4
-=== PROBLEM 2 ===
-...the same again...
-=== END ===
-Never write anything before, between or after these parts. Every problem needs a solution, and its final result on a RESULT line. Choose numbers that work out well. Write formulas in LaTeX between $ signs.`,
+  const r = await askLocalForm(problemsText,
+    `You write practice problems for a university student about one topic. Answer in ${languageName(answerLang(course))}. Answer as JSON with 2 different problems. Choose numbers that work out well. "points" is between 2 and 15. ${PROBLEM_RULES}`,
     `Topic: ${topic.title}\nWhat it is about: ${topic.summary}\nDifficulty: ${HOW[how]}${lesson ? `\n\nWhat the chapter taught:\n${onlyWords(lesson.sections.map(s => s.text).join('\n\n')).slice(0, 8000)}` : ''}${old.length ? `\n\nProblems that already exist, do not repeat them:\n${old.join('\n')}` : ''}`,
-    1400)
+    1400, problemForm(2)).catch(e => { if (e instanceof UseCloud) return null; throw e })
+  if (!r) return writePractice(course, topic, how)
   const made = readPractice(r.text, false)
   if (!made.length) throw new Error('no problems')
   await keep(course, topic, made, r.model)

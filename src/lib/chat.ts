@@ -1,4 +1,5 @@
 import { askHealed, askLocalHealed } from './heal'
+import { orCloud } from './loop'
 import { aiError } from './check'
 import { problemsOf } from './course'
 import * as db from './db'
@@ -55,19 +56,19 @@ export async function askTutor(o: { courseId: string; chatId: string; text?: str
     if (!course || q?.role !== 'user') return
     const question = q.quote ? `About this part: "${q.quote}"\n\n${q.text}` : q.text, before = list.slice(0, -1).map(m => (m.quote ? { ...m, text: `About "${m.quote}": ${m.text}` } : m))
     const k = await gather(course, o.spot, question, before, o.screen), lang = answerLang(course), notes = await db.get('notes', courseId)
-    let answer: string, model: string
-    if (o.by === 'device') {
+    let answer = '', model = '', near = false
+    await orCloud(o.by, async by => { if (by === 'device') {
       const r = await askLocalHealed(`You are aka, a friendly helper for the university course "${course.title}". Answer the question of the student in ${languageName(lang)} in at most 6 short sentences.${SMALL[notes?.mode ?? 'direct']} If you are not sure, say so. Write formulas in LaTeX between $ signs. No heading.\n\n${k.brief}`, `${before.slice(-2).map(m => `${m.role === 'user' ? 'Student' : 'You'}: ${m.text.slice(0, 300)}`).join('\n')}\nStudent: ${question.slice(0, 1200)}`, 500, undefined, 0)
-      answer = r.text; model = r.model
+      answer = r.text; model = r.model; near = true
     } else {
       const r = await askHealed({ mode: 'chat', lang, title: course.title, context: k.context, question, style: notes?.mode ?? 'direct', memory: !notes?.off, labels: k.labels }, k.images)
       answer = String(r.text); model = String(r.model)
-    }
+    } })
     const a = readAnswer(answer)
     if (!a.text) throw new Error('empty answer')
-    await append(chatId, courseId, { id: newId(), role: 'ai', text: cleanVisuals(linked(a.text, k.links)), at: Date.now(), model, saw: o.by === 'device' ? k.saw.slice(0, 1) : k.saw })
+    await append(chatId, courseId, { id: newId(), role: 'ai', text: cleanVisuals(linked(a.text, k.links)), at: Date.now(), model, saw: near ? k.saw.slice(0, 1) : k.saw })
     void helped(courseId, o.spot).catch(() => {})
-    if (o.by === 'cloud' && !notes?.off && (a.add.length || a.drop.length)) { await db.update('notes', courseId, old => (old?.off ? old : noted(old, courseId, a.add.map(text => ({ id: newId(), text })), a.drop, Date.now()))); syncSoon() }
+    if (!near && !notes?.off && (a.add.length || a.drop.length)) { await db.update('notes', courseId, old => (old?.off ? old : noted(old, courseId, a.add.map(text => ({ id: newId(), text })), a.drop, Date.now()))); syncSoon() }
     if (!now.open) set({ fresh: [...new Set([...now.fresh, courseId])] })
   } catch (e) { console.warn('akademiq chat', e); set({ error: { courseId, text: (e as Error).message === 'signin' ? 'Sign in to talk to aka.' : aiError(e), ...((e as Error).message === 'daily' ? { until: new Date().setUTCHours(24, 0, 0, 0) } : {}) } }) } finally { set({ busy: now.busy.filter(c => c !== courseId) }) }
 }

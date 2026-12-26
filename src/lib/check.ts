@@ -9,6 +9,7 @@ import type { AiMark, AiSolutionRec, CheckMark, CheckRec, CourseRec, FileRec, St
 import { syncSoon } from './sync'
 import { typedText } from './typed'
 import type { By } from './local'
+import { orCloud } from './loop'
 import { problemText } from './writer'
 import { answerLang } from './translate'
 import { languageName } from './languages'
@@ -27,6 +28,8 @@ export const AI_ERRORS: Record<string, string> = {
   blocked: 'This account is paused. Ask the person who runs akademiq.',
   notext: 'This problem is still syncing to this device. Try again in a moment.',
   local: 'The AI on this device could not answer. Try the cloud AI instead.',
+  loop: 'The AI on this device kept repeating itself, so its answer was not used. Try again, or use the cloud AI.',
+  toolong: 'This text is too long for the AI on this device. Select less, or use the cloud AI.',
   scan: 'This problem has no readable text, so only the cloud AI can work on it.',
   ownkey: 'The provider does not accept your API key. Check it in the settings, under “Your own AI”.',
   owncredit: 'Your account with the AI provider has no credit left, or no payment set up.',
@@ -109,7 +112,8 @@ export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[],
 }
 
 /** Asks for the next small step. Works with an empty page too: then the hint is about how to begin. */
-export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By = 'cloud'): Promise<void> {
+export const askHint = (course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By = 'cloud'): Promise<void> => orCloud(by, by => hintBy(course, p, work, solution, by))
+async function hintBy(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By): Promise<void> {
   const keep = async (text: string, model: string) => { await db.update('hint', p.key, old => ({ id: p.key, courseId: course.id, list: [...(old?.list ?? []), { id: newId(), at: Date.now(), text: text.trim(), model }] })); syncSoon() }
   if (by === 'device') {
     const had = (await db.get('hint', p.key))?.list.slice(-2).map(h => `- ${h.text.slice(0, 250)}`) ?? [], typed = await typedText(p.key)
@@ -129,7 +133,8 @@ export async function askHint(course: CourseRec, p: Problem, work: PageSpec[], s
 }
 
 const language = (c: CourseRec) => languageName(answerLang(c))
-export async function writeSolution(course: CourseRec, p: Problem, by: By = 'cloud', model?: string): Promise<AiSolutionRec> {
+export const writeSolution = (course: CourseRec, p: Problem, by: By = 'cloud', model?: string): Promise<AiSolutionRec> => orCloud(by, by => solveBy(course, p, by, model))
+async function solveBy(course: CourseRec, p: Problem, by: By, model?: string): Promise<AiSolutionRec> {
   const problem = by === 'device' ? [] : await shots(await regionOf(p.file, p.index), 6)
   const r = by === 'device' ? await askLocalHealed(`You are a university tutor. Solve the problem step by step in ${language(course)}, part by part, and state the result of each part. If information is missing, say so. Write formulas in LaTeX between $ signs.`, await problemText(p), 900) : await askHealed({ mode: 'solve', model, lang: answerLang(course), title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
   const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.cut ? `${r.text}\n\n*The AI stopped here, so the end is missing. Ask again for the whole solution.*` : r.text, model: r.model, at: Date.now() }

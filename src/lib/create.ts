@@ -5,6 +5,7 @@ import { sha256, shortId } from './importer'
 import { problemsOf } from './course'
 import { freeTopicId, readOutline, type DraftTopic } from './parse'
 import { outlineHere } from './small'
+import { orCloud } from './loop'
 import { syncSoon } from './sync'
 import { startWriting, topicIds } from './writer'
 import type { DocText } from './split'
@@ -28,7 +29,7 @@ export async function suggestTopics(what: string, syllabus: string, level: Level
 }
 
 /** The same, by the AI on this device. */
-export const suggestHere = (what: string, syllabus: string, level: Level, size: keyof typeof SIZES, lang: 'de' | 'en') => outlineHere(what, syllabus, level, SIZES[size], lang)
+export const suggestHere = (what: string, syllabus: string, level: Level, size: keyof typeof SIZES, lang: 'de' | 'en') => orCloud('device', by => by === 'device' ? outlineHere(what, syllabus, level, SIZES[size], lang) : suggestTopics(what, syllabus, level, size, lang))
 
 export interface PaperFile { name: string; blob: Blob; doc: DocText; /** Set for the notes of a video. */ mime?: string; /** Names the source, so that the same one is not added twice. */ key?: string }
 export const sourceId = async (courseId: string, key: string) => 'f' + (await shortId(`${courseId}|${key}`))

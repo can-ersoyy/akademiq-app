@@ -17,6 +17,7 @@ import { Inbox } from './Inbox'
 import { Landing, setStarted, started } from './Landing'
 import { BookCourse, LinkCourse, TopicCourse } from './Create'
 import { Lab } from './Lab'
+import { LoopAsk } from './LoopAsk'
 import { NewCourse } from './NewCourse'
 import { Receive } from './Receive'
 import { PageRefs } from './PageRefs'
@@ -113,7 +114,7 @@ export function App() {
     else if (b === 'sheet') page = <FormulaSheet key={key + id} courseId={id} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <><PageRefs route={route}>{page}{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /><TooltipHost /></>
+  return <><PageRefs route={route}>{page}{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {

@@ -50,7 +50,7 @@
 | Renaming, reordering, merging and deleting topics, also with changes from other devices | `src/ui/ManageTopics.tsx`, `src/lib/topics.ts`, `joinPlans` in `src/lib/assign.ts` |
 | Explaining selected terms | `src/ui/Explain.tsx`, `src/lib/terms.ts` |
 | Rewriting a selected passage | `src/ui/Rework.tsx`, `src/lib/rework.ts`, `src/lib/passage.ts` |
-| AI on the device (experiment) | `src/lib/local.ts`, `local.worker.ts`, `bit.worker.ts` (models with 1 or 2 bits per weight), `store.ts` (their downloads) |
+| AI on the device (experiment) | `src/lib/local.ts`, `local.worker.ts`, `loop.ts` (stops answers that repeat themselves), `fit.ts` (cuts questions to the window), `bit.worker.ts` (models with 1 or 2 bits per weight), `store.ts` (their downloads) |
 | Drawing test: which small AI can draw on this device | `src/lib/drawing.ts` (tasks and checks), `lab.ts`, `src/ui/Lab.tsx`; model descriptions in `public/models/` come from bitgpu (MIT), same version as the package |
 | Courses written on the device: small steps, from Wikipedia | `src/lib/small.ts` |
 | Courses in other languages | `src/lib/translate.ts`, `languages.ts`, `src/ui/Languages.tsx`. Kept beside the originals, which never change |

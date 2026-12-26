@@ -2,6 +2,7 @@ import { askHealed, askLocalHealed } from './heal'
 import * as db from './db'
 import { LIBRARIES, unsupported } from './libraries'
 import { languageName } from './languages'
+import { orCloud } from './loop'
 import { newNotebook, isOwnNotebook, titleOf, topicsOf } from './notebooks'
 import type { Made } from './notebook'
 import { answerLang } from './translate'
@@ -71,7 +72,8 @@ export function materialFor(course: Pick<CourseRec, 'info'>, chapters: Chapter[]
 }
 
 /** Lets an AI write one notebook about a topic, about several together, or about the whole course. Uses one request, and a second one only if the first notebook could not run here. */
-export async function makeNotebook(course: CourseRec, topics: Topic[], wanted: Wanted, by: 'cloud' | 'device'): Promise<FileRec> {
+export const makeNotebook = (course: CourseRec, topics: Topic[], wanted: Wanted, by: 'cloud' | 'device'): Promise<FileRec> => orCloud(by, by => make(course, topics, wanted, by))
+async function make(course: CourseRec, topics: Topic[], wanted: Wanted, by: 'cloud' | 'device'): Promise<FileRec> {
   if (!topics.length) throw new Error('no topics')
   const [lessons, files] = await Promise.all([Promise.all(topics.map(t => db.get('lesson', `${course.id}/${t.id}`))), db.list('file', course.id)]), lang = answerLang(course), several = topics.length > 1
   const title = !several ? topics[0].title : wanted.whole ? course.title : topics.map(t => t.title).join(', ').slice(0, 300)
@@ -88,6 +90,7 @@ export async function makeNotebook(course: CourseRec, topics: Topic[], wanted: W
     return newNotebook(course.id, made.title || title, { cells, model: String(r.model), topicIds: topics.map(t => t.id), ...(colab ? { colab } : {}) })
   }
 }
+// No JSON here: small models break Python when every line end and quotation mark of it has to be escaped.
 const LOCAL = (language: string, colab: boolean, several: boolean) => `You write a short Python notebook for a university student about ${several ? 'several topics of a course, in their order' : 'one topic'}. Write texts and comments in ${language}. Answer in exactly this form:
 TITLE: 2 to 7 words
 === TEXT ===

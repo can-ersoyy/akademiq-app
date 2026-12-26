@@ -1,5 +1,5 @@
 import { stayAwake } from './awake'
-import { hasModel, loadName, localState, MODELS, open, precision, sleep, type Size } from './local'
+import { hasModel, loadName, localState, MODELS, open, precision, sleep, windowFor, type Size } from './local'
 import { dropFiles } from './store'
 import { FORMS, HOW, read, right, TASKS, type Kind } from './drawing'
 
@@ -66,7 +66,7 @@ async function start(k: Rival): Promise<number> {
       else if (m.ask === undefined) no(new Error(m.error))
       else if (m.ask === n) { const a = answer; answer = null; a?.(m) }
     }
-    w.postMessage({ load: loadName(k, p) })
+    w.postMessage({ load: loadName(k, p), window: windowFor() })
   })
   answer = null
   set({ state: 'ready', got: 0, of: 0 })

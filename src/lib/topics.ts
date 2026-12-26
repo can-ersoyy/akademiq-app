@@ -8,6 +8,7 @@ import { readOutline, type DraftTopic } from './parse'
 import { topicsOf } from './notebooks'
 import { moved } from './order'
 import { moreHere } from './small'
+import { orCloud } from './loop'
 import { syncSoon } from './sync'
 import { carryLesson, carryPlan } from './translate'
 import type { CourseRec, DailyRec, Depth, FileRec, LessonRec, PlanRec, SectionKind, Topic } from './types'
@@ -34,7 +35,8 @@ export function materialForMore(course: Pick<CourseRec, 'info'>, topics: Topic[]
 }
 
 /** Lets an AI suggest topics that the course does not have yet. Nothing is saved. Uses one request. */
-export async function suggestMore(course: CourseRec, wish: Wish, by: By): Promise<DraftTopic[]> {
+export const suggestMore = (course: CourseRec, wish: Wish, by: By): Promise<DraftTopic[]> => orCloud(by, by => suggestBy(course, wish, by))
+async function suggestBy(course: CourseRec, wish: Wish, by: By): Promise<DraftTopic[]> {
   const [plan, files] = await Promise.all([db.get('plan', course.id), db.list('file', course.id)]), have = plan?.topics ?? []
   const context = materialForMore(course, have, files, wish, by === 'device' ? 3000 : undefined)
   const found = by === 'device' ? await moreHere(course.title, context, wish.count, course.lang) : readOutline((await backend.ai({ mode: 'outline', base: 'more', lang: course.lang, title: course.title, context, labels: [] }, [])).text).topics

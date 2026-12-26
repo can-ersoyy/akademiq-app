@@ -1,4 +1,7 @@
-import { askHealed, askLocalHealed } from './heal'
+import { askHealed, askLocalForm } from './heal'
+import { flat, form, list, listOf, oneOf, parseForm, SLASHES, text } from './forms'
+import { PROBLEM_RULES, problemForm, problemsText } from './practice'
+import { LoopError, orCloud, UseCloud } from './loop'
 import { pretty, isPractice, problemsOf } from './course'
 import * as db from './db'
 import { guessMinutes, paperOf } from './exam'
@@ -171,6 +174,15 @@ export function readFingerprint(text: string, cut: boolean, topics: Pick<Topic, 
   return { ...out, ...(all > 0 ? { styles: Object.fromEntries(KINDS.map(k => [k, Math.round((100 * (styles[k] ?? 0)) / all)])) as Fingerprint['styles'] } : {}) }
 }
 
+/** The form in which a small model describes the exams. A topic can only be one that exists. */
+export const printForm = (topics: number) => form({ habits: list(text, 1, 4), traps: list(form({ title: text, text }), 0, 3), likely: list(form({ topic: topics ? oneOf(Array.from({ length: topics }, (_, i) => `T${i + 1}`)) : text, level: oneOf(['high', 'medium']), why: text }), 0, 4) })
+/** The filled in form as the lines that `readFingerprint` reads. */
+export function printText(answer: string): string {
+  const o = parseForm<{ habits: string[]; traps: { title: string; text: string }[]; likely: { topic: string; level: string; why: string }[] }>(answer), field = (v: unknown) => flat(v).replace(/\|/g, '/')
+  const lines = [...(Array.isArray(o.habits) ? o.habits : []).map(h => `HABIT | ${flat(h)}`), ...listOf(o.traps).map(t => `TRAP | ${field(t.title)} | ${flat(t.text)}`), ...listOf(o.likely).map(l => `LIKELY | ${field(l.topic)} | ${field(l.level)} | ${flat(l.why)}`)]
+  return lines.length ? lines.join('\n') : answer
+}
+
 /** The radar: what the AI expects comes first, then what the numbers alone say. */
 export function radar(report: Report, print: Fingerprint | undefined): LikelyRow[] {
   const rows = new Map(report.topics.map(t => [t.id, t])), ai = (print?.likely ?? []).filter(l => !l.topic.id || rows.has(l.topic.id)).map(l => ({ ...l, topic: l.topic.id ? { id: l.topic.id, title: rows.get(l.topic.id)!.title } : l.topic }))
@@ -248,11 +260,12 @@ async function look(courseId: string) {
 }
 
 /** Lets an AI describe how the professor sets exams, and keeps it in the course. Uses one request. */
-export async function analyse(course: CourseRec, by: By): Promise<Fingerprint> {
+export const analyse = (course: CourseRec, by: By): Promise<Fingerprint> => orCloud(by, by => describe(course, by))
+async function describe(course: CourseRec, by: By): Promise<Fingerprint> {
   const { files, topics, report } = await look(course.id)
   if (!report.exams.length) throw new Error('no exams')
   const asked = await askedOf(report, topics), lang = answerLang(course)
-  const r = by === 'device' ? { ...await askLocalHealed(LOCAL_PRINT(languageName(lang)), `Course: ${course.title}\n${materialForPrint(course, report, topics, asked, 6000)}`, 700), cut: false } : await askHealed({ mode: 'fingerprint', lang, title: course.title, context: materialForPrint(course, report, topics, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
+  const r = by === 'device' ? { ...await askLocalForm(printText, LOCAL_PRINT(languageName(lang)), `Course: ${course.title}\n${materialForPrint(course, report, topics, asked, 6000)}`, 700, printForm(topics.length)), cut: false } : await askHealed({ mode: 'fingerprint', lang, title: course.title, context: materialForPrint(course, report, topics, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
   const read = readFingerprint(r.text, !!r.cut, topics)
   if (!read) throw new Error('no fingerprint')
   const print: Fingerprint = { ...read, sig: sigOf(files), exams: report.exams.length, model: String(r.model), at: Date.now() }
@@ -262,7 +275,8 @@ export async function analyse(course: CourseRec, by: By): Promise<Fingerprint> {
 }
 
 /** Writes an exam in the style of the professor and puts it into the course. Reads the past exams first if that was not done yet. Returns the id of its file. */
-export async function makeBoss(course: CourseRec, by: By, step: (label: string) => void = () => {}): Promise<string> {
+export const makeBoss = (course: CourseRec, by: By, step: (label: string) => void = () => {}): Promise<string> => orCloud(by, by => writeBoss(course, by, step))
+async function writeBoss(course: CourseRec, by: By, step: (label: string) => void): Promise<string> {
   const { files, topics, report } = await look(course.id)
   if (!report.exams.length) throw new Error('no exams')
   let print = (await db.get('course', course.id))?.fingerprint
@@ -280,7 +294,7 @@ export async function makeBoss(course: CourseRec, by: By, step: (label: string) 
     for (const [i, s] of slots.entries()) {
       step(`Writing problem ${i + 1} of ${slots.length}`)
       const near = asked.filter(a => a.topics.some(t => s.topics.some(x => x.id === t)))
-      const r = await askLocalHealed(LOCAL_BOSS(languageName(course.lang)), `Course: ${course.title}\n${materialForBoss(course, [s], print, topics, new Map(), near.length ? near.slice(-2) : asked.slice(-2), 5000)}`, 900).catch(e => { failed = e; return null })
+      const r = await askLocalForm(problemsText, LOCAL_BOSS(languageName(course.lang)), `Course: ${course.title}\n${materialForBoss(course, [s], print, topics, new Map(), near.length ? near.slice(-2) : asked.slice(-2), 5000)}`, 900, problemForm(1)).catch(e => { if (e instanceof UseCloud || e instanceof LoopError) throw e; failed = e; return null })
       if (r) add(readPractice(r.text, false).slice(0, 1), r.model, i)
     }
     if (failed && parts.length * 2 < slots.length) throw failed
@@ -295,18 +309,6 @@ export async function makeBoss(course: CourseRec, by: By, step: (label: string) 
   return keepMock(course, parts, `Boss exam, ${new Date().toLocaleDateString([], { day: 'numeric', month: 'short' })}`, `${Math.max(20, minutes)} minutes`)
 }
 
-const LOCAL_PRINT = (language: string) => `You study past exams of a university course and say how its professor sets exams. Write in ${language}. Say only what the exams show. Answer with these lines only, and keep the capital words:
-HABIT | one sentence about how the problems are built
-TRAP | title of 2 to 6 words | what goes wrong and how to avoid it
-LIKELY | T3 | high | the reason, from the counted facts
-Write 3 HABIT lines, 2 TRAP lines and 3 LIKELY lines. T3 is the code of a topic. LIKELY has high or medium. Write formulas in LaTeX between $ signs.`
-const LOCAL_BOSS = (language: string) => `You write one problem for a university exam, in the style of the past problems. Answer in ${language}, in exactly this form:
-=== PROBLEM 1 ===
-TITLE: 2 to 6 words
-POINTS: the number from the plan
-the text of the problem, with every number it needs
-=== SOLUTION 1 ===
-the solution, step by step and short
-RESULT: the final result, only if it is one number, like RESULT: 12.5 or RESULT: 3*pi/4
-=== END ===
-Never copy a past problem. Choose numbers that work out well. Write formulas in LaTeX between $ signs. Never write anything else.`
+const LOCAL_PRINT = (language: string) => `You study past exams of a university course and say how its professor sets exams. Write in ${language}. Say only what the exams show. Answer as JSON:
+"habits" are 3 sentences about how the problems are built. "traps" are 2 mistakes that the exams provoke: "title" has 2 to 6 words, "text" says what goes wrong and how to avoid it. "likely" are the 3 topics that will most likely come: "topic" is the code of a topic, like T3, "level" is high or medium, and "why" is the reason, from the counted facts. ${SLASHES}`
+const LOCAL_BOSS = (language: string) => `You write one problem for a university exam, in the style of the past problems. Write in ${language}. Answer as JSON with 1 problem. "points" is the number from the plan. Never copy a past problem. Choose numbers that work out well. ${PROBLEM_RULES}`

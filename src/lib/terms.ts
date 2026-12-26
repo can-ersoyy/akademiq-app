@@ -2,6 +2,7 @@ import { backend } from './backend'
 import { askHealed, askLocalHealed } from './heal'
 import * as db from './db'
 import { askLocal, type By } from './local'
+import { orCloud } from './loop'
 import { newId } from '../pen/ink'
 import { syncSoon } from './sync'
 import { languageName } from './languages'
@@ -40,7 +41,8 @@ export function locate(text: string, t: { start: number; quote: string }): numbe
 const langOf = (place: string) => /@([a-z]{2})#\d+$/.exec(place)?.[1] ?? ''
 export const knownTerm = async (courseId: string, term: string, place: string) => (await db.list('term', courseId)).find(t => !t.simpler && plain(t.term) === plain(term) && langOf(t.place) === langOf(place))
 /** Explains a term and keeps the explanation. A term that this course already explained costs no request. */
-export async function explain(p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> {
+export const explain = (p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> => orCloud(by, by => explainBy(p, w, by, again))
+async function explainBy(p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> {
   const course = await db.get('course', w.courseId), known = again ? undefined : await knownTerm(w.courseId, p.term, p.place)
   let text = known?.text ?? '', model = known?.model ?? ''
   const near = known || by === 'cloud' ? null : await askLocalHealed(`You explain terms to a university student. Answer in ${languageName(answerLang(course))} with 2 to 4 short sentences in simple words: what it is, and why it matters here. Write formulas in LaTeX between $ signs. No heading, no introduction.${w.problem ? ' The text is a problem that the student must solve alone: explain only the words, never how to solve it.' : ''}`, `Course: ${course?.title ?? ''}\n${w.problem ? 'Problem' : 'Chapter'}: ${w.title}\nText: ${p.around.slice(0, 1200)}\n\nExplain: ${p.term}`)
@@ -55,7 +57,8 @@ export async function explain(p: Picked, w: Where, by: By, again?: TermRec): Pro
   return rec
 }
 /** Adds a drawing to an explained term, in place of an earlier one. */
-export async function drawTerm(t: TermRec, w: Where, kind: Kind, by: By): Promise<void> {
+export const drawTerm = (t: TermRec, w: Where, kind: Kind, by: By): Promise<void> => orCloud(by, by => drawBy(t, w, kind, by))
+async function drawBy(t: TermRec, w: Where, kind: Kind, by: By): Promise<void> {
   const course = await db.get('course', t.courseId), words = t.text.replace(BLOCK, '').trim(), lang = answerLang(course)
   let drawn: string | null
   if (by === 'device') {

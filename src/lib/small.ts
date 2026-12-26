@@ -1,7 +1,8 @@
 import { backend } from './backend'
 import { askLocalHealed } from './heal'
-import { whole } from './drawing'
+import { form, parseForm as parse, text } from './forms'
 import { askLocal } from './local'
+import { UseCloud } from './loop'
 import type { DraftTopic } from './parse'
 import type { LessonRec, SectionKind, Topic } from './types'
 
@@ -9,9 +10,7 @@ import type { LessonRec, SectionKind, Topic } from './types'
  * Courses written by the AI on this device. A small model loses the thread in long answers and invents facts, so it
  * writes one short part at a time, and from an encyclopedia article instead of from memory wherever there is one.
  */
-const text = { type: 'string' }, form = (properties: object) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
 const language = (l: 'de' | 'en') => (l === 'de' ? 'German' : 'English')
-function parse<T>(answer: string): Partial<T> { try { return JSON.parse(whole(answer.slice(Math.max(0, answer.indexOf('{'))))) as Partial<T> } catch { return {} } }
 const line = (v: unknown, n: number) => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, n)
 
 /** The list of topics. The person can still change it before anything is written. */
@@ -92,7 +91,7 @@ Write clear, short sentences in your own words. Write formulas in LaTeX between 
   }
   if (!sections.some(s => s.kind === 'explanation' && s.text.length > 200)) throw new Error('unreadable lesson')
   step(`Writing “${topic.title}”, part ${PARTS.length + 1} of ${PARTS.length + 1}`)
-  const cards = await askLocal(system, 'Write 4 different questions with short answers, so that the student can test what was learned. Answer as JSON in this form: {"cards":[{"q":"question","a":"answer"},{"q":"question","a":"answer"}]}', 420, form({ cards: { type: 'array', minItems: 3, maxItems: 4, items: form({ q: text, a: text }) } })).then(r => readCards(r.text), () => [])
+  const cards = await askLocal(system, 'Write 4 different questions with short answers, so that the student can test what was learned. Answer as JSON in this form: {"cards":[{"q":"question","a":"answer"},{"q":"question","a":"answer"}]}', 420, form({ cards: { type: 'array', minItems: 3, maxItems: 4, items: form({ q: text, a: text }) } })).then(r => readCards(r.text), e => { if (e instanceof UseCloud) throw e; return [] })
   return { sections, cards, ...(article ? { web: [{ title: article.title, url: article.url }] } : {}), model }
 }
 export const readCards = (answer: string) => { const o = parse<{ cards: { q?: string; a?: string }[] }>(answer); return (Array.isArray(o.cards) ? o.cards : []).map(c => ({ q: line(c?.q, 400), a: line(c?.a, 800) })).filter((c, i, l) => c.q && c.a && l.findIndex(x => x.q === c.q) === i) }

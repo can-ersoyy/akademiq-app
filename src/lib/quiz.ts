@@ -1,6 +1,8 @@
-import { askHealed, askLocalHealed } from './heal'
+import { askHealed, askLocalForm } from './heal'
 import * as db from './db'
+import { flat, form, list, listOf, oneOf, parseForm, SLASHES, str, text } from './forms'
 import { languageName } from './languages'
+import { orCloud } from './loop'
 import { newId } from '../pen/ink'
 import { near, value, type Hardness, HOW } from './practice'
 import { syncSoon } from './sync'
@@ -14,6 +16,21 @@ export type QuizKind = keyof typeof QUIZZES
 export const KINDS: Record<QuizKind, string> = { choice: 'only the types ONE and MANY, mostly ONE', truth: 'only the type TRUE', short: 'only the types NUMBER and WORD', mixed: 'all types, mixed' }
 
 const TYPES: Record<string, QuizQuestion['type']> = { ONE: 'one', MANY: 'many', TRUE: 'true', NUMBER: 'number', WORD: 'word' }
+/** The types that fit a kind of quiz. */
+const OF: Record<QuizKind, string[]> = { choice: ['ONE', 'MANY'], truth: ['TRUE'], short: ['NUMBER', 'WORD'], mixed: Object.keys(TYPES) }
+/** The form that a small model fills in. */
+export const quizForm = (kind: QuizKind, count: number) => form({ questions: list(form({ type: oneOf(OF[kind]), question: text, options: list(text, 0, 5), answer: text, why: text }), 1, Math.max(1, Math.min(30, count))) })
+/** The filled in form as the text that `readQuiz` reads, so that both are checked by the same rules. */
+export function quizText(answer: string): string {
+  const questions = listOf(parseForm<{ questions: { type: string; question: string; options: string[]; answer: string; why: string }[] }>(answer).questions)
+  if (!questions.length) return answer
+  return [...questions.map((q, n) => {
+    const options = (Array.isArray(q.options) ? q.options : []).map(o => flat(o).replace(/^[A-H][).]\s+/, '')).filter(Boolean), type = str(q.type).toUpperCase(), choice = type === 'ONE' || type === 'MANY'
+    // Some write out the right option instead of its letter.
+    const same = choice ? options.indexOf(flat(q.answer).replace(/^[A-H][).]\s+/, '')) : -1
+    return [`=== QUESTION ${n + 1} ===`, `TYPE: ${type}`, str(q.question), ...(choice ? options.map((o, i) => `${String.fromCharCode(65 + i)}) ${o}`) : []), `ANSWER: ${same < 0 ? flat(q.answer) : String.fromCharCode(65 + same)}`, `WHY: ${str(q.why)}`].join('\n')
+  }), '=== END ==='].join('\n')
+}
 /** Reads the questions of the AI. One that cannot be graded for sure is left out. `mix` gives the order of the options. */
 export function readQuiz(text: string, cut: boolean, mix: (n: number) => number[] = shuffled): QuizQuestion[] {
   const parts = text.replace(/\r/g, '').split(/^\W*===\s*(?:QUESTION\s*\d+|END)\s*===\W*$/mi).slice(1), out: QuizQuestion[] = []
@@ -65,26 +82,21 @@ export async function makeQuiz(course: CourseRec, topic: Topic, kind: QuizKind, 
   const old = all.filter(q => q.topicId === topic.id && !q.deleted), chapter = lesson ? onlyWords(lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '')) : ''
   const asked = old.flatMap(q => q.questions.map(x => `- ${x.q.replace(/\s+/g, ' ').slice(0, 200)}`)).slice(-50)
   const material = (room: number) => [`Number of questions: ${count}`, `Types: ${KINDS[kind]}`, `Difficulty: ${HOW[how]}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, ...(chapter ? ['', 'THE CHAPTER:', chapter.slice(0, room)] : []), ...(asked.length ? ['', 'QUESTIONS THAT ALREADY EXIST:', ...asked] : [])].join('\n')
-  const r = by === 'device' ? { ...await askLocalHealed(LOCAL(languageName(answerLang(course))), `Topic: ${topic.title}\n${material(8000)}`, 1400), cut: false } : await askHealed({ mode: 'quiz', lang: course.lang, title: topic.title, context: material(90_000), labels: [] }, [])
+  const r = await orCloud(by, async by => by === 'device' ? { ...await askLocalForm(quizText, LOCAL(languageName(answerLang(course))), `Topic: ${topic.title}\n${material(8000)}`, 1400, quizForm(kind, count)), cut: false } : await askHealed({ mode: 'quiz', lang: course.lang, title: topic.title, context: material(90_000), labels: [] }, []))
   const questions = readQuiz(r.text, r.cut).slice(0, 30)
   if (!questions.length) throw new Error('no questions')
   const n = old.length + 1, rec: QuizRec = { id: `z${newId()}`, courseId: course.id, topicId: topic.id, title: `${QUIZZES[kind]}${n > 1 ? ` (${n})` : ''}`, questions, tries: [], model: String(r.model), at: Date.now() }
   await db.put('quiz', rec); syncSoon()
   return rec
 }
-const LOCAL = (language: string) => `You write quiz questions for a university student about one topic. Answer in ${language}, in exactly this form:
-=== QUESTION 1 ===
-TYPE: ONE
-the question
-A) an option
-B) an option
-C) an option
-ANSWER: B
-WHY: one sentence that says why
-=== QUESTION 2 ===
-...
-=== END ===
-TYPE is ONE (one option is right), MANY (several are right, ANSWER: A, C), TRUE (a statement without options, ANSWER: true or false), NUMBER (ANSWER: 2.5) or WORD (ANSWER: a word). Write formulas in LaTeX between $ signs. Never write anything else.`
+const LOCAL = (language: string) => `You write quiz questions for a university student about one topic. Write in ${language}. Answer as JSON.
+"type" is ONE (one option is right), MANY (several options are right), TRUE (a statement that is true or false), NUMBER (the answer is a number) or WORD (the answer is a word).
+"options" has 3 or 4 different answers for ONE and MANY, and is empty for the other types.
+"answer" is the letter of the right option for ONE, like B, the letters for MANY, like A, C, and otherwise true or false, a number like 2.5, or a word.
+"why" is one sentence that says why. ${SLASHES}
+
+This is the form, with an example about cooking. Never copy its content:
+{"questions":[{"type":"ONE","question":"What makes bread rise?","options":["Salt","Yeast","Oil"],"answer":"B","why":"Yeast makes gas."},{"type":"TRUE","question":"Water boils at 50 degrees.","options":[],"answer":"false","why":"It boils at 100 degrees."}]}`
 
 export const saveTry = async (id: string, t: QuizTry) => { await db.update('quiz', id, q => ({ ...q!, tries: [...q!.tries, t].slice(-50) })); syncSoon() }
 export const dropQuiz = async (id: string) => { await db.update('quiz', id, q => ({ ...q!, deleted: true })); syncSoon() }

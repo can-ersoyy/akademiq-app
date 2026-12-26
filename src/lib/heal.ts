@@ -119,13 +119,16 @@ export async function askHealed(ask: object, images: string[]): Promise<any> {
   return { ...r, summary: s, good: rest.slice(0, G.length), wrong: W.map((w, i) => ({ ...w, what: fixes[2 * i], fix: fixes[2 * i + 1] })) }
 }
 
-/** Asks the AI on this device like `askLocal`, and lets it repair its own formulas, one paragraph at a time. */
-export async function askLocalHealed(...ask: Parameters<typeof askLocal>): ReturnType<typeof askLocal> {
-  const r = await askLocal(...ask)
+/** The AI on this device repairs its own formulas, one paragraph at a time. If it gets stuck there, the text stays as it is. */
+async function healLocal<T extends { text: string }>(r: T): Promise<T> {
   const [text] = await healTexts([r.text], async wrong => {
     const out: (string | undefined)[] = []
-    for (const w of wrong) out.push((await askLocal('You repair broken LaTeX. Answer only with the repaired text, without a comment. Change no words. Every formula stands between $ signs, and every bracket is closed.', `Errors:\n${w.errors.map(e => `- ${e}`).join('\n')}\n\nText:\n${w.text}`, Math.min(1200, Math.round(w.text.length / 2) + 150), undefined, 0)).text)
+    for (const w of wrong) out.push((await askLocal('You repair broken LaTeX. Answer only with the repaired text, without a comment. Change no words. Every formula stands between $ signs, and every bracket is closed.', `Errors:\n${w.errors.map(e => `- ${e}`).join('\n')}\n\nText:\n${w.text}`, Math.min(1200, Math.round(w.text.length / 2) + 150), undefined, 0, { quiet: true, whole: true })).text)
     return out
   })
   return { ...r, text }
 }
+/** Asks the AI on this device like `askLocal`, and lets it repair its own formulas. */
+export async function askLocalHealed(...ask: Parameters<typeof askLocal>): ReturnType<typeof askLocal> { return healLocal(await askLocal(...ask)) }
+/** The same for an answer in a form. `read` makes a text of it, and only that text has formulas to repair. */
+export async function askLocalForm(read: (answer: string) => string, ...ask: Parameters<typeof askLocal>): ReturnType<typeof askLocal> { const r = await askLocal(...ask); return healLocal({ ...r, text: read(r.text) }) }

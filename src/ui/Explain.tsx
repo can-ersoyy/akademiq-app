@@ -18,7 +18,7 @@ import { seen } from '../lib/passage'
 import type { Target } from '../lib/rework'
 import { BLOCK } from '../lib/visuals'
 import type { Kind } from '../lib/drawing'
-import { Button, Icon, IconButton, Row } from './kit'
+import { Button, DIALOG, Icon, IconButton, Row } from './kit'
 import { Resizable } from './Resizable'
 
 type Box = { left: number; right: number; top: number; bottom: number }
@@ -115,8 +115,10 @@ export function Explain({ place, where, edit, children }: { place: string; where
   useEffect(() => {
     if (!open && !pick) return
     const moved = (e: Event) => { if (card.current?.contains(e.target as Node)) return; setPick(null); anchor() }
-    const away = (e: PointerEvent) => { if (!card.current?.contains(e.target as Node)) setOpen(null) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null) }
+    // A question in front of the page belongs to the card, for example when the AI on this device got stuck.
+    const asked = (e: Event) => !!document.querySelector(DIALOG) || !!(e.target as Element | null)?.closest?.(DIALOG)
+    const away = (e: PointerEvent) => { if (!asked(e) && !card.current?.contains(e.target as Node)) setOpen(null) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !asked(e)) setOpen(null) }
     addEventListener('scroll', moved, true); addEventListener('resize', moved); if (open) { addEventListener('pointerdown', away); addEventListener('keydown', esc) }
     return () => { removeEventListener('scroll', moved, true); removeEventListener('resize', moved); removeEventListener('pointerdown', away); removeEventListener('keydown', esc) }
   }, [open, pick, anchor])

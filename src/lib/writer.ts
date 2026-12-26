@@ -15,6 +15,7 @@ import { importing, separate, unsplit } from './separate'
 import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
 import { lessonHere } from './small'
+import { LoopError, UseCloud } from './loop'
 import { hasLocal } from './local'
 import { nextBatch, queue, waiting } from './translate'
 import type { Lang } from './languages'
@@ -266,7 +267,8 @@ async function failed(e: unknown, courseId: string, unit: { id: string; last?: b
     return true
   }
   console.warn('akademiq writer', unit.id, e)
-  await count(courseId, unit.id, why === 'refused' && unit.last)
+  // Whoever cancelled after a loop is not asked about the same part again and again.
+  await count(courseId, unit.id, (why === 'refused' && unit.last) || e instanceof LoopError)
   return true
 }
 /** Translates the next texts of any course. Courses that are still being written come first. false: the work has to stop, null: there is nothing to do, a time: nothing before then. */
@@ -574,7 +576,9 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
     await db.put('lesson', { id, courseId: course.id, ...l, at: Date.now() })
     if (again) await setAgain(course.id, topic.id, null)
   }
-  if ((how?.by ?? course.by) === 'device') return save({ ...(await lessonHere(course, topic, label => set({ label }))), images: [], extras: true, from: pagesKey(topic) })
+  // If the AI on this device gets stuck, the person can give only this chapter to the cloud.
+  const near = (how?.by ?? course.by) === 'device' ? await lessonHere(course, topic, label => set({ label })).catch(e => { if (e instanceof UseCloud) return null; throw e }) : null
+  if (near) return save({ ...near, images: [], extras: true, from: pagesKey(topic) })
   const depth = how?.depth ?? topic.depth ?? course.depth ?? USUAL, wish = how?.wish ?? topic.wish ?? ''
   if (depth !== 'short') return writeLong(course, topic, files, depth, wish, again, old, save, how?.model)
   const pages: Source[] = [], text: string[] = []
