@@ -29,6 +29,7 @@ import { archive } from '../lib/archive'
 import { shownOf, type Shown } from '../lib/translate'
 import { LanguageButton } from './Languages'
 import { autoStart, repairTexts, separateMissing, writeSheet } from '../lib/writer'
+import { healCourse } from '../lib/heal'
 import { Button, ButtonLink, Check, Dialog, Icon, IconButton, Missing, NavTabs, Notice, Row } from './kit'
 
 const TABS = [['', 'Topics'], ['map', 'Map'], ['review', 'Review'], ['exercises', 'Exercises'], ['exams', 'Past exams'], ['forensics', 'Exam forensics'], ['notebooks', 'Notebooks'], ['files', 'Source files'], ['sort', 'Sorting']] as const
@@ -166,7 +167,16 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
   const [title, setTitle] = useState(course.title)
   const [info, setInfo] = useState(course.info ?? '')
   const [keep, setKeep] = useState('')
+  const [latex, setLatex] = useState('')
+  const [fixing, setFixing] = useState(false)
   const [note, setNote] = useState('')
+  const fixLatex = () => {
+    setFixing(true); setLatex('Checking…')
+    healCourse(course, p => setLatex(`Fixing ${p.done} of ${p.total}…`))
+      .then(r => setLatex(!r.found ? 'No LaTeX issues found' : !r.remaining ? `Fixed all ${r.fixed} ${r.fixed === 1 ? 'issue' : 'issues'}` : `Fixed ${r.fixed} of ${r.found} issues (${r.remaining} remaining)`))
+      .catch(e => setLatex('Could not finish: ' + aiError(e)))
+      .finally(() => setFixing(false))
+  }
   const anki = async () => {
     setNote('')
     const [lessons, terms] = await Promise.all([db.list('lesson', course.id), db.list('term', course.id)])
@@ -184,6 +194,7 @@ function Options({ course, onClose }: { course: CourseRec; onClose: () => void }
     <label>Language in which AI writes this course<select value={course.lang} onChange={e => { void db.put('course', { ...course, lang: e.target.value as 'de' | 'en' }); syncSoon() }}><option value="de">German</option><option value="en">English</option></select></label>
     <Button onClick={() => go(`/c/${course.id}/sheet`)}>Formula sheet to print</Button>
     <Button onClick={() => void anki()}>Questions for Anki</Button>{note && <p className="fine">{note}</p>}
+    <Button disabled={fixing} onClick={fixLatex}>{latex || 'Fix LaTeX issues'}</Button>
     <Button disabled={!!keep && !keep.startsWith('Could')} onClick={() => { setKeep('Checking'); keepOffline(course.id, (d, a) => setKeep(a === d ? 'All files are on this device' : `${d} of ${a} files`)).catch(e => setKeep('Could not finish: ' + e.message)) }}>{keep || 'Save all files on this device'}</Button>
     <MoveOrDelete course={course} onArchived={on => { onClose(); if (on) go('/') }} onDeleted={() => go('/')} />
   </Dialog>

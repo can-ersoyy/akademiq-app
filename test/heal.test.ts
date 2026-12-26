@@ -1,4 +1,5 @@
 // Broken LaTeX of an answer goes back to the AI, at most three times, and never costs the answer.
+import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const asked: any[] = [], answers: (string | Error | object)[] = []
@@ -7,7 +8,9 @@ const next = () => { const x = answers.shift() ?? ''; if (x instanceof Error) th
 vi.mock('../src/lib/backend', () => ({ backend: { ai: async (a: object) => { asked.push(a); return next() } } }))
 vi.mock('../src/lib/local', () => ({ askLocal: async (system: string, user: string) => { asked.push({ system, user }); return next() } }))
 vi.mock('../src/lib/own', () => ({ ownFor: () => own.id }))
-import { askHealed, askLocalHealed, healTexts, readRepairs, TRIES, wrongParts } from '../src/lib/heal'
+vi.mock('../src/lib/sync', () => ({ syncSoon: vi.fn() }))
+import * as db from '../src/lib/db'
+import { askHealed, askLocalHealed, healCourse, healTexts, readRepairs, TRIES, wrongParts } from '../src/lib/heal'
 import { brokenMaths } from '../src/lib/passage'
 import { prompt, WRITING } from '../worker/prompts'
 import { MODES } from '../worker/ai'
@@ -63,4 +66,35 @@ describe('repairing', () => {
   })
   it('reads numbered answers', () => { expect(readRepairs('=== 2 ===\nb\n=== 1 ===\na\n=== END ===', 2, false)).toEqual(['a', 'b']); expect(readRepairs('=== 1 ===\na\n=== 2 ===\nhal', 2, true)).toEqual(['a', undefined]); expect(readRepairs('a', 1, false)).toEqual(['a']) })
   it('is a task that the server knows', () => { expect(MODES).toContain('repair'); expect(WRITING.has('repair')).toBe(true); expect(prompt({ mode: 'repair', lang: 'en', title: 'T', labels: [] })).toContain('KaTeX') })
+})
+
+describe('healing a whole course', () => {
+  const course = { id: 'c-heal', title: 'Analysis', lang: 'en' as const, moodleKey: null, createdAt: 1, importedAt: 1 }
+  beforeEach(() => db.openAccount('heal-' + Math.random()))
+
+  it('returns zero without calling AI when all course texts are valid', async () => {
+    await db.put('lesson', { id: 'c-heal/t0', courseId: 'c-heal', sections: [{ kind: 'idea', text: GOOD }], cards: [], images: [], model: 'm', at: 1 })
+    const res = await healCourse(course)
+    expect(res).toEqual({ found: 0, fixed: 0, remaining: 0, updated: 0 })
+    expect(asked).toHaveLength(0)
+  })
+
+  it('finds broken LaTeX across course records, repairs it, and saves updates', async () => {
+    await db.put('lesson', { id: 'c-heal/t1', courseId: 'c-heal', sections: [{ kind: 'idea', text: BAD }], cards: [{ q: 'Q', a: 'Fine $x$' }], images: [], model: 'm', at: 1 })
+    await db.put('typeset', { id: 'c-heal/p1', courseId: 'c-heal', sha: 's', solutionSha: 's2', text: 'Ok $x$', solution: BAD, images: [], doubt: false, model: 'm', at: 1 })
+    await db.put('aisolution', { id: 'c-heal/a1', courseId: 'c-heal', text: BAD, model: 'm', at: 1 })
+    answers.push(`=== 1 ===\n${GOOD}\n=== 2 ===\n${GOOD}\n=== 3 ===\n${GOOD}\n=== END ===`)
+
+    const progress: { done: number; total: number }[] = []
+    const res = await healCourse(course, p => progress.push({ done: p.done, total: p.total }))
+
+    expect(res).toEqual({ found: 3, fixed: 3, remaining: 0, updated: 3 })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatchObject({ mode: 'repair', lang: 'en', title: 'Analysis' })
+    expect(progress[0]).toEqual({ done: 0, total: 3 })
+    expect(progress[progress.length - 1]).toEqual({ done: 3, total: 3 })
+    expect((await db.get('lesson', 'c-heal/t1'))?.sections[0].text).toBe(GOOD)
+    expect((await db.get('typeset', 'c-heal/p1'))?.solution).toBe(GOOD)
+    expect((await db.get('aisolution', 'c-heal/a1'))?.text).toBe(GOOD)
+  })
 })

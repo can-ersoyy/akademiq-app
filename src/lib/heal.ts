@@ -1,8 +1,11 @@
 import { backend } from './backend'
+import * as db from './db'
 import { askLocal } from './local'
 import { ownFor } from './own'
 import { coverage } from './parse'
 import { brokenMaths, mathsIn } from './passage'
+import { syncSoon } from './sync'
+import type { CourseRec } from './types'
 import type { Ask } from '../../worker/prompts'
 
 /*
@@ -132,3 +135,127 @@ async function healLocal<T extends { text: string }>(r: T): Promise<T> {
 export async function askLocalHealed(...ask: Parameters<typeof askLocal>): ReturnType<typeof askLocal> { return healLocal(await askLocal(...ask)) }
 /** The same for an answer in a form. `read` makes a text of it, and only that text has formulas to repair. */
 export async function askLocalForm(read: (answer: string) => string, ...ask: Parameters<typeof askLocal>): ReturnType<typeof askLocal> { const r = await askLocal(...ask); return healLocal({ ...r, text: read(r.text) }) }
+
+export interface CourseHealProgress { done: number; total: number; fixed: number; remaining: number }
+export interface CourseHealResult { found: number; fixed: number; remaining: number; updated: number }
+
+const COURSE_BATCH = 15
+
+/**
+ * Scans all saved texts of a course programmatically with KaTeX, sends only broken paragraphs and their errors to the AI
+ * in batches, and saves every improved record back to the database.
+ */
+export async function healCourse(
+  course: CourseRec,
+  onProgress?: (p: CourseHealProgress) => void,
+  send?: (wrong: Wrong[]) => Promise<(string | undefined)[]>,
+): Promise<CourseHealResult> {
+  const [lessons, typesets, aisols, quizzes, terms, chats, hints, translations] = await Promise.all([
+    db.list('lesson', course.id),
+    db.list('typeset', course.id),
+    db.list('aisolution', course.id),
+    db.list('quiz', course.id),
+    db.list('term', course.id),
+    db.list('chat', course.id),
+    db.list('hint', course.id),
+    db.list('translation', course.id),
+  ])
+
+  interface Slot { text: string; count: number; apply: (next: string) => void; save: () => Promise<void> }
+  const slots: Slot[] = []
+  const add = (text: string, apply: (next: string) => void, save: () => Promise<void>) => {
+    const count = wrongParts(text).length
+    if (count > 0) slots.push({ text, count, apply, save })
+  }
+
+  for (const r of lessons) {
+    const save = () => db.put('lesson', r)
+    r.sections.forEach((s, i) => add(s.text, next => { r.sections[i] = { ...r.sections[i], text: next } }, save))
+    r.cards.forEach((c, i) => {
+      add(c.q, next => { r.cards[i] = { ...r.cards[i], q: next } }, save)
+      add(c.a, next => { r.cards[i] = { ...r.cards[i], a: next } }, save)
+    })
+  }
+  for (const r of typesets) {
+    const save = () => db.put('typeset', { ...r, at: Date.now() })
+    add(r.text, next => { r.text = next }, save)
+    add(r.solution, next => { r.solution = next }, save)
+  }
+  for (const r of aisols) {
+    const save = () => db.put('aisolution', { ...r, at: Date.now() })
+    add(r.text, next => { r.text = next }, save)
+  }
+  for (const r of quizzes) {
+    if (r.deleted) continue
+    const save = () => db.put('quiz', { ...r, at: Date.now() })
+    r.questions.forEach((q, i) => {
+      add(q.q, next => { r.questions[i] = { ...r.questions[i], q: next } }, save)
+      add(q.why, next => { r.questions[i] = { ...r.questions[i], why: next } }, save)
+      q.options?.forEach((o, j) => add(o, next => {
+        const opts = [...(r.questions[i].options ?? [])]
+        opts[j] = next
+        r.questions[i] = { ...r.questions[i], options: opts }
+      }, save))
+    })
+  }
+  for (const r of terms) {
+    const save = () => db.put('term', { ...r, at: Date.now() })
+    add(r.text, next => { r.text = next }, save)
+  }
+  for (const r of chats) {
+    if (r.deleted) continue
+    const save = () => db.put('chat', { ...r, at: Date.now() })
+    r.messages.forEach((m, i) => {
+      if (m.role === 'ai') add(m.text, next => { r.messages[i] = { ...r.messages[i], text: next } }, save)
+    })
+  }
+  for (const r of hints) {
+    const save = () => db.put('hint', r)
+    r.list.forEach((h, i) => add(h.text, next => { r.list[i] = { ...r.list[i], text: next } }, save))
+  }
+  for (const r of translations) {
+    const save = () => db.put('translation', { ...r, at: Date.now() })
+    r.texts.forEach((t, i) => { if (t !== null) add(t, next => { r.texts[i] = next }, save) })
+  }
+
+  const total = slots.reduce((n, s) => n + s.count, 0)
+  if (!total) return { found: 0, fixed: 0, remaining: 0, updated: 0 }
+
+  const repair: (wrong: Wrong[]) => Promise<(string | undefined)[]> = send ?? (course.by === 'device'
+    ? async wrong => {
+      const out: (string | undefined)[] = []
+      for (const w of wrong) out.push((await askLocal('You repair broken LaTeX. Answer only with the repaired text, without a comment. Change no words. Every formula stands between $ signs, and every bracket is closed.', `Errors:\n${w.errors.map(e => `- ${e}`).join('\n')}\n\nText:\n${w.text}`, Math.min(1200, Math.round(w.text.length / 2) + 150), undefined, 0, { quiet: true, whole: true })).text)
+      return out
+    }
+    : byCloud({ mode: 'repair', lang: course.lang, title: course.title, labels: [] }))
+
+  const batches: Slot[][] = []
+  let batch: Slot[] = [], batchCount = 0
+  for (const s of slots) {
+    if (batch.length && batchCount + s.count > COURSE_BATCH) { batches.push(batch); batch = []; batchCount = 0 }
+    batch.push(s); batchCount += s.count
+  }
+  if (batch.length) batches.push(batch)
+
+  let done = 0, fixed = 0, remaining = 0
+  const saved = new Set<() => Promise<void>>()
+  onProgress?.({ done: 0, total, fixed: 0, remaining: 0 })
+
+  for (const group of batches) {
+    const healed = await healTexts(group.map(s => s.text), repair)
+    const dirty = new Set<() => Promise<void>>()
+    group.forEach((s, i) => {
+      const next = healed[i]
+      if (next !== s.text) { s.apply(next); dirty.add(s.save) }
+      const left = wrongParts(next).length
+      fixed += Math.max(0, s.count - left)
+      remaining += left
+      done += s.count
+    })
+    for (const save of dirty) { await save(); saved.add(save) }
+    if (dirty.size) syncSoon()
+    onProgress?.({ done, total, fixed, remaining })
+  }
+
+  return { found: total, fixed, remaining, updated: saved.size }
+}
