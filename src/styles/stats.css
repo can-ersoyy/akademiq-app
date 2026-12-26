@@ -345,6 +345,35 @@ tr.off td {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.writing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  background: var(--blue-tint, rgba(37, 99, 235, 0.1));
+  color: var(--blue);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+  flex: none;
+}
+.writing-pill:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.writing-pill-name {
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .writing-pill-name {
+    max-width: 5.5rem;
+  }
+}
 .ring {
   position: relative;
   display: inline-grid;
