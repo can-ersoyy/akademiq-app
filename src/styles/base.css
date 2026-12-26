@@ -8,6 +8,15 @@ body,
   margin: 0;
   overscroll-behavior: none;
 }
+.page-enter {
+  height: 100%;
+  animation: page-in 0.16s ease-out;
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
 h1,
 h2,
 h3,

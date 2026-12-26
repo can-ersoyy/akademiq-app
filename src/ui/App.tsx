@@ -90,31 +90,32 @@ export function App() {
   }, [user?.id])
   useEffect(() => (studying ? countTime(studying) : undefined), [studying, user?.id])
   let page = <Home key={key} user={user} onAccount={() => setDialog('account')} />
+  let pageKey = a || 'home'
   if (route === '/' && known === null) page = <></>
-  if (a === 'welcome' || (route === '/' && known === false)) page = <Landing onStart={enter} onSignIn={user ? undefined : () => setDialog('account')} />
+  if (a === 'welcome' || (route === '/' && known === false)) { page = <Landing onStart={enter} onSignIn={user ? undefined : () => setDialog('account')} />; pageKey = 'welcome' }
   if (a === 'analytics') page = <Analytics key={key} user={user} only={id || null} onAccount={() => setDialog('account')} />
   if (a === 'daily') page = <Daily key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'inbox') page = <Inbox key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
-  if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'link' || id === 'papers' ? LinkCourse : NewCourse; page = New === LinkCourse ? <LinkCourse key={key + id + (b ?? '')} links={b} onAccount={() => setDialog('account')} /> : <New key={key + id} onAccount={() => setDialog('account')} /> }
+  if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'link' || id === 'papers' ? LinkCourse : NewCourse; page = New === LinkCourse ? <LinkCourse key={key + id + (b ?? '')} links={b} onAccount={() => setDialog('account')} /> : <New key={key + id} onAccount={() => setDialog('account')} />; pageKey = `new/${id ?? ''}` }
   if (a === 'receive') page = <Receive key={key} />
   if (a === 'lab') page = <Lab />
   if (a === 'admin') page = <Admin />
   if (a === 'c' && id) {
-    if (b === 'p') page = <Study key={key + id} courseId={id} fileId={c} markerId={d} topicId={topic} onAccount={() => setDialog('account')} />
-    else if (b === 'chapters') page = <BookCourse key={key + id} courseId={id} onAccount={() => setDialog('account')} />
-    else if (b === 'link') page = <LinkCourse key={key + id + (c ?? '')} courseId={id} links={c} onAccount={() => setDialog('account')} />
-    else if (b === 'x' && c) page = <ExamStart key={key + c} courseId={id} fileId={c} />
-    else if (b === 'a' && c) page = <ExamPage key={key + c} courseId={id} attemptId={c} markerId={d} onAccount={() => setDialog('account')} />
-    else if (b === 't') page = <TopicPage key={key + c} courseId={id} topicId={c} />
-    else if (b === 'f') page = <Viewer key={key + c} courseId={id} fileId={c} />
-    else if (b === 'split') page = <SplitEditor key={key + c} courseId={id} fileId={c} />
-    else if (b === 'quiz' && c) page = <QuizPage key={key + c} courseId={id} quizId={c} />
-    else if (b === 'search') page = <Search key={key + id} courseId={id} />
-    else if (b === 'sheet') page = <FormulaSheet key={key + id} courseId={id} />
-    else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
+    if (b === 'p') { page = <Study key={key + id} courseId={id} fileId={c} markerId={d} topicId={topic} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/p` }
+    else if (b === 'chapters') { page = <BookCourse key={key + id} courseId={id} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/chapters` }
+    else if (b === 'link') { page = <LinkCourse key={key + id + (c ?? '')} courseId={id} links={c} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/link/${c ?? ''}` }
+    else if (b === 'x' && c) { page = <ExamStart key={key + c} courseId={id} fileId={c} />; pageKey = `c/${id}/x/${c}` }
+    else if (b === 'a' && c) { page = <ExamPage key={key + c} courseId={id} attemptId={c} markerId={d} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/a/${c}` }
+    else if (b === 't') { page = <TopicPage key={key + c} courseId={id} topicId={c} />; pageKey = `c/${id}/t/${c}` }
+    else if (b === 'f') { page = <Viewer key={key + c} courseId={id} fileId={c} />; pageKey = `c/${id}/f/${c}` }
+    else if (b === 'split') { page = <SplitEditor key={key + c} courseId={id} fileId={c} />; pageKey = `c/${id}/split/${c}` }
+    else if (b === 'quiz' && c) { page = <QuizPage key={key + c} courseId={id} quizId={c} />; pageKey = `c/${id}/quiz/${c}` }
+    else if (b === 'search') { page = <Search key={key + id} courseId={id} />; pageKey = `c/${id}/search` }
+    else if (b === 'sheet') { page = <FormulaSheet key={key + id} courseId={id} />; pageKey = `c/${id}/sheet` }
+    else { page = <Course key={key + id} courseId={id} tab={b ?? ''} />; pageKey = `c/${id}` }
   }
-  return <><PageRefs route={route}>{page}{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><Update /><StorageNote /><TooltipHost /></>
+  return <><PageRefs route={route}><div key={key + ':' + pageKey} className="page-enter">{page}</div>{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {
