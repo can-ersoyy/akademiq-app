@@ -82,7 +82,7 @@ test('aka keeps its size, on both sides', async ({ page }) => {
   near(c.x, b.x); near(c.y, b.y); near(c.width, b.width); near(c.height, b.height)
   // On the left it is the same window, resized at its other side.
   await panel.getByRole('button', { name: 'Close' }).click()
-  await bubble.focus(); await page.keyboard.press('ArrowLeft')
+  await bubble.focus(); await page.keyboard.press('Home')
   await bubble.click()
   const d = await box(panel)
   near(d.x, 14); near(d.width, b.width)

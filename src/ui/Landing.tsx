@@ -1,3 +1,4 @@
+import { AkaMark } from './AkaMark'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { outline } from '../pen/ink'
 import type { Stroke } from '../lib/types'
@@ -115,7 +116,7 @@ export function Landing({ onStart, onSignIn }: { onStart: () => void; onSignIn?:
 
     <section className="lp-aka"><div className="lp-say"><h2>Stuck? Ask aka.</h2><p>aka is the helper in every course. It knows the problem in front of you, reads your handwriting, and remembers what you find hard. You decide how much it gives away.</p></div>
       <div className="lp-chat"><div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(AKA) as (keyof typeof AKA)[]).map(m => <Button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}>{m}</Button>)}</div>
-        <div className="msg mine"><p>Where is my mistake?</p></div><div className="msg" key={mode} aria-live="polite"><b className="aka-name">aka</b><Rich text={AKA[mode]} /></div></div></section>
+        <div className="msg mine"><p>Where is my mistake?</p></div><div className="msg" key={mode} aria-live="polite"><b className="aka-name"><AkaMark size={30} />aka</b><Rich text={AKA[mode]} /></div></div></section>
 
     <section className="lp-way"><div className="lp-say"><h2>Read it your way</h2><p>Translate a course into 15 languages, with every formula left as it is. Choose a look that suits the hour: this page changes with it.</p></div>
       <div className="lp-lesson" lang={TASK[lang][0]}><div className="lp-tongues" role="radiogroup" aria-label="Language">{Object.keys(TASK).map(l => <Button key={l} role="radio" aria-checked={lang === l} lang={TASK[l][0]} onClick={() => setLang(l)}>{l}</Button>)}</div><div className="lp-text"><Rich text={TASK[lang][1]} /></div></div>

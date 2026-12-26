@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useContext, useLayoutEffect, useRef, useState, type ReactNode, useSyncExternalStore } from 'react'
 import { localState, onLocal, route, type By } from '../lib/local'
 import { Which } from './Which'
 import * as db from '../lib/db'
@@ -8,9 +8,10 @@ import { drawTerm, explain, forget, knownTerm, locate, MOST, wholeWords, type Pi
 import { forgetSimpler, knownSimpler, PASSAGE, simplify } from '../lib/simpler'
 import type { TermRec } from '../lib/types'
 import { openChat } from '../lib/chat'
-import { Rich } from './bits'
+import { Citing, Rich } from './bits'
 import { useLive } from './hooks'
 import { Content } from './Reader'
+import { AkaMark } from './AkaMark'
 import { Rework } from './Rework'
 import { WebSearch } from './WebSearch'
 import { seen } from '../lib/passage'
@@ -56,6 +57,8 @@ export function Explain({ place, where, edit, children }: { place: string; where
   const terms = useLive(async () => (await db.list('term', where.courseId)).filter(t => t.place.startsWith(place + '#')), ['term'], [place, where.courseId])
   const shown = open && 'id' in open ? terms?.find(t => t.id === open.id) : undefined
 
+  // The text is drawn anew when its pages become links, and then the terms have to be marked again.
+  useContext(Citing)
   // Only touches the text when something is missing or too much, because it would end a running selection.
   useLayoutEffect(() => {
     if (!el.current || !terms) return
@@ -170,9 +173,9 @@ export function Explain({ place, where, edit, children }: { place: string; where
   // The choice of the drawing is below the explanation, so it is brought into sight.
   useEffect(() => { if (mineDraw) card.current?.querySelector('.draw')?.scrollIntoView({ block: 'nearest' }) }, [mineDraw])
   const long = !!pick && pick.p.quote.length > MOST
-  return <div className="explain" ref={el} onClick={e => { tap(e.target) }} onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && tap(e.target)) e.preventDefault() }}>
+  return <div className="explain" data-place={place} ref={el} onClick={e => { tap(e.target) }} onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && tap(e.target)) e.preventDefault() }}>
     {children}
-    {pick && !open && !fixing && !web && <div className="explain-pick" style={under(pick.box, edit ? 460 : 390, 60)}><button className="explain-button" disabled={long} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button><button className="mid" disabled={pick.p.quote.length > PASSAGE} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go(true) }}>{pick.p.quote.length > PASSAGE ? 'Select less text' : 'Simpler words'}</button>{edit && pick.p.quote.length <= PASSAGE && <button className="mid" title="Have the AI repair or rewrite only this passage" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); setFixing({ target: edit, selected: pick.p.term, before: pick.before, box: pick.box }); setPick(null); getSelection()?.removeAllRanges() }}>Fix</button>}{!long && <button type="button" className="mid" title="Search the web, without AI" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); void search(pick.p.term, pick.box) }}>Web</button>}{!long && <button className="ask-aka" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); const t = pick.p.term; setPick(null); getSelection()?.removeAllRanges(); openChat(t) }}>Ask aka</button>}</div>}
+    {pick && !open && !fixing && !web && <div className="explain-pick" style={under(pick.box, edit ? 490 : 420, 60)}><button className="explain-button" disabled={long} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go() }}><Icon name="bulb" size={18} />{long ? 'Select less text' : 'Explain'}</button><button className="mid" disabled={pick.p.quote.length > PASSAGE} onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); go(true) }}>{pick.p.quote.length > PASSAGE ? 'Select less text' : 'Simpler words'}</button>{edit && pick.p.quote.length <= PASSAGE && <button className="mid" title="Have the AI repair or rewrite only this passage" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); setFixing({ target: edit, selected: pick.p.term, before: pick.before, box: pick.box }); setPick(null); getSelection()?.removeAllRanges() }}>Fix</button>}{!long && <button type="button" className="mid" title="Search the web, without AI" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); void search(pick.p.term, pick.box) }}>Web</button>}{!long && <button className="ask-aka" onPointerDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); const t = pick.p.term; setPick(null); getSelection()?.removeAllRanges(); openChat(t) }}><AkaMark size={20} />Ask aka</button>}</div>}
     {fixing && <Rework {...fixing} style={beside(fixing.box, 460, 480)} onClose={() => setFixing(null)} />}
     {web && <WebSearch query={web.query} lang={web.lang} style={beside(web.box, 460, 560)} onClose={() => setWeb(null)} />}
     {open && box && <Resizable ref={card} min={{ width: 260, height: 140 }} place={turn} className={'explain-card' + (tall ? ' drawn' : '')} role="dialog" aria-label={`Explanation of ${open.term}`} style={beside(box, tall ? 460 : 360, tall ? 480 : 300)} onClick={e => e.stopPropagation()}>

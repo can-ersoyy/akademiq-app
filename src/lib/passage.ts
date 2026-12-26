@@ -109,6 +109,9 @@ export function replacePassage(source: string, p: Passage, by: string): string |
   return source.slice(0, at) + by + source.slice(at + p.text.length)
 }
 
+/** Where the formulas of a text begin and end. */
+export const mathsIn = (text: string): [number, number][] => [...text.matchAll(maths())].map(m => [m.index, m.index + m[0].length])
+
 /** What is wrong with the formulas of a text, in the words of the program that draws them. */
 export function brokenMaths(text: string): string[] {
   const out: string[] = []
@@ -119,7 +122,8 @@ export function brokenMaths(text: string): string[] {
   }).replace(/`[^`\n]*`/g, ' ')
   const stray = /\\[a-zA-Z]{2,}/.exec(rest)
   if (stray) out.push(`${stray[0]} stands outside of $ signs`)
-  if ((rest.match(/(?<!\\)\$/g)?.length ?? 0) % 2) out.push('a $ sign has no partner')
+  if (/(?<!\\)\$\$/.test(rest)) out.push('a $$ sign has no partner')
+  else if ((rest.match(/(?<!\\)\$/g)?.length ?? 0) % 2) out.push('a $ sign has no partner')
   return [...new Set(out)].slice(0, 6)
 }
 

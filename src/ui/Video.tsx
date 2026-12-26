@@ -27,5 +27,5 @@ type Source2 = Topic['sources'][number]
 /** Where the text of a topic comes from: pages, or the place in a video. */
 export function Places({ topic, files }: { topic: Topic; files: FileRec[] }) {
   const list = topic.sources.flatMap(s => { const file = files.find(f => f.id === s.fileId); return file ? [{ s, file }] : [] })
-  return <>{list.map(({ s, file }, i) => <span key={i}>{i > 0 && '; '}{isVideoNotes(file) ? <VideoPlace file={file} source={s} /> : `${pretty(file.name)}, pages ${s.from} to ${s.to}`}</span>)}</>
+  return <>{list.map(({ s, file }, i) => <span key={i}>{i > 0 && '; '}{isVideoNotes(file) ? <VideoPlace file={file} source={s} /> : <Rich inline cites text={`${pretty(file.name)}, pages ${s.from} to ${s.to}`} />}</span>)}</>
 }

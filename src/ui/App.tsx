@@ -19,6 +19,7 @@ import { BookCourse, LinkCourse, TopicCourse } from './Create'
 import { Lab } from './Lab'
 import { NewCourse } from './NewCourse'
 import { Receive } from './Receive'
+import { PageRefs } from './PageRefs'
 import { Search } from './Search'
 import { FormulaSheet } from './FormulaSheet'
 import { StorageNote } from './Saved'
@@ -112,7 +113,7 @@ export function App() {
     else if (b === 'sheet') page = <FormulaSheet key={key + id} courseId={id} />
     else page = <Course key={key + id} courseId={id} tab={b ?? ''} />
   }
-  return <>{page}{studying && <Aka key={key} route={route} />}{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /><TooltipHost /></>
+  return <><PageRefs route={route}>{page}{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {

@@ -1,5 +1,6 @@
 import { stayAwake } from './awake'
 import { ApiError, backend } from './backend'
+import { askHealed } from './heal'
 import * as db from './db'
 import { isPractice, problemsOf, pretty, type Problem } from './course'
 import { pdfOf } from './pdf'
@@ -599,7 +600,7 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
     const done = chapter, finished = done?.sections.filter(s => !done.missing.includes(s.kind)) ?? [], only = done && finished.length ? done.missing.map(p => p.toUpperCase()) : undefined
     const more = only ? `\n\nALREADY WRITTEN:\n${finished.map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n').replace(/ \[\d+(?:, \d+)*\]/g, base === 'web' ? '' : '$&').slice(0, 40_000)}` : ''
     // What the first request brought is kept, also if the second one does not get through.
-    const r = await still(course.id).then(() => backend.ai({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only, model: how?.model }, shots)).catch(async e => { if (!again) await keep(); throw e })
+    const r = await still(course.id).then(() => askHealed({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only, model: how?.model }, shots)).catch(async e => { if (!again) await keep(); throw e })
     const next = joinLesson(done && { ...done }, r.text, !!r.cut)
     if (!next) { if (done) break; throw new Error('unreadable lesson') }
     // Only what is new has citations that still need their numbers.
@@ -686,7 +687,7 @@ async function writeLong(course: CourseRec, topic: Topic, files: FileRec[], dept
     const plan = d.parts.map((p, i) => `${i + 1}. ${p.title}: ${p.about}${i < n ? ' (written)' : i === n ? ' <- WRITE THIS PART NOW' : ' (comes later)'}`)
     const own = part.pages.length ? ['TEXT OF THE PAGES OF THIS PART:', ...part.pages.map(p => `#${p} ${pages[p - 1]?.text ?? ''}`)].join('\n').slice(0, 70_000) : ''
     const read = done.join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(/ \[\d+(?:, \d+)*\](?!\()/g, d.web.length ? '' : '$&').slice(-24_000)
-    const request = (found: typeof web) => backend.ai({ ...ask, stage: more ? 'more' : 'part', pages: part.pages.length || undefined, web: found.length > 0 && base !== 'web', labels: pics.labels,
+    const request = (found: typeof web) => askHealed({ ...ask, stage: more ? 'more' : 'part', pages: part.pages.length || undefined, web: found.length > 0 && base !== 'web', labels: pics.labels,
       context: [...head, '', 'PLAN OF THE CHAPTER:', ...plan, '', own, ...(found.length ? ['', 'SOURCES:', ...found.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}\n`)] : base === 'web' ? ['No sources were found. Use well-established textbook knowledge only.'] : []), ...(more ? ['', 'TEXT OF THIS PART SO FAR:', part.text!] : read ? ['', 'WRITTEN SO FAR:', read] : [])].join('\n') }, pics.shots)
     await still(course.id)
     let used = web
@@ -709,7 +710,7 @@ async function writeLong(course: CourseRec, topic: Topic, files: FileRec[], dept
   const ready = have.sections.filter(s => !have.missing.includes(s.kind)).map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n')
   const context = [...head, 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...titlesOf(topic, files), '', 'ALREADY WRITTEN:', ready.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '').replace(/ \[\d+(?:, \d+)*\](?!\()/g, d.web.length ? '' : '$&').slice(0, 130_000)].join('\n')
   await still(course.id)
-  const r = await backend.ai({ ...ask, context, labels: [], only: have.missing.map(p => p.toUpperCase()) }, []), next = joinLesson({ ...have }, r.text, !!r.cut)
+  const r = await askHealed({ ...ask, context, labels: [], only: have.missing.map(p => p.toUpperCase()) }, []), next = joinLesson({ ...have }, r.text, !!r.cut)
   if (!next) throw new Error('unreadable lesson')
   // Pages were not sent along here, so nothing in this answer can point to a figure or a source.
   next.sections = next.sections.map(s => (s.kind === 'explanation' ? { ...s, text } : { ...s, text: cite([s], []).sections[0].text.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '') }))
@@ -724,7 +725,7 @@ export async function addExtras(course: CourseRec, topic: Topic): Promise<number
   if (!old) return 0
   let n = 0
   const context = old.sections.map(s => `SECTION ${s.kind.toUpperCase()}\n${paragraphs(s.text).map(p => `[${++n}] ${p}`).join('\n\n')}`).join('\n\n')
-  const r = await backend.ai({ mode: 'extras', lang: course.lang, title: topic.title, context, labels: [] }, [])
+  const r = await askHealed({ mode: 'extras', lang: course.lang, title: topic.title, context, labels: [] }, [])
   let added = 0
   await db.update('lesson', id, l => { if (!l || l.at !== old.at) return l!; const x = insertAfter(l.sections, r.text); added = x.added; return { ...l, sections: x.sections, extras: true } })
   syncSoon()
@@ -793,7 +794,7 @@ async function typesetChunk(course: CourseRec, file: FileRec, solution: FileRec 
   const next = (p: Problem) => file.markers[p.index + 1], head = (m: { label: string; title: string }) => `"${`${m.label} ${m.title}`.trim()}"`
   const context = problems.map((p, i) => `PROBLEM ${CODE + i} is ${p.index < 0 ? 'the whole sheet' : `only the one that is printed as ${head(p.marker)}`}, on sheet page ${regionPages(file, p.index).join(', ')}${p.index >= 0 && next(p) && !next(p).skip ? `. It ends where ${head(next(p))} begins` : ''}.`).join('\n')
   await still(course.id)
-  const r = await backend.ai({ mode: 'typeset', lang: course.lang, title: pretty(file.name), context, hasSolution: images.length > inSheet, labels }, shots)
+  const r = await askHealed({ mode: 'typeset', lang: course.lang, title: pretty(file.name), context, hasSolution: images.length > inSheet, labels }, shots)
   const done = readTypeset(r.text, r.cut)
   if (!done.size) throw new Error('nothing transcribed')
   const doc = await textOf(file.sha, file.part?.from, file.part?.to)

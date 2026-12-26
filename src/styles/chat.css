@@ -32,6 +32,7 @@
   background: var(--ink);
   color: var(--on-ink);
   border-color: var(--ink);
+  --aka-face: var(--ink);
 }
 .explain-pick .mid {
   min-width: 0;
@@ -172,7 +173,7 @@
     white-space: nowrap;
   }
   /* Five buttons need the room of the sign. */
-  .explain-pick .explain-button svg {
+  .explain-pick svg {
     display: none;
   }
 }
@@ -300,17 +301,18 @@
   border-radius: 50% 50% 50% 14px;
   background: var(--fill);
   color: var(--on-fill);
+  --aka-face: var(--fill);
+  display: grid;
+  place-items: center;
+  cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  font-weight: 700;
-  font-size: 1.12rem;
-  letter-spacing: -0.03em;
   box-shadow: var(--e2);
   transition: scale 0.14s var(--ease);
 }
-.aka[style*="right"] {
+.aka.right {
   border-radius: 50% 50% 14px 50%;
 }
 .aka.held {
@@ -328,7 +330,26 @@
   background: var(--red-fill);
   border: 2.5px solid var(--desk);
 }
-.aka.busy span {
+.aka-mark {
+  flex: none;
+  display: block;
+}
+.aka-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 5.5s infinite;
+}
+@keyframes blink {
+  0%,
+  95%,
+  100% {
+    transform: none;
+  }
+  97.5% {
+    transform: scaleY(0.1);
+  }
+}
+.aka.busy .aka-mark {
   animation: think 1s ease-in-out infinite alternate;
 }
 @keyframes think {
@@ -339,9 +360,11 @@
 .aka-panel {
   position: fixed;
   z-index: 18;
-  bottom: 14px;
+  /* A keyboard on the screen covers what is below it. */
+  bottom: calc(14px + var(--keys, 0px));
   width: min(420px, calc(100vw - 28px));
   height: min(680px, calc(100dvh - 84px));
+  max-height: calc(100dvh - 28px - var(--keys, 0px));
   display: flex;
   flex-direction: column;
   background: var(--paper);
@@ -362,6 +385,13 @@
   padding: 0.2rem 0.3rem 0.2rem 1rem;
   flex: none;
   border-bottom: 1px solid var(--rule);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.aka-panel > header:active {
+  cursor: grabbing;
 }
 .aka-panel > header > .fine {
   overflow: hidden;
@@ -369,13 +399,19 @@
   white-space: nowrap;
 }
 .aka-name {
+  --aka-face: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
   font-size: 1.3rem;
   letter-spacing: -0.03em;
   color: var(--blue);
 }
 .aka-list {
   flex: 1;
-  min-height: 0;
+  /* However much stands below, the conversation stays readable. */
+  min-height: min(6rem, 30%);
   overflow: auto;
   overscroll-behavior: contain;
   position: relative;
@@ -415,13 +451,17 @@
   color: var(--soft);
   font-size: 0.9rem;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  max-height: 7.5rem;
+  overflow: auto;
+}
+/* Long words, formulas, tables and code of an answer never make the window wider. */
+.msg :is(.content, .rich, .explain > *) {
+  min-width: 0;
+  max-width: 100%;
 }
 .msg .content {
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .aka-start {
   display: grid;
@@ -459,8 +499,13 @@
   animation-delay: 0.4s;
 }
 .aka-panel > footer {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   display: grid;
+  /* One column that may be narrower than its content, or a long quote would push everything out of the window. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   padding: 0.6rem 0.8rem 0.5rem;
   border-top: 1px solid var(--rule);
@@ -506,19 +551,21 @@
 }
 .aka-quote {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.3rem;
   border-left: 3px solid var(--blue);
   padding-left: 0.7rem;
   font-size: 0.92rem;
   color: var(--soft);
 }
-.aka-quote span {
+.aka-quote > div {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-height: min(7rem, 20dvh);
+  padding-block: 0.3rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
 }
 .aka-quote .icon {
   flex: none;
@@ -594,7 +641,7 @@
     animation: rise 0.2s ease-out;
   }
   .aka-panel > header {
-    touch-action: none;
+    cursor: auto;
   }
   .aka-panel > footer {
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
@@ -603,15 +650,17 @@
 .aka-button {
   position: relative;
   flex: none;
+  --aka-face: var(--paper);
+  display: inline-grid;
+  place-items: center;
   min-width: 48px;
   margin-right: 0.35rem;
-  padding: 0.45rem 0.6rem;
+  padding: 0.2rem 0.6rem;
   border-color: var(--blue);
   color: var(--blue);
-  font-weight: 700;
-  letter-spacing: -0.03em;
 }
 .aka-button[aria-expanded="true"] {
+  --aka-face: var(--fill);
   background: var(--fill);
   border-color: var(--fill);
   color: var(--on-fill);
@@ -627,7 +676,7 @@
   background: var(--red-fill);
   border: 2.5px solid var(--paper);
 }
-.aka-button.busy span {
+.aka-button.busy .aka-mark {
   animation: think 1s ease-in-out infinite alternate;
 }
 .aka-more {

@@ -1,4 +1,5 @@
 import { backend } from './backend'
+import { askLocalHealed } from './heal'
 import { whole } from './drawing'
 import { askLocal } from './local'
 import type { DraftTopic } from './parse'
@@ -85,7 +86,7 @@ Write clear, short sentences in your own words. Write formulas in LaTeX between 
   let model = ''
   for (const [i, [kind, ask, max]] of PARTS.entries()) {
     step(`Writing “${topic.title}”, part ${i + 1} of ${PARTS.length + 1}`)
-    const r = await askLocal(system, ask, max), t = tidy(r.text)
+    const r = await askLocalHealed(system, ask, max), t = tidy(r.text)
     model = r.model
     if (t.length > 40) sections.push({ kind, text: t })
   }

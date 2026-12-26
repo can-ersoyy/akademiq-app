@@ -1,4 +1,5 @@
-import { ApiError, backend } from './backend'
+import { ApiError } from './backend'
+import { askHealed } from './heal'
 import * as db from './db'
 import type { DocText, TextLine } from './split'
 import type { FileRec } from './types'
@@ -64,7 +65,7 @@ export async function watch(v: VideoInfo, lang: string, say: (done: number, all:
     say(i, pieces.length)
     for (let tries = 0; !have[p.from]; tries++) {
       try {
-        const r = await backend.ai({ mode: 'watch', lang, title: v.title, labels: [], video: { id: v.id, ...p } }, []), parts = readNotes(r.text ?? '', p.from, p.to)
+        const r = await askHealed({ mode: 'watch', lang, title: v.title, labels: [], video: { id: v.id, ...p } }, []), parts = readNotes(r.text ?? '', p.from, p.to)
         if (!parts.length) throw new Error('nonotes')
         have[p.from] = parts
         await db.setMeta(keyOf(v), have)

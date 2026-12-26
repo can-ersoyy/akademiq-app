@@ -19,6 +19,9 @@ import { answerLang } from '../lib/translate'
 import { modelName } from './Which'
 import { Button, Check, DIALOG, Icon, IconButton } from './kit'
 import { Resizable } from './Resizable'
+import { AkaMark } from './AkaMark'
+import { Rich } from './bits'
+import { nudged, readSeat, seatAt, seatStyle, type Seat } from '../lib/seat'
 
 const IDEAS: Record<Spot['kind'], string[]> = {
   course: ['What should I do next?', 'Where am I weak in this course?', 'Quiz me on what I have done so far'],
@@ -27,16 +30,15 @@ const IDEAS: Record<Spot['kind'], string[]> = {
   file: ['Explain this page', 'What is important here?', 'Summarise this in 3 points'],
   exam: ['Where did I lose the most points?', 'What should I practise now?'],
 }
-interface Seat { right: boolean; /** From 0, top, to 1, bottom. */ y: number }
 const inBar = (spot: Spot) => ['problem', 'file', 'exam'].includes(spot.kind)
 const seatKey = (spot: Spot) => `akademiq-aka-${inBar(spot) ? 'desk' : 'page'}`
 /** On the desk it starts on the left, because most hands write on the right. */
-const seatOf = (spot: Spot): Seat => { try { const s = JSON.parse(localStorage.getItem(seatKey(spot)) ?? '') as Seat; if (typeof s.y === 'number') return s } catch { /* not moved yet */ } return seatKey(spot).endsWith('desk') ? { right: false, y: 0.8 } : { right: true, y: 0.94 } }
+const seatOf = (spot: Spot): Seat => { try { const s = readSeat(localStorage.getItem(seatKey(spot)), innerHeight); if (s) return s } catch { /* private mode */ } return { x: inBar(spot) ? 0 : 1, y: 1 } }
 
 /** Opens and closes the chat from the bar of a page with paper. A bubble there would lie on what is written. */
 export function AkaButton({ courseId }: { courseId: string }) {
   const s = useSyncExternalStore(onChat, chatState), busy = s.busy.includes(courseId), fresh = s.fresh.includes(courseId)
-  return <button className={'aka-button' + (busy ? ' busy' : '') + (fresh ? ' fresh' : '')} aria-expanded={s.open} title="Ask aka" aria-label={`Ask aka, your helper for this course${busy ? '. It is thinking' : fresh ? '. There is an answer' : ''}`} onClick={() => (s.open ? closeChat() : openChat())}><span>aka</span></button>
+  return <button className={'aka-button' + (busy ? ' busy' : '') + (fresh ? ' fresh' : '')} aria-expanded={s.open} title="Ask aka" aria-label={`Ask aka, your helper for this course${busy ? '. It is thinking' : fresh ? '. There is an answer' : ''}`} onClick={() => (s.open ? closeChat() : openChat())}><AkaMark size={28} /></button>
 }
 
 /** aka, the helper of a course: a bubble that can be moved, and the chat behind it. */
@@ -44,25 +46,26 @@ export function Aka({ route }: { route: string }) {
   const at = spotOf(route), courseId = at?.courseId ?? '', spot = at?.spot ?? { kind: 'course' as const }
   const s = useSyncExternalStore(onChat, chatState)
   const ok = useLive(async () => { const c = courseId ? await db.get('course', courseId) : undefined; return !!c && !c.deleted && allowed(spot, spot.kind === 'exam' ? await db.get('attempt', spot.attemptId) : undefined) ? route : '' }, ['course', 'attempt'], [route])
-  const [seat, setSeat] = useState(() => seatOf(spot)), [drag, setDrag] = useState<{ x: number; y: number } | null>(null), from = useRef<{ x: number; y: number; moved: boolean } | null>(null), moved = useRef(false), key = seatKey(spot)
+  const [seat, setSeat] = useState(() => seatOf(spot)), [held, setHeld] = useState(false), from = useRef<{ x: number; y: number; /** Where in the bubble it is held. */ dx: number; dy: number; moved: boolean } | null>(null), moved = useRef(false), key = seatKey(spot)
   useEffect(() => setSeat(seatOf(spot)), [key])
   useEffect(() => { if (s.open && courseId) seen(courseId) }, [s.open, courseId])
-  // On pages with paper it is a button in the bar. Elsewhere it stays in the lower half, and the page gets room at its end, so that everything can be moved out from under it.
-  const bar = inBar(spot), top = `clamp(50dvh, calc(${seat.y * 100}dvh - 29px), calc(100dvh - 72px))`, bubble = !!at && ok === route && !s.open && !bar
-  useEffect(() => { if (!bubble) return; const r = document.documentElement; r.style.setProperty('--aka-room', `calc(100dvh - ${top} + 14px)`); return () => { r.style.removeProperty('--aka-room') } }, [bubble, top])
+  // On pages with paper it is a button in the bar. Elsewhere it stays wherever it was put. In the lower half, the page gets room at its end, so that everything can be moved out from under it.
+  const bar = inBar(spot), at0 = seatStyle(seat), bubble = !!at && ok === route && !s.open && !bar, low = seat.y >= 0.5
+  useEffect(() => { if (!bubble || !low) return; const r = document.documentElement; r.style.setProperty('--aka-room', `calc(100dvh - ${at0.top} + 14px)`); return () => { r.style.removeProperty('--aka-room') } }, [bubble, low, at0.top])
   // Waits for the answer to this address, so that it never shows up for a moment in an exam.
   if (!at || ok !== route) return null
-  const move = (e: React.PointerEvent) => { const f = from.current; if (!f) return; if (!f.moved && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 8) return; f.moved = true; setDrag({ x: e.clientX, y: e.clientY }) }
   const place = (n: Seat) => { setSeat(n); try { localStorage.setItem(key, JSON.stringify(n)) } catch { /* private mode */ } }
-  const end = (e: React.PointerEvent) => { const f = from.current; from.current = null; setDrag(null); moved.current = !!f?.moved; if (f?.moved) place({ right: e.clientX > innerWidth / 2, y: Math.min(0.96, Math.max(0.5, e.clientY / innerHeight)) }) }
-  const busy = s.busy.includes(courseId), fresh = s.fresh.includes(courseId)
-  if (s.open) return <Panel key={courseId} courseId={courseId} spot={spot} right={seat.right} onSide={bar ? () => place({ ...seat, right: !seat.right }) : undefined} />
+  const under = (e: React.PointerEvent, f: { dx: number; dy: number }) => seatAt(e.clientX - f.dx, e.clientY - f.dy, { width: document.documentElement.clientWidth, height: innerHeight })
+  const move = (e: React.PointerEvent) => { const f = from.current; if (!f || (!f.moved && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 8)) return; f.moved = true; setHeld(true); setSeat(under(e, f)) }
+  const end = (e: React.PointerEvent) => { const f = from.current; from.current = null; setHeld(false); moved.current = !!f?.moved; if (f?.moved) place(under(e, f)) }
+  const busy = s.busy.includes(courseId), fresh = s.fresh.includes(courseId), right = seat.x >= 0.5
+  if (s.open) return <Panel key={courseId} courseId={courseId} spot={spot} right={right} onSide={bar ? () => place({ ...seat, x: right ? 0 : 1 }) : undefined} />
   if (bar) return null
-  return <button className={'aka' + (busy ? ' busy' : '') + (fresh ? ' fresh' : '') + (drag ? ' held' : '')} aria-label={`Ask aka, your helper for this course${busy ? '. It is thinking' : fresh ? '. There is an answer' : ''}`} title="Ask aka. Drag to move."
-    style={drag ? { left: drag.x - 29, top: drag.y - 29 } : { [seat.right ? 'right' : 'left']: 14, top }}
-    onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); from.current = { x: e.clientX, y: e.clientY, moved: false } }} onPointerMove={move} onPointerUp={end} onPointerCancel={() => { from.current = null; setDrag(null) }}
+  const STEPS: Record<string, [number, number]> = { ArrowUp: [0, -0.08], ArrowDown: [0, 0.08], ArrowLeft: [-0.08, 0], ArrowRight: [0.08, 0], Home: [-1, 0], End: [1, 0] }
+  return <button className={'aka' + (right ? ' right' : '') + (busy ? ' busy' : '') + (fresh ? ' fresh' : '') + (held ? ' held' : '')} aria-label={`Ask aka, your helper for this course${busy ? '. It is thinking' : fresh ? '. There is an answer' : ''}`} title="Ask aka. Drag to move." style={at0}
+    onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); const b = e.currentTarget.getBoundingClientRect(); from.current = { x: e.clientX, y: e.clientY, dx: e.clientX - b.left, dy: e.clientY - b.top, moved: false } }} onPointerMove={move} onPointerUp={end} onPointerCancel={() => { from.current = null; setHeld(false); setSeat(seatOf(spot)) }}
     onClick={() => { if (moved.current) moved.current = false; else openChat() }}
-    onKeyDown={e => { const d = e.key === 'ArrowUp' ? -0.08 : e.key === 'ArrowDown' ? 0.08 : 0; if (d) { e.preventDefault(); place({ ...seat, y: Math.min(0.96, Math.max(0.5, Math.max(0.5, seat.y) + d)) }) } else if (/^Arrow(Left|Right)$/.test(e.key)) place({ ...seat, right: e.key === 'ArrowRight' }) }}><span>aka</span></button>
+    onKeyDown={e => { const d = STEPS[e.key]; if (d) { e.preventDefault(); place(nudged(seat, ...d)) } }}><AkaMark size={42} /></button>
 }
 
 function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot; right: boolean; onSide?: () => void }) {
@@ -131,8 +134,8 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   // An answer needs a moment from the database to the screen. Only a question that stays without one can be asked again.
   useEffect(() => { if (!open) return; const t = setTimeout(() => setStuck(open), 900); return () => clearTimeout(t) }, [open])
   const can = backend.signedIn() || who === 'device', phone = innerWidth <= 600
-  return <Resizable as="aside" ref={box} min={{ width: 320, height: 420 }} place={right} remember="akademiq-aka-size" className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
-    <header {...swipe}><b className="aka-name">aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
+  return <Resizable as="aside" ref={box} min={{ width: 320, height: 420 }} place={right} handle=".aka-panel > header" remember="akademiq-aka-size" className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
+    <header {...(phone ? swipe : { title: 'Drag to move' })}><b className="aka-name"><AkaMark size={30} />aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
       {!side && messages.length > 0 && <IconButton label="New chat" icon="plus" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }} />}
       {onSide && !phone && <IconButton label={`Move to the ${right ? 'left' : 'right'}`} icon={right ? 'back' : 'next'} onClick={onSide} />}
       <IconButton label="Memory and earlier chats" icon="more" aria-pressed={!!side} onClick={() => setSide(side ? '' : 'memory')} /><IconButton label="Close" icon="close" onClick={closeChat} /></header>
@@ -148,7 +151,7 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
         <div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(MODES) as Mode[]).map(m => <Button key={m} role="radio" aria-checked={mode === m} title={MODES[m].about} onClick={() => void setMode(courseId, m)}>{MODES[m].name}</Button>)}</div>
         {mode !== 'direct' && <p className="fine">{MODES[mode].about}</p>}
         {can && messages.length > 0 && !busy && !out && !s.quote && !text && <div className="aka-more" role="group" aria-label="Questions you could ask">{IDEAS[spot.kind].slice(0, 3).map(t => <Button key={t} onClick={() => ask(t)}>{t}</Button>)}</div>}
-        {s.quote && <div className="aka-quote"><span>{s.quote}</span><IconButton label="Remove the quoted text" icon="close" size={16} onClick={dropQuote} /></div>}
+        {s.quote && <div className="aka-quote"><div tabIndex={0} role="group" aria-label="The text that the question is about"><Rich inline text={s.quote} /></div><IconButton label="Remove the quoted text" icon="close" size={16} onClick={dropQuote} /></div>}
         {can ? <form onSubmit={e => { e.preventDefault(); ask(text) }}><textarea ref={input} rows={1} maxLength={4000} aria-label="Your question" placeholder={s.quote ? 'What about it?' : 'Ask aka'} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !phone) { e.preventDefault(); ask(text) } }} />
           {canListen() || sp.size ? <button ref={mic} type="button" className={'icon' + (hearing ? ' on' : '')} aria-label={hearing ? 'Stop listening' : 'Say the question'} aria-pressed={hearing} title={onDevice && sp.size ? 'Heard by Whisper on this device' : 'Heard by the browser'} disabled={busy || writing} onClick={() => void talk()}><Icon name="mic" size={18} /></button> : null}
           <button className="main icon" aria-label="Send" disabled={busy || !text.trim()}><Icon name="up" /></button></form> : <p>Sign in to talk to aka.</p>}
@@ -165,8 +168,8 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   </Resizable>
 }
 function Message({ m, courseId, chatId, index }: { m: ChatMessage; courseId: string; chatId: string; index: number }) {
-  if (m.role === 'user') return <div className="msg mine">{m.quote && <blockquote>{m.quote}</blockquote>}<p>{m.text}</p></div>
-  return <div className="msg"><Explain place={`chat/${chatId}/${index}`} where={{ courseId, title: 'Chat' }} edit={{ kind: 'chat', id: chatId, msg: index, courseId, title: 'Chat' }}><Content text={m.text} images={[]} /></Explain><p className="fine">{m.saw?.length ? `Looked at: ${m.saw.join(', ')}. ` : ''}Can be wrong. {modelName(m.model ?? '')}</p></div>
+  if (m.role === 'user') return <div className="msg mine">{m.quote && <blockquote><Rich inline text={m.quote} /></blockquote>}<p>{m.text}</p></div>
+  return <div className="msg"><Explain place={`chat/${chatId}/${index}`} where={{ courseId, title: 'Chat' }} edit={{ kind: 'chat', id: chatId, msg: index, courseId, title: 'Chat' }}><Content text={m.text} images={[]} /></Explain><p className="fine">{!!m.saw?.length && <><Rich inline cites text={`Looked at: ${m.saw.join(', ')}.`} /> </>}Can be wrong. {modelName(m.model ?? '')}</p></div>
 }
 type Notes = Awaited<ReturnType<typeof db.get<'notes'>>>
 function Memory({ courseId, notes, chats, onOpen, onGone }: { courseId: string; notes: Notes; chats: Awaited<ReturnType<typeof chatsOf>>; onOpen: (id: string) => void; onGone: (id: string) => void }) {

@@ -1,7 +1,6 @@
-import { backend } from './backend'
+import { askHealed, askLocalHealed } from './heal'
 import * as db from './db'
 import { LIBRARIES, unsupported } from './libraries'
-import { askLocal } from './local'
 import { languageName } from './languages'
 import { newNotebook, isOwnNotebook, titleOf, topicsOf } from './notebooks'
 import type { Made } from './notebook'
@@ -79,7 +78,7 @@ export async function makeNotebook(course: CourseRec, topics: Topic[], wanted: W
   const colab = !!wanted.colab, material = materialFor(course, topics.map((topic, i) => ({ topic, lesson: lessons[i] })), files, wanted, by === 'device' ? 5000 : 90_000)
   for (let wrong: string[] = []; ;) {
     const context = (wrong.length ? `A FIRST TRY FAILED, because these modules do not exist here: ${wrong.join(', ')}. Write the notebook without them.\n\n` : '') + material
-    const r = by === 'device' ? { ...await askLocal(LOCAL(languageName(lang), colab, several), `${!several ? 'Topic' : wanted.whole ? 'Course' : 'Topics'}: ${title}\n${context}`, 1800), cut: false } : await backend.ai({ mode: 'notebook', lang, title, context, labels: [], ...(colab ? { colab } : {}), ...(several ? { several } : {}) }, []) as { text: string; model: string; cut: boolean }
+    const r = by === 'device' ? { ...await askLocalHealed(LOCAL(languageName(lang), colab, several), `${!several ? 'Topic' : wanted.whole ? 'Course' : 'Topics'}: ${title}\n${context}`, 1800), cut: false } : await askHealed({ mode: 'notebook', lang, title, context, labels: [], ...(colab ? { colab } : {}), ...(several ? { several } : {}) }, []) as { text: string; model: string; cut: boolean }
     const made = readMade(r.text, r.cut, colab)
     if (!made) throw new Error('no notebook')
     const bad = colab ? [] : unsupported(made.cells.filter(c => c.code).map(c => c.text))

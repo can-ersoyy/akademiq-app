@@ -47,3 +47,15 @@ export function readSize(text: string | null, min: Size): Partial<Size> {
   for (const k of ['width', 'height'] as const) { const n = o[k]; if (typeof n === 'number' && Number.isFinite(n) && n > 0) out[k] = Math.max(min[k], Math.round(n)) }
   return out
 }
+
+/** The window `from` after it was dragged as a whole. */
+export const moveBox = (from: { x: Span; y: Span }, dx: number, dy: number, room: Size): Required<Spans> => ({ x: fitSpan({ ...from.x, start: from.x.start + dx }, room.width), y: fitSpan({ ...from.y, start: from.y.start + dy }, room.height) })
+
+/** A size that was kept, and the place if the window was moved. */
+export interface Kept extends Partial<Size> { x?: number; y?: number }
+export function readBox(text: string | null, min: Size): Kept {
+  const size = readSize(text, min)
+  if (!size.width || !size.height) return size
+  const { x, y } = JSON.parse(text!) as { x?: unknown; y?: unknown }
+  return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? { ...size, x, y } : size
+}

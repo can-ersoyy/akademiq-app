@@ -1,9 +1,8 @@
-import { backend } from './backend'
+import { askHealed, askLocalHealed } from './heal'
 import { isPractice, PRACTICE, problemsOf, type Problem } from './course'
 import * as db from './db'
 import { newId } from '../pen/ink'
 import { readPractice, type PracticeProblem } from './parse'
-import { askLocal } from './local'
 import { answerLang } from './translate'
 import { languageName } from './languages'
 import { formula, onlyWords } from './visuals'
@@ -37,7 +36,7 @@ export async function writePractice(course: CourseRec, topic: Topic, how: Hardne
   const context = [`Number of problems: ${count}`, `Difficulty: ${HOW[how]}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, '',
     ...(lesson ? ['THE CHAPTER:', onlyWords(lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '')).slice(0, 90_000)] : []),
     ...(old.length ? ['', 'PROBLEMS THAT ALREADY EXIST:', ...old.map(t => `- ${t}`)] : [])].join('\n')
-  const r = await backend.ai({ mode: 'practice', lang: course.lang, title: topic.title, context, labels: [] }, [])
+  const r = await askHealed({ mode: 'practice', lang: course.lang, title: topic.title, context, labels: [] }, [])
   const made = readPractice(r.text, r.cut)
   if (!made.length) throw new Error('no problems')
   await keep(course, topic, made, String(r.model))
@@ -47,7 +46,7 @@ export async function writePractice(course: CourseRec, topic: Topic, how: Hardne
 export async function writePracticeLocal(course: CourseRec, topic: Topic, how: Hardness = 'mixed'): Promise<void> {
   const [lesson, files] = await Promise.all([db.get('lesson', `${course.id}/${topic.id}`), db.list('file', course.id)])
   const old = files.filter(f => f.topicId === topic.id && isPractice(f) && !f.deleted).flatMap(f => problemsOf(f).map(p => p.marker.title)).filter(Boolean).slice(0, 12)
-  const r = await askLocal(
+  const r = await askLocalHealed(
     `You write practice problems for a university student about one topic. Answer in ${languageName(answerLang(course))}. Answer with 2 problems in exactly this form:
 === PROBLEM 1 ===
 TITLE: 2 to 6 words

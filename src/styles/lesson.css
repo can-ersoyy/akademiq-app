@@ -558,3 +558,58 @@ body.print-export .print-pages {
 .box.deep > .box-in {
   padding-top: 0.8rem;
 }
+
+/* A slide or page that the text names, and the page itself. */
+.page-refs {
+  display: contents;
+}
+.page-ref {
+  padding: 0.05em 0.35em;
+  color: var(--blue);
+  background: var(--blue-soft);
+  border-radius: var(--r1);
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.page-ref:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dialog:has(.page-view) {
+  width: min(1080px, 100%);
+}
+.page-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+.page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.page-tools select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+}
+.page-tools > a {
+  margin-left: auto;
+}
+.page-sheet {
+  min-height: 8rem;
+}
+.page-sheet.busy canvas {
+  opacity: 0.55;
+}
+.page-sheet canvas {
+  display: block;
+  /* A slide fits on the screen as a whole. An upright page keeps a width in which it can be read, and scrolls. */
+  width: min(100%, max(34rem, (100dvh - 15rem) * var(--ratio, 1.4)));
+  height: auto;
+  margin-inline: auto;
+  border: var(--line);
+  transition: opacity 0.15s;
+}

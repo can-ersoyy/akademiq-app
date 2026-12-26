@@ -1,9 +1,9 @@
-import { backend } from './backend'
+import { askHealed, askLocalHealed } from './heal'
 import { pretty, isPractice, problemsOf } from './course'
 import * as db from './db'
 import { guessMinutes, paperOf } from './exam'
 import { languageName } from './languages'
-import { askLocal, type By } from './local'
+import type { By } from './local'
 import { keepMock, type MockPart } from './mock'
 import { shares } from './notebookai'
 import { readPractice } from './parse'
@@ -252,7 +252,7 @@ export async function analyse(course: CourseRec, by: By): Promise<Fingerprint> {
   const { files, topics, report } = await look(course.id)
   if (!report.exams.length) throw new Error('no exams')
   const asked = await askedOf(report, topics), lang = answerLang(course)
-  const r = by === 'device' ? { ...await askLocal(LOCAL_PRINT(languageName(lang)), `Course: ${course.title}\n${materialForPrint(course, report, topics, asked, 6000)}`, 700), cut: false } : await backend.ai({ mode: 'fingerprint', lang, title: course.title, context: materialForPrint(course, report, topics, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
+  const r = by === 'device' ? { ...await askLocalHealed(LOCAL_PRINT(languageName(lang)), `Course: ${course.title}\n${materialForPrint(course, report, topics, asked, 6000)}`, 700), cut: false } : await askHealed({ mode: 'fingerprint', lang, title: course.title, context: materialForPrint(course, report, topics, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
   const read = readFingerprint(r.text, !!r.cut, topics)
   if (!read) throw new Error('no fingerprint')
   const print: Fingerprint = { ...read, sig: sigOf(files), exams: report.exams.length, model: String(r.model), at: Date.now() }
@@ -280,13 +280,13 @@ export async function makeBoss(course: CourseRec, by: By, step: (label: string) 
     for (const [i, s] of slots.entries()) {
       step(`Writing problem ${i + 1} of ${slots.length}`)
       const near = asked.filter(a => a.topics.some(t => s.topics.some(x => x.id === t)))
-      const r = await askLocal(LOCAL_BOSS(languageName(course.lang)), `Course: ${course.title}\n${materialForBoss(course, [s], print, topics, new Map(), near.length ? near.slice(-2) : asked.slice(-2), 5000)}`, 900).catch(e => { failed = e; return null })
+      const r = await askLocalHealed(LOCAL_BOSS(languageName(course.lang)), `Course: ${course.title}\n${materialForBoss(course, [s], print, topics, new Map(), near.length ? near.slice(-2) : asked.slice(-2), 5000)}`, 900).catch(e => { failed = e; return null })
       if (r) add(readPractice(r.text, false).slice(0, 1), r.model, i)
     }
     if (failed && parts.length * 2 < slots.length) throw failed
   } else {
     const lessons = new Map((await Promise.all(topics.map(t => db.get('lesson', `${course.id}/${t.id}`)))).flatMap((l, i) => (l ? [[topics[i].id, l] as const] : [])))
-    const r = await backend.ai({ mode: 'practice', base: 'exam', lang: course.lang, title: course.title, context: materialForBoss(course, slots, print, topics, lessons, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
+    const r = await askHealed({ mode: 'practice', base: 'exam', lang: course.lang, title: course.title, context: materialForBoss(course, slots, print, topics, lessons, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
     add(readPractice(r.text, r.cut).slice(0, slots.length), String(r.model))
   }
   // Half an exam would only look like one.

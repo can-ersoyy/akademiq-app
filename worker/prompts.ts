@@ -6,7 +6,7 @@ import { DEPTHS } from '../src/lib/depth'
 import { colabPrompt, librariesPrompt } from '../src/lib/libraries'
 import type { Depth } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
 /** What is to be done with a selected passage. own: what the student writes. */
 export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
@@ -56,7 +56,7 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   own?: string }
 
 /** Tasks that write a course. Everything else is something that a person waits for. */
-export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'notebook', 'fingerprint', 'split', 'extras', 'translate', 'watch'])
+export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'notebook', 'fingerprint', 'split', 'repair', 'extras', 'translate', 'watch'])
 /** Everything that is sent for a task, in order. `room` is how much of the material fits, if the model takes less than usual. */
 export function piecesOf<T>(a: Ask, images: T[], room = WRITING.has(a.mode) ? 160_000 : a.mode === 'chat' ? 90_000 : 20_000, words = prompt(a)): ({ text: string } | { image: T })[] {
   const p: ({ text: string } | { image: T })[] = [{ text: words }, { text: `Title: ${a.title.slice(0, 300)}${a.points ? ` (${a.points} points in the original)` : ''}` }]
@@ -138,13 +138,16 @@ const STYLE: Record<string, string> = {
   If the student insists on the answer, say in one friendly sentence that this can be changed to "Direct" or "Guided" below the chat, and ask the next question. How the app works and what to do next, you simply answer.`,
 }
 
+/** The app turns "slide 12" into a link to that page. */
+const PLACE = (a: Ask) => (a.base === 'web' || a.base === 'video' || !(a.labels.length || a.pages) ? '' : `
+Where it helps to look at the original, name its ${a.base === 'book' || a.base === 'paper' ? 'page, like "page 12"' : 'slide, like "slide 12"'}, in the language of the text: for a definition, a derivation or a figure, not in every sentence. The number is the one in the brackets before the text of the page, never one with #. If the pages come from several files, add the name of the file from the brackets, like "${a.base === 'book' || a.base === 'paper' ? 'page' : 'slide'} 12 of Lecture 3".`)
 /** Where the content of a chapter comes from. */
 const BASIS = (a: Ask) => `${a.base === 'web' ? `The material contains sources marked S1, S2 and so on. They were found by a search, so some may not fit: ignore those. Rely on the fitting ones, and fill gaps with well-established textbook knowledge.
 After a statement that comes from a source, cite it like this: [S1]. Never cite a source for something it does not say. Do not state numbers, dates or names that you are not sure of. Write in your own words and match the level given in the material.`
 : `${a.base === 'book' ? 'Base it on the book pages below, with the same notation and terms as the book. Write in your own words: never copy whole sentences. Explain what the book passes over quickly'
 : a.base === 'paper' ? 'Base it on the pages of the research papers below, with their notation. Explain it so that a student can follow who is not from the field. Separate clearly what the authors show from what they only claim, and name limits and assumptions. Write in your own words. Explain what the paper takes for granted'
 : a.base === 'video' ? 'Base it on the notes of the video below, with the same notation and terms as the speaker. The times in the notes only say where something is in the video. Explain what the speaker passes over quickly'
-: 'Base it on the lecture pages below, with the same notation and terms as the lecturer. Explain what the slides only hint at'}: why something works, how the steps follow, when to use it.`} If you add something important that is not in the material, begin that paragraph with "${a.lang === 'de' ? 'Ergänzung:' : 'Extra:'}".`
+: 'Base it on the lecture pages below, with the same notation and terms as the lecturer. Explain what the slides only hint at'}: why something works, how the steps follow, when to use it.`} If you add something important that is not in the material, begin that paragraph with "${a.lang === 'de' ? 'Ergänzung:' : 'Extra:'}".${PLACE(a)}`
 const CITED = `The material also has SOURCES marked S1, S2 and so on, from open encyclopedias, textbooks and websites. Use them to go deeper than the pages: background, reasons, further examples, applications. Some may not fit: ignore those. The notation of the pages comes first.
 After a statement that comes from a source, cite it like this: [S1]. Never cite a source for something it does not say. Write in your own words, never copy sentences.`
 
@@ -260,6 +263,22 @@ What to do: ${REWORK[a.fix ?? 'again'] ?? REWORK.again}${a.fix !== 'own' && a.qu
 - The passage belongs to the text of a problem or its official solution. Never change the task, a number, a condition or a result, and add nothing that gives a solution away.` : ''}
 Keep the language of the passage, which usually is ${language}. ${MATHS}`
 
+  if (a.mode === 'repair') return `An AI wrote texts for a university course, and some of their formulas cannot be shown. Repair the LaTeX. ${SAFE}
+The material has numbered paragraphs. ERRORS is what the formula program says about a paragraph, TEXT is the paragraph itself.
+
+- Repair only what is broken: close brackets, environments and $ signs, correct wrong commands, and put LaTeX that stands outside of $ signs between them. The rules are those of KaTeX: use only commands that KaTeX knows.
+- Work out from the words around it what a broken formula was meant to say. Never change a word, a number, a result or the meaning, and solve or explain nothing.
+- Keep the language and the form of every paragraph: Markdown, line breaks, names at the start of a line like "Q:", "A)" or "TITLE:", references like [S1] and links or figures like ![...](fig:...).
+- A $ sign that means money is written as \\$.
+${MATHS}
+
+Answer with every paragraph in the same order and with the same number, without its errors, in exactly this form:
+=== 1 ===
+repaired paragraph 1
+=== 2 ===
+repaired paragraph 2
+=== END ===`
+
   if (a.mode === 'chat') return `You are aka, the personal helper for the course "${a.title}" in akademiq, a study app. You are an expert in its subject, and the material shows you the situation of this one student: the place in the course, the screen, the progress, the course itself and the conversation so far. ${SAFE}
 
 How you help:
@@ -271,6 +290,7 @@ ${STYLE[a.style ?? ''] ?? STYLE.direct}
 - Fit the explanation to what this student has done, finds hard and has asked before. Do not recite the progress or the memory.
 - If the student asks what to do next, choose from the progress and the open problems, and give one clear recommendation with a reason.
 - If something is not in the material, use well-established knowledge of the subject. If you are not sure, or the course text seems wrong, say so. Never invent pages, problems or results.
+- If the answer rests on a LECTURE PAGE of the material, name the file and the page, like "Lecture 3, slide 12". The student can click on it.
 - Other questions are fine too: answer them briefly.
 
 You can link to a topic or problem of the course by its short name from the material: [Kernels](T3) or [Exercise 2, problem 4](P12). Never show the short names themselves.

@@ -55,6 +55,8 @@
 | Courses written on the device: small steps, from Wikipedia | `src/lib/small.ts` |
 | Courses in other languages | `src/lib/translate.ts`, `languages.ts`, `src/ui/Languages.tsx`. Kept beside the originals, which never change |
 | aka, the chat of a course | `src/lib/tutor.ts` (what it knows), `chat.ts`, `src/ui/Chat.tsx`, mode `chat` in `worker/prompts.ts` |
+| Repairing LaTeX in answers of the AI before they are saved: checked by KaTeX, at most 3 more requests | `src/lib/heal.ts`, mode `repair` in `worker/prompts.ts` |
+| “Slide 7” in a text shows that page | `src/lib/pageref.ts` (finds the reference and its file), `src/ui/PageRefs.tsx` |
 | How long topics get, written part by part | `src/lib/depth.ts`, `writeLong` in `writer.ts`, `src/ui/Length.tsx` |
 | Websites and open textbooks as sources | `src/lib/web.ts`, `worker/sources.ts` |
 | Web search and the reader inside the app, without AI | `src/ui/WebSearch.tsx`, `src/lib/web.ts`, `websearch` in `worker/sources.ts` |

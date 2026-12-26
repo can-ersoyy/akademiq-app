@@ -1,9 +1,9 @@
-import { backend } from './backend'
+import { askHealed, askLocalHealed } from './heal'
 import { aiError } from './check'
 import { problemsOf } from './course'
 import * as db from './db'
 import { languageName } from './languages'
-import { askLocal, type By } from './local'
+import type { By } from './local'
 import { newId } from '../pen/ink'
 import { note } from './log'
 import { syncSoon } from './sync'
@@ -29,7 +29,14 @@ const subs = new Set<() => void>()
 export const chatState = () => now
 export const onChat = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 const set = (c: Partial<ChatState>) => { now = { ...now, ...c }; subs.forEach(f => f()) }
-export const openChat = (quote = '') => set({ open: true, quote: quote.replace(/\s+/g, ' ').trim().slice(0, 600) })
+/** Long passages are cut, but never inside of a formula. */
+export function shortQuote(text: string, most = 600): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (t.length <= most) return t
+  const s = t.slice(0, most - 2)
+  return `${(s.split('$').length % 2 ? s.replace(/\s+\S*$/, '') : s.slice(0, s.lastIndexOf('$'))).trimEnd() || s} …`
+}
+export const openChat = (quote = '') => set({ open: true, quote: shortQuote(quote) })
 export const closeChat = () => set({ open: false, quote: '' })
 export const dropQuote = () => set({ quote: '' })
 export const seen = (courseId: string) => { if (now.fresh.includes(courseId)) set({ fresh: now.fresh.filter(c => c !== courseId) }) }
@@ -50,10 +57,10 @@ export async function askTutor(o: { courseId: string; chatId: string; text?: str
     const k = await gather(course, o.spot, question, before, o.screen), lang = answerLang(course), notes = await db.get('notes', courseId)
     let answer: string, model: string
     if (o.by === 'device') {
-      const r = await askLocal(`You are aka, a friendly helper for the university course "${course.title}". Answer the question of the student in ${languageName(lang)} in at most 6 short sentences.${SMALL[notes?.mode ?? 'direct']} If you are not sure, say so. Write formulas in LaTeX between $ signs. No heading.\n\n${k.brief}`, `${before.slice(-2).map(m => `${m.role === 'user' ? 'Student' : 'You'}: ${m.text.slice(0, 300)}`).join('\n')}\nStudent: ${question.slice(0, 1200)}`, 500, undefined, 0)
+      const r = await askLocalHealed(`You are aka, a friendly helper for the university course "${course.title}". Answer the question of the student in ${languageName(lang)} in at most 6 short sentences.${SMALL[notes?.mode ?? 'direct']} If you are not sure, say so. Write formulas in LaTeX between $ signs. No heading.\n\n${k.brief}`, `${before.slice(-2).map(m => `${m.role === 'user' ? 'Student' : 'You'}: ${m.text.slice(0, 300)}`).join('\n')}\nStudent: ${question.slice(0, 1200)}`, 500, undefined, 0)
       answer = r.text; model = r.model
     } else {
-      const r = await backend.ai({ mode: 'chat', lang, title: course.title, context: k.context, question, style: notes?.mode ?? 'direct', memory: !notes?.off, labels: k.labels }, k.images)
+      const r = await askHealed({ mode: 'chat', lang, title: course.title, context: k.context, question, style: notes?.mode ?? 'direct', memory: !notes?.off, labels: k.labels }, k.images)
       answer = String(r.text); model = String(r.model)
     }
     const a = readAnswer(answer)
