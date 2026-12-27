@@ -148,7 +148,7 @@ export interface InkRec {
 }
 
 /** An answer written with the keyboard, in Markdown with LaTeX. The id is the key of the problem, see typed.ts. */
-export interface TypedRec { id: string; courseId: string; text: string; at: number }
+export interface TypedRec { id: string; courseId: string; text: string; at: number; /** Code written for the problem, its language, and what the last run of it printed. */ code?: string; codeLang?: string; codeOut?: string }
 
 export interface ProgressRec {
   id: string

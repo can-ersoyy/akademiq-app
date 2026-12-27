@@ -16,19 +16,29 @@ const HANDOUT = /(beiblatt|beiblaetter|anlage|attachment|appendix|notebook|helpe
 const NOTES = /(annotated|\bnotes?\b|notizen|mitschrift|anschrieb)/
 const INFO = /(ankuendigung|announcement|informations|\binfos?\b|organi[sz]ation|syllabus|formelsammlung|formula|tabelle|\btables?\b|cheat ?sheet|anmeldung|zeitplan|schedule|literatur)/
 
+const MARKDOWN = /(^readme(\.(md|markdown|txt))?|\.(md|markdown))$/i
+/** A README or other Markdown file: in programming courses, the task or its solution can be one. */
+export const isMarkdown = (name: string) => MARKDOWN.test(name)
+/** The file or one of its folders is named like a solution. */
+export const solutionPath = (path: string) => SOLUTION.test(norm(path))
+
 export const lectureFolder = (folder: string) => { const f = norm(folder); return LECTURE.test(f) && !EXERCISE.test(f) && !SOLUTION.test(f) && !EXAM.test(f) }
 
 export interface Guess { category: Category; sure: boolean }
 
 /** Sorts one file by its name first, then by its folders, nearest first. */
 export function classify(path: string, isPdf: boolean, look?: { landscape: boolean; text: string }): Guess {
-  const parts = path.split('/')
+  const parts = path.split('/'), file = parts[parts.length - 1]
   const name = norm(parts.pop()!.replace(/\.[a-z0-9]{1,5}$/i, ''))
   const folders = parts.reverse().map(norm)
 
   if (!isPdf) {
     const all = [name, ...folders].join(' | ')
     if (LECTURE.test(name) && !EXERCISE.test(name)) return { category: 'lecture', sure: true }
+    if (isMarkdown(file) && !LECTURE.test(name)) {
+      if (SOLUTION.test(all)) return { category: 'solution', sure: true }
+      if (EXERCISE.test(all) && !HANDOUT.test(all)) return { category: 'exercise', sure: true }
+    }
     if (EXERCISE.test(all) || HANDOUT.test(all)) return { category: 'supplement', sure: true }
     return { category: LECTURE.test(folders[0] ?? '') ? 'lecture' : 'other', sure: true }
   }
@@ -100,13 +110,16 @@ export function keyOf(name: string): Key {
 
 export interface Sheet { id: string; name: string; folder: string; category: Category }
 
+/** "README" says nothing about which sheet it is, so its folder speaks for it. */
+const telling = (f: { name: string; folder: string }) => (/^readme(\.[a-z]+)?$/i.test(f.name) && f.folder ? f.folder.split('/').pop()! : f.name)
+
 /** The sheet or exam that a solution, hint or handout most likely belongs to. */
 export function bestSheet(file: { name: string; folder: string }, sheets: Sheet[], role: Category): { id: string; score: number } | null {
-  const k = keyOf(file.name)
+  const k = keyOf(telling(file))
   let best: { id: string; score: number } | null = null
   let second = 0
   for (const s of sheets) {
-    const q = keyOf(s.name)
+    const q = keyOf(telling(s))
     let score = 0
     const shared = [...k.kinds].filter(x => q.kinds.has(x)).length
     if (shared) score += 6
@@ -131,7 +144,9 @@ export function bestSheet(file: { name: string; folder: string }, sheets: Sheet[
 /** For handouts without a telling name: the only sheet in the same folder, or in one above it. */
 export function sheetByFolder(folder: string, sheets: Sheet[]): string | null {
   for (let f = folder; f.includes('/') || f; f = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '') {
-    const here = sheets.filter(s => s.folder === f)
+    const all = sheets.filter(s => s.folder === f), papers = all.filter(s => !isMarkdown(s.name))
+    // A README next to a PDF sheet must not leave the handouts of that sheet without one.
+    const here = papers.length ? papers : all
     if (here.length) return here.length === 1 ? here[0].id : null
   }
   return null

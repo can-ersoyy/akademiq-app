@@ -1,6 +1,7 @@
 import type { FileRec, Marker, PageBand } from './types'
 import { matchMarker, slicesOf } from './split'
 import { pdfOf } from './pdf'
+import { solutionPath } from './classify'
 import type { PageSpec } from '../pen/surface'
 
 export const pretty = (name: string) => name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_+/g, ' ')
@@ -9,6 +10,17 @@ export const pretty = (name: string) => name.replace(/\.[a-z0-9]{1,5}$/i, '').re
 /** Practice problems that AI wrote. They have text instead of PDF pages. */
 export const PRACTICE = 'text/x-practice'
 export const isPractice = (f: FileRec) => f.mime === PRACTICE
+
+/** Plain text, like the README of a programming exercise. It has no pages either. */
+export const isText = (f: FileRec) => f.mime === 'text/plain'
+
+/** What a starter file is written in, by its ending. null: it does not say. */
+const STARTERS: Record<string, string | null> = { tla: 'TLA+', cfg: null, zig: 'Zig', py: 'Python', c: 'C', h: 'C', cpp: 'C++', java: 'Java', rs: 'Rust', ts: 'TypeScript', js: 'JavaScript', sql: 'SQL', hs: 'Haskell' }
+const endingOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? ''
+export const languageOfFile = (name: string) => STARTERS[endingOf(name)] ?? null
+/** Code that came with a sheet: its handouts and the code files next to it. Never a solution. */
+export const startersOf = (file: FileRec, files: FileRec[]) => files.filter(f => isText(f) && endingOf(f.name) in STARTERS && !f.deleted && !f.replacedBy && f.category !== 'solution' && !solutionPath(f.path)
+  && (f.forId === file.id || (!f.forId && !!file.folder && f.folder === file.folder && f.category !== 'note'))).sort((a, b) => a.name.localeCompare(b.name))
 
 export interface Problem { key: string; file: FileRec; marker: Marker; index: number }
 
@@ -42,7 +54,7 @@ async function sizes(sha: string, from = 1, to = Infinity): Promise<Map<number, 
 }
 
 export async function wholeFile(f: FileRec): Promise<PageSpec[]> {
-  if (isPractice(f)) return []
+  if (isPractice(f) || isText(f)) return []
   return [...(await sizes(f.sha, f.part?.from, f.part?.to))].map(([page, s]) => ({ ...s, key: pageInk(f, page), pdf: { sha: f.sha, page } }))
 }
 export async function regionOf(f: FileRec, index: number): Promise<PageSpec[]> {

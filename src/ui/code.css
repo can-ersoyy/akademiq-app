@@ -1,0 +1,106 @@
+/* Code as an answer: the language and the run buttons, the editor, and what Python printed. */
+.code-answer .code-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--rule);
+}
+.code-bar select {
+  width: auto;
+}
+.code-state {
+  flex: 1;
+  color: var(--soft);
+  font-size: 0.92rem;
+}
+.code-edit {
+  flex: 3 1 0;
+  min-height: 6rem;
+  display: flex;
+  flex-direction: column;
+  background: var(--code);
+}
+.code-edit .nb-edit {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: 0.9rem;
+}
+.code-edit .nb-size {
+  flex: 1 0 auto;
+}
+.code-edit .nb-size pre {
+  background: none;
+  max-width: none;
+  border-radius: 0;
+}
+.code-edit .nb-wrong {
+  flex: none;
+}
+.code-edit .code-plain {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0.62rem 0.9rem;
+  font: 500 0.88rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  tab-size: 4;
+  white-space: pre;
+}
+.code-edit .code-plain:focus-visible {
+  outline-offset: -2px;
+}
+.code-edit:has(.nb-size textarea:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.code-out {
+  flex: 2 1 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.6rem;
+  padding: 0.6rem 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+.code-out > * {
+  flex: none;
+}
+.code-out > p {
+  margin: 0;
+}
+.code-out pre.out {
+  margin: 0;
+  overflow-x: auto;
+  font-size: 0.88rem;
+}
+.code-out .nb-plot {
+  align-self: flex-start;
+}
+.code-out .nb-error pre {
+  background: none;
+  overflow-x: auto;
+  font-size: 0.82rem;
+}
+.code-note {
+  flex: none;
+  margin: 0;
+  padding: 0.35rem 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+/* An iPhone zooms into fields with smaller letters. */
+@media (pointer: coarse) {
+  .code-edit .nb-size pre,
+  .code-edit .code-plain {
+    font-size: 16px;
+  }
+}

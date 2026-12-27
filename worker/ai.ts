@@ -1,7 +1,7 @@
 import type { User } from './auth'
 import { HttpError, json, readBytes, readText } from './http'
 import { clean } from '../src/lib/answers'
-import { piecesOf, structured, WRITING, type Ask, type Mode } from './prompts'
+import { hasCode, piecesOf, structured, WRITING, type Ask, type Mode } from './prompts'
 import { readLoose } from './json'
 import { shapeOf, wrapped, type Shape } from './shapes'
 export { clean, readJson } from '../src/lib/answers'
@@ -269,7 +269,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
   if (a.mode === 'rework' && (typeof a.context !== 'string' || !a.context.trim() || (a.fix === 'own' && (typeof a.question !== 'string' || !a.question.trim())))) throw new HttpError(400, 'request')
   if (a.mode === 'repair' && (typeof a.context !== 'string' || !a.context.trim())) throw new HttpError(400, 'request')
   if (a.mode === 'watch' && !goodClip(a.video)) throw new HttpError(400, 'request')
-  if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l)) && !(typeof a.typed === 'string' && a.typed.trim())) throw new HttpError(400, 'empty')
+  if (a.mode === 'check' && !a.labels.some(l => /WORK/.test(l)) && !(typeof a.typed === 'string' && a.typed.trim()) && !hasCode(a)) throw new HttpError(400, 'empty')
 
   if (a.own !== undefined) return withOwnKey(req, a, images, ctx)
 

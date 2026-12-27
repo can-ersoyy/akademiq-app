@@ -18,10 +18,10 @@ import { Button, Icon, IconButton, Notice, Row } from './kit'
 type Run = 'wait' | 'now' | 'good' | 'bad'
 /** A cell that waits for Python. */
 type Job = { i: string; code: string }
-type Raw = { kind: string; data: any; to: string | null; name?: string; key?: string; width?: number }
+export type Raw = { kind: string; data: any; to: string | null; name?: string; key?: string; width?: number }
 
 /** Puts one message of Python into the list of what a cell shows. What a slider drew goes under that slider. */
-function take(list: Out[], m: Raw): Out[] {
+export function take(list: Out[], m: Raw): Out[] {
   if (m.to) return list.map(o => (o.kind === 'interact' && o.key === m.to ? { ...o, out: take(o.out, { ...m, to: null }) } : o))
   if (m.kind === 'clear') return []
   if (m.kind === 'stream') return addOut(list, { kind: 'stream', name: m.name ?? 'stdout', text: m.data })
@@ -221,7 +221,7 @@ function Picture({ file, alt }: { file: FileRec; alt: string }) {
 }
 
 const clean = (html: string, svg = false) => DOMPurify.sanitize(html, svg ? { USE_PROFILES: { svg: true, svgFilters: true } } : { FORBID_TAGS: ['style', 'form', 'input', 'iframe', 'button', 'video', 'audio'], FORBID_ATTR: ['style', 'class', 'id'], ALLOWED_URI_REGEXP: /^(?:https?:|data:image\/)/i })
-function Outs({ list, onMove }: { list: Out[]; onMove: (key: string, v: Record<string, unknown>) => void }) {
+export function Outs({ list, onMove }: { list: Out[]; onMove: (key: string, v: Record<string, unknown>) => void }) {
   return <>{list.map((o, i) => o.kind === 'stream' ? <pre key={i} className={'out' + (o.name === 'note' ? ' nb-note' : '')}>{o.text.slice(0, 100_000)}</pre>
     : o.kind === 'error' ? <div key={i} className="nb-error"><p><b>{o.name}</b>{o.text && ': ' + o.text}</p>{o.trace && <details><summary>Where it happened</summary><pre>{o.trace}</pre></details>}</div>
     : o.kind === 'interact' ? <Sliders key={o.key} o={o} onMove={onMove} /> : <Data key={i} data={o.data} width={o.width} />)}</>

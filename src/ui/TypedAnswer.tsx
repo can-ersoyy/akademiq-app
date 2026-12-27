@@ -12,28 +12,36 @@ const read = (k: string) => { try { return localStorage.getItem(k) } catch { ret
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
 const MODE = 'akademiq-answer', PREVIEW = 'akademiq-typed-preview', GROUP = 'akademiq-typed-group'
 
-export interface Typed { id: string; /** What is saved. */ text: string; at: number; /** False until it was read. */ loaded: boolean; /** There was ink on the paper when the problem was opened. */ paper: boolean; typing: boolean; /** The person just chose the keyboard. */ chosen: boolean; setTyping: (on: boolean) => void }
-/** The typed answer of a problem, and whether pen or keyboard is in use. `ink` is how the pages of its paper begin. */
-export function useTyped(id: string, ink: string): Typed {
+export type Mode = 'pen' | 'type' | 'code'
+export interface Typed { id: string; /** What is saved. */ text: string; code: string; codeLang: string; codeOut: string; at: number; /** False until it was read. */ loaded: boolean; /** There was ink on the paper when the problem was opened. */ paper: boolean; mode: Mode; typing: boolean; /** The person just chose the keyboard. */ chosen: boolean; setTyping: (on: boolean) => void; setMode: (mode: Mode) => void }
+/** The typed answer and the code of a problem, and which way of answering is in use. `ink` is how the pages of its paper begin. Without `coding`, there is only pen and keyboard. */
+export function useTyped(id: string, ink: string, coding = false): Typed {
   const rec = useLive(async () => ({ id, rec: await db.get('typed', id) }), ['typed'], [id])
   const paper = useLive(async () => ({ id, used: (await db.range('ink', ink)).some(i => i.strokes.length) }), [], [id, ink])
-  const [pick, setPick] = useState<{ id: string; typing: boolean }>()
-  const loaded = rec?.id === id, text = (loaded && rec.rec?.text) || ''
-  // Opens with whatever holds the work. With both or neither, the last choice counts. This is decided once for each problem.
-  const first = useRef({ id: '', typing: false })
-  if (first.current.id !== id && loaded && paper?.id === id) first.current = { id, typing: !!text.trim() !== paper.used ? !paper.used : read(MODE) === 'type' }
-  const [setTyping] = useState(() => (on: boolean) => { keep(MODE, on ? 'type' : 'pen'); setPick({ id: now.current, typing: on }) })
+  const [pick, setPick] = useState<{ id: string; mode: Mode }>()
+  const loaded = rec?.id === id, saved = loaded ? rec.rec : undefined, text = saved?.text || '', code = saved?.code || ''
+  // Opens with whatever holds the work. With several or none, the last choice counts. This is decided once for each problem.
+  const first = useRef<{ id: string; mode: Mode }>({ id: '', mode: 'pen' })
+  if (first.current.id !== id && loaded && paper?.id === id) {
+    const has = ([paper.used && 'pen', text.trim() && 'type', coding && code.trim() && 'code'] as const).filter(m => !!m) as Mode[], last = read(MODE)
+    first.current = { id, mode: has.length === 1 ? has[0] : last === 'type' || (coding && last === 'code') ? last : 'pen' }
+  }
   const now = useRef(id); now.current = id
-  const chosen = pick?.id === id
-  return { id, text, at: (loaded && rec.rec?.at) || 0, loaded, paper: paper?.id === id && paper.used, typing: chosen ? pick.typing : first.current.id === id && first.current.typing, chosen, setTyping }
+  const [set] = useState(() => {
+    const setMode = (mode: Mode) => { keep(MODE, mode); setPick({ id: now.current, mode }) }
+    return { setMode, setTyping: (on: boolean) => setMode(on ? 'type' : 'pen') }
+  })
+  const chosen = pick?.id === id, mode = chosen ? pick.mode : first.current.id === id ? first.current.mode : 'pen'
+  return { id, text, code, codeLang: saved?.codeLang || 'Python', codeOut: saved?.codeOut || '', at: saved?.at || 0, loaded, paper: paper?.id === id && paper.used, mode, typing: mode === 'type', chosen, ...set }
 }
 
-/** Above the paper: pen or keyboard. A dot shows that there is work on the other side too. */
-export function WorkHead({ answer: { typing, text, setTyping }, inked, locked }: { answer: Typed; inked: boolean; locked?: boolean }) {
+/** Above the paper: pen, keyboard or code. A dot shows that there is work on another side too. */
+export function WorkHead({ answer: { mode, text, code, setMode }, inked, locked, coding }: { answer: Typed; inked: boolean; locked?: boolean; coding?: boolean }) {
   const dot = <><i className="work-dot" aria-hidden /><span className="unseen">, has work</span></>
   return <div className="work-head" role="group" aria-label="How you answer"><Segmented>
-    <Button aria-pressed={!typing} onClick={() => setTyping(false)}><Icon name="pen" size={18} />{locked ? 'Paper' : 'Pen'}{typing && inked && dot}</Button>
-    <Button aria-pressed={typing} onClick={() => setTyping(true)}><b className="work-key" aria-hidden>T</b>{locked ? 'Typed' : 'Type'}{!typing && !!text.trim() && dot}</Button></Segmented></div>
+    <Button aria-pressed={mode === 'pen'} onClick={() => setMode('pen')}><Icon name="pen" size={18} />{locked ? 'Paper' : 'Pen'}{mode !== 'pen' && inked && dot}</Button>
+    <Button aria-pressed={mode === 'type'} onClick={() => setMode('type')}><b className="work-key" aria-hidden>T</b>{locked ? 'Typed' : 'Type'}{mode !== 'type' && !!text.trim() && dot}</Button>
+    {coding && <Button aria-pressed={mode === 'code'} onClick={() => setMode('code')}><b className="work-key" aria-hidden>{'{ }'}</b>Code{mode !== 'code' && !!code.trim() && dot}</Button>}</Segmented></div>
 }
 
 const drawn = new Map<string, string>()

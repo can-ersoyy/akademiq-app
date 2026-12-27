@@ -743,7 +743,7 @@ function placesOf(doc: DocText, f: FileRec): string[] {
 /** A problem as text, for an AI that cannot see images. Throws if the page is a scan. */
 export async function problemText(p: Problem): Promise<string> {
   const f = p.file, t = await db.get('typeset', p.key)
-  const text = t && !t.doubt && (isPractice(f) || (t.sha === f.sha && (!t.area || t.area === areaOf(f, p.index)))) ? t.text.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '[figure]')
+  const text = f.mime === 'text/plain' ? await (await openFile(f.sha)).text() : t && !t.doubt && (isPractice(f) || (t.sha === f.sha && (!t.area || t.area === areaOf(f, p.index)))) ? t.text.replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '[figure]')
     : isPractice(f) ? '' : await textOf(f.sha, f.part?.from, f.part?.to).then(d => (p.index < 0 ? d.lines.map(l => l.text).join('\n') : placesOf(d, f)[p.index]))
   if (text.trim().length < 20) throw new Error('scan')
   return text.trim().slice(0, 2600)

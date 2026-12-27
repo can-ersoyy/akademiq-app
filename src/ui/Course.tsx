@@ -152,7 +152,7 @@ function Sorting({ files }: { files: FileRec[] }) {
       <select aria-label={`Type of ${f.name}`} value={f.category} onChange={e => void setCategory(f, e.target.value as Category)}>{Object.entries(NAMES).filter(([k]) => k !== 'note').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       {LINKED.includes(f.category)
         ? <SheetChoice file={f} sheets={sheets} />
-        : f.category === 'exercise' || f.category === 'exam' ? <Button onClick={() => go(`/c/${f.courseId}/split/${f.id}`)}>{f.markers.filter(m => !m.skip).length || 'No'} problems, edit</Button> : <span />}
+        : (f.category === 'exercise' || f.category === 'exam') && f.mime !== 'text/plain' ? <Button onClick={() => go(`/c/${f.courseId}/split/${f.id}`)}>{f.markers.filter(m => !m.skip).length || 'No'} problems, edit</Button> : <span />}
     </li>)}</ul>
   </section>
 }

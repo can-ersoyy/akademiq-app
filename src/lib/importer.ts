@@ -23,6 +23,8 @@ const SKIP = /(^|\/)(__MACOSX\/|\._|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/
 const MIME: Record<string, string> = {
   pdf: 'application/pdf', html: 'text/html', htm: 'text/html', txt: 'text/plain', md: 'text/plain', csv: 'text/plain', m: 'text/plain', py: 'text/plain', java: 'text/plain', c: 'text/plain', cpp: 'text/plain', h: 'text/plain', r: 'text/plain', tex: 'text/plain',
   json: 'application/json', ipynb: 'application/x-ipynb+json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp',
+  // Code and configuration of programming courses, shown as text.
+  ...Object.fromEntries('zig tla cfg rs ts tsx js jsx mjs cjs hs sql go sh bash zsh yaml yml toml xml css scss hpp cc cxx hh rb php swift kt scala lua pl ml mli ex exs erl clj jl f90 asm s v sv vhd makefile cmake nix dockerfile ini conf env diff patch log'.split(' ').map(e => [e, 'text/plain'])),
   mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', zip: 'application/zip',
 }
 
@@ -85,7 +87,14 @@ function videoNote(path: string, page: string): Item {
 }
 const pageOf = (moodleKey?: string | null) => { const [host, id] = moodleKey?.split('/') ?? []; return host && id ? `https://${host}/course/view.php?id=${encodeURIComponent(id)}` : '' }
 
-const extOf = (path: string) => /\.([a-z0-9]{1,5})$/i.exec(path)?.[1].toLowerCase() ?? ''
+const extOf = (path: string) => /\.([a-z0-9]{1,10})$/i.exec(path)?.[1].toLowerCase() ?? ''
+/** What a file is, judged by its name. `Makefile` and `Dockerfile` come without an ending. */
+export const mimeOf = (path: string): string => MIME[extOf(path) || (/(^|\/)(makefile|dockerfile)$/i.exec(path)?.[2].toLowerCase() ?? '')] ?? 'application/octet-stream'
+/** Moodle can cut the `.pdf` off a long name: a file of unknown kind that starts like a PDF is one. */
+export async function detectMime(blob: Blob, mime: string): Promise<string> {
+  if (mime !== 'application/octet-stream' || blob.size < 5) return mime
+  return (await blob.slice(0, 5).text()) === '%PDF-' ? 'application/pdf' : mime
+}
 const tidy = (path: string) => path.normalize('NFC').replace(/\\/g, '/').split('/').filter(p => p && p !== '..' && p !== '.').join('/')
 async function* unpack(file: Blob, page: string, prefix = '', depth = 0, skip = new Set<string>()): AsyncGenerator<{ item: Item; at: number; of: number }> {
   const list = await entriesOf(file)
@@ -96,7 +105,7 @@ async function* unpack(file: Blob, page: string, prefix = '', depth = 0, skip = 
     if (!inner || (!prefix && /^index\.html$/i.test(inner))) continue
     // Not even opened: one lecture recording can be larger than the memory of a phone.
     if (VIDEO.test(inner)) { yield { item: videoNote(prefix + inner, page), at: i, of: list.length }; continue }
-    const blob = await e.getData(new BlobWriter(MIME[extOf(inner)] ?? 'application/octet-stream'))
+    const blob = await e.getData(new BlobWriter(mimeOf(inner)))
     for await (const item of unfold(prefix + inner, blob, page, depth)) yield { item, at: i, of: list.length }
   }
 }
@@ -114,7 +123,8 @@ async function* unfold(path: string, blob: Blob, page: string, depth = 0): Async
       if (ok) return
     }
   }
-  let mime = blob.type
+  let mime = await detectMime(blob, blob.type)
+  if (mime !== blob.type) blob = new Blob([blob], { type: mime })
   if (ext === 'json' && blob.size < 2e7) { const t = await blob.text(); if (/"nbformat"\s*:/.test(t)) { mime = MIME.ipynb; blob = new Blob([t], { type: mime }); path = path.replace(/\.json$/i, '.ipynb') } }
   yield { path, blob, mime }
 }
@@ -152,9 +162,9 @@ async function* collect(files: File[], skip: Set<string>, page: string): AsyncGe
     if (skip.has(f.name.normalize('NFC'))) continue
     const inFolder = f.webkitRelativePath?.split('/').slice(0, -1).join('/')
     let path = `${inFolder || LOOSE}/${f.name.normalize('NFC').replace(/[/\\]/g, '_')}`, blob: Blob = f
-    const ext = /\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1].toLowerCase() ?? ''
     if (VIDEO.test(f.name)) { yield { item: videoNote(path, page), part: i * share, loose: true }; continue }
-    let mime = MIME[ext] ?? (f.type || 'application/octet-stream')
+    let mime = mimeOf(f.name)
+    if (mime === 'application/octet-stream') mime = await detectMime(f, f.type || mime)
     if (/^image\/(jpeg|png|webp)$/.test(mime)) try { blob = await photoToPdf(f); mime = blob.type; path = path.replace(/\.[a-z0-9]+$/i, '.pdf') } catch { /* stays a picture */ }
     // Copied right away, because a picked file can disappear, for example from a cloud folder.
     yield { item: { path, blob: new Blob([await blob.arrayBuffer()], { type: mime }), mime }, part: i * share, loose: true }
@@ -220,7 +230,7 @@ async function* open(sent: Sent, skip: Set<string>, page: string): AsyncGenerato
     const path = tidy(f.path), part = i / sent.files.length
     if (!path || SKIP.test(path) || skip.has(f.path)) continue
     if (VIDEO.test(path)) { yield { item: videoNote(path, page), part, loose: false }; continue }
-    for await (const item of unfold(path, new Blob([f.blob], { type: MIME[extOf(path)] ?? 'application/octet-stream' }), page)) yield { item, part, loose: false }
+    for await (const item of unfold(path, new Blob([f.blob], { type: mimeOf(path) }), page)) yield { item, part, loose: false }
   }
 }
 

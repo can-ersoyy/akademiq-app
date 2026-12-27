@@ -2,12 +2,12 @@ import * as db from './db'
 import { askHealed, askLocalHealed } from './heal'
 import { load, flush, newId } from '../pen/ink'
 import { snapshot, type PageSpec } from '../pen/surface'
-import { answerOf, isPractice, regionOf, type Problem } from './course'
+import { answerOf, isPractice, isText, regionOf, type Problem } from './course'
 import { strokeLines, type InkLine } from './lines'
 import { workLabel } from './answers'
 import type { AiMark, AiSolutionRec, CheckMark, CheckRec, CourseRec, FileRec, Stroke } from './types'
-import { syncSoon } from './sync'
-import { typedText } from './typed'
+import { openFile, syncSoon } from './sync'
+import { codeAnswer, typedText } from './typed'
 import type { By } from './local'
 import { orCloud } from './loop'
 import { problemText } from './writer'
@@ -59,9 +59,17 @@ export async function writtenPages(p: Problem, work: PageSpec[]): Promise<{ page
   return out
 }
 
-/** Practice problems have no pages, so the AI gets their text. */
-async function asText(p: Problem) {
-  if (!isPractice(p.file)) return null
+/** Practice problems and Markdown exercises have no pages, so the AI gets their text. So does a solution that is a text file. */
+async function asText(p: Problem, solution: FileRec | null = null) {
+  if (!isPractice(p.file)) {
+    const read = async (f: FileRec, most: number) => (await (await openFile(f.sha)).text()).trim().slice(0, most)
+    const official = solution && isText(solution) ? await read(solution, 7000) : '', textual = isText(p.file)
+    if (!textual && !official) return null
+    const statement = textual ? await read(p.file, 12_000) : p.file.intro
+    if (textual && !statement) throw new Error('notext')
+    const context = [statement && (textual ? `PROBLEM STATEMENT:\n${statement}` : statement), official && `OFFICIAL SOLUTION:\n${official}`].filter(Boolean).join('\n\n')
+    return { ...(textual ? { textual, fromFile: true } : {}), ...(official ? { hasSolution: true } : {}), context }
+  }
   const t = await db.get('typeset', p.key)
   if (!t) throw new Error('notext')
   return { textual: true, hasSolution: true, context: `PROBLEM STATEMENT:\n${t.text}\n\nMODEL SOLUTION:\n${t.solution}` }
@@ -76,17 +84,23 @@ export async function officialShots(p: Problem, solution: FileRec | null, secret
 const nameOf = (p: Problem) => (p.index < 0 ? 'the whole sheet' : `${p.marker.label} ${p.marker.title}`.trim())
 export async function shots(pages: PageSpec[], max: number) { const out: string[] = []; for (const p of pages.slice(0, max)) out.push(await snapshot(p, [])); return out }
 
-/** Sends written pages and the typed answer to the AI. With `exam`, the score is in points of the exam and missing parts count. */
+/** What the AI gets of the code of a problem. Nothing if none was written. */
+async function codeOf(p: Problem) {
+  const c = await codeAnswer(p.key)
+  return c.code ? { code: c.code, codeLang: c.lang, codeOut: c.out || undefined } : {}
+}
+
+/** Sends written pages, the typed answer and the code to the AI. With `exam`, the score is in points of the exam and missing parts count, and there is no code. */
 export async function askCheck(course: CourseRec, p: Problem, mine: { page: PageSpec; strokes: Stroke[] }[], solution: FileRec | null, exam?: number, typed = '') {
   const problem = await shots(await regionOf(p.file, p.index), 6), solved = await officialShots(p, solution)
   // Each written line gets its number beside it, on the picture for the AI only. The answer names the number, not a place.
   const pages: string[] = [], sent = mine.slice(0, 10).map(m => ({ ...m, lines: strokeLines(m.strokes, m.page) }))
   for (const m of sent) pages.push(await snapshot(m.page, m.strokes, 1200, m.lines))
   const r = await askHealed({
-    mode: 'check', lang: answerLang(course), title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, typed: typed || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
-    hasSolution: !!solved.images.length, ...(await asText(p)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...sent.map(m => workLabel(m.lines.length))],
+    mode: 'check', lang: answerLang(course), title: nameOf(p), points: exam ?? p.marker.points, exam: exam !== undefined || undefined, typed: typed || undefined, ...(exam === undefined ? await codeOf(p) : {}), context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    hasSolution: !!solved.images.length, ...(await asText(p, solution)), labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...sent.map(m => workLabel(m.lines.length))],
   }, [...problem, ...solved.images, ...pages])
-  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length, marks: pinned(r.marks, sent) } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official' | 'marks'>
+  return { score: r.score, good: r.good, wrong: r.wrong, summary: r.summary, model: r.model, official: !!solved.images.length || (!!solution && isText(solution)), marks: pinned(r.marks, sent) } as Pick<CheckRec, 'score' | 'good' | 'wrong' | 'summary' | 'model' | 'official' | 'marks'>
 }
 
 /** Keeps every mark with the page it was drawn on, so that it stays there however the pages change later. A line number becomes the exact box of that line's ink. */
@@ -104,7 +118,7 @@ export function pinned(marks: AiMark[] | undefined, mine: { page: PageSpec; stro
 
 export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null): Promise<CheckRec> {
   const mine = await writtenPages(p, work), typed = await typedText(p.key)
-  if (!mine.length && !typed) throw new Error('empty')
+  if (!mine.length && !typed && !(await codeAnswer(p.key)).code) throw new Error('empty')
   const rec: CheckRec = { id: newId(), courseId: course.id, problemId: p.key, at: Date.now(), ...(await askCheck(course, p, mine, solution, undefined, typed)) }
   await db.put('check', rec)
   syncSoon()
@@ -116,8 +130,8 @@ export const askHint = (course: CourseRec, p: Problem, work: PageSpec[], solutio
 async function hintBy(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By): Promise<void> {
   const keep = async (text: string, model: string) => { await db.update('hint', p.key, old => ({ id: p.key, courseId: course.id, list: [...(old?.list ?? []), { id: newId(), at: Date.now(), text: text.trim(), model }] })); syncSoon() }
   if (by === 'device') {
-    const had = (await db.get('hint', p.key))?.list.slice(-2).map(h => `- ${h.text.slice(0, 250)}`) ?? [], typed = await typedText(p.key)
-    const r = await askLocalHealed(`You are a patient university tutor. A student is stuck on a problem. Give exactly one hint in 1 to 3 short sentences in ${language(course)}: the idea, definition or formula to think of first. Never solve the problem and never state a result. Write formulas in LaTeX between $ signs. No heading.`, `Problem:\n${await problemText(p)}${typed ? `\n\nWhat the student has typed so far:\n${typed.slice(0, 1500)}` : ''}${had.length ? `\n\nHints the student already has, do not repeat them:\n${had.join('\n')}` : ''}\n\nGive one hint.`, 220)
+    const had = (await db.get('hint', p.key))?.list.slice(-2).map(h => `- ${h.text.slice(0, 250)}`) ?? [], typed = await typedText(p.key), code = await codeAnswer(p.key)
+    const r = await askLocalHealed(`You are a patient university tutor. A student is stuck on a problem. Give exactly one hint in 1 to 3 short sentences in ${language(course)}: the idea, definition or formula to think of first. Never solve the problem and never state a result. Write formulas in LaTeX between $ signs. No heading.`, `Problem:\n${await problemText(p)}${typed ? `\n\nWhat the student has typed so far:\n${typed.slice(0, 1500)}` : ''}${code.code ? `\n\nThe student's ${code.lang} code so far:\n${code.code.slice(0, 2000)}${code.out ? `\n\nOutput of its last run:\n${code.out.slice(-600)}` : ''}` : ''}${had.length ? `\n\nHints the student already has, do not repeat them:\n${had.join('\n')}` : ''}\n\nGive one hint.`, 220)
     return keep(r.text, r.model)
   }
   const mine = await writtenPages(p, work), typed = await typedText(p.key)
@@ -125,8 +139,8 @@ async function hintBy(course: CourseRec, p: Problem, work: PageSpec[], solution:
   const pages: string[] = []
   for (const m of mine.slice(-8)) pages.push(await snapshot(m.page, m.strokes))
   const r = await askHealed({
-    mode: 'hint', lang: answerLang(course), title: nameOf(p), points: p.marker.points, typed: typed || undefined, context: p.file.category === 'exercise' ? p.file.intro : undefined,
-    hasSolution: !!solved.images.length, ...(await asText(p)), earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
+    mode: 'hint', lang: answerLang(course), title: nameOf(p), points: p.marker.points, typed: typed || undefined, ...(await codeOf(p)), context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    hasSolution: !!solved.images.length, ...(await asText(p, solution)), earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
     labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK so far")],
   }, [...problem, ...solved.images, ...pages])
   await keep(String(r.text), String(r.model))
@@ -136,7 +150,7 @@ const language = (c: CourseRec) => languageName(answerLang(c))
 export const writeSolution = (course: CourseRec, p: Problem, by: By = 'cloud', model?: string): Promise<AiSolutionRec> => orCloud(by, by => solveBy(course, p, by, model))
 async function solveBy(course: CourseRec, p: Problem, by: By, model?: string): Promise<AiSolutionRec> {
   const problem = by === 'device' ? [] : await shots(await regionOf(p.file, p.index), 6)
-  const r = by === 'device' ? await askLocalHealed(`You are a university tutor. Solve the problem step by step in ${language(course)}, part by part, and state the result of each part. If information is missing, say so. Write formulas in LaTeX between $ signs.`, await problemText(p), 900) : await askHealed({ mode: 'solve', model, lang: answerLang(course), title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
+  const r = by === 'device' ? await askLocalHealed(`You are a university tutor. Solve the problem step by step in ${language(course)}, part by part, and state the result of each part. If information is missing, say so. Write formulas in LaTeX between $ signs.`, await problemText(p), 900) : await askHealed({ mode: 'solve', model, lang: answerLang(course), title: nameOf(p), points: p.marker.points, context: p.file.category === 'exercise' ? p.file.intro : undefined, ...(isText(p.file) ? await asText(p) : {}), labels: problem.map(() => 'PROBLEM STATEMENT') }, problem)
   const rec: AiSolutionRec = { id: p.key, courseId: course.id, text: r.cut ? `${r.text}\n\n*The AI stopped here, so the end is missing. Ask again for the whole solution.*` : r.text, model: r.model, at: Date.now() }
   await db.put('aisolution', rec)
   syncSoon()
