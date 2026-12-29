@@ -121,8 +121,9 @@ describe('the daily limit in the chat', async () => {
 
 describe('videos', async () => {
   const { renderToStaticMarkup } = await import('react-dom/server'), { createElement } = await import('react'), { OtherFile } = await import('../src/ui/Viewer')
-  it('are never played or loaded inside the app', () => {
-    for (const f of [file('v', 1, [], { name: 'Lecture 5.mp4', mime: 'video/mp4' }), file('v', 1, [], { name: 'Lecture 5.MKV', mime: 'application/octet-stream' })]) { const html = renderToStaticMarkup(createElement(OtherFile, { file: f })); expect(html).toContain('Lecture 5'); expect(html).toContain('not in akademiq'); expect(html).not.toContain('<video') }
+  it('link-only placeholders show the Moodle card while stored videos open in the player', () => {
+    for (const f of [file('v', 1, [], { name: 'Lecture 5.mp4', mime: 'video/mp4', size: 0 }), file('v', 1, [], { name: 'Lecture 5.MKV', mime: 'application/octet-stream', size: 0 })]) { const html = renderToStaticMarkup(createElement(OtherFile, { file: f })); expect(html).toContain('Lecture 5'); expect(html).toContain('not in akademiq'); expect(html).not.toContain('<video') }
+    const stored = renderToStaticMarkup(createElement(OtherFile, { file: file('v2', 1, [], { name: 'Lecture 5.mp4', mime: 'video/mp4', size: 1234 }) })); expect(stored).toContain('Opening')
   })
 })
 

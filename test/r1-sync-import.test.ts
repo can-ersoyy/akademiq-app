@@ -210,8 +210,8 @@ describe('videos (H7)', () => {
     expect(v).toMatchObject({ mime: 'text/html', category: 'lecture' }); expect(v.size).toBeLessThan(500); expect(html).toContain(`<a href="${TUM}">`); expect(html).not.toContain('<1>'); expect((await db.blobKeys()).size).toBe(2)
     expect((await importFiles([zip], null, () => {})).same).toBe(2)
   })
-  it('without a known page it is a plain note, and stored videos stay as they are', async () => {
-    const r = await importFiles([pdf('v1'), new File(['x'.repeat(9000)], 'Film.MOV')], null, () => {}), v = (await db.list('file')).find(f => f.name === 'Film.MOV')!; expect(await (await db.getBlob(v.sha))!.text()).toMatch(/not stored in akademiq. Watch it on the page/); expect(r.added).toBe(2)
+  it('loose videos are stored for playback, and stored Moodle videos stay as they are', async () => {
+    const r = await importFiles([pdf('v1'), new File(['x'.repeat(9000)], 'Film.MOV')], null, () => {}), v = (await db.list('file')).find(f => f.name === 'Film.MOV')!; expect(v).toMatchObject({ mime: 'video/quicktime', size: 9000 }); expect(r.added).toBe(2)
     moodle(TUM); const zip = await zipOf({ 'index.html': '', 'V/a.mp4': 'film' }), { courseId } = await importFiles([zip], null, () => {}), [f] = await db.list('file', courseId)
     const before = { ...f, sha: 'stored', mime: 'video/mp4', size: 4 }; await db.put('file', before); await db.putBlob('stored', new Blob(['film'])); expect(await importFiles([zip], null, () => {})).toMatchObject({ same: 1, changed: 0 }); expect(await db.get('file', f.id)).toEqual(before)
   })
