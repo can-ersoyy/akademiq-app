@@ -76,6 +76,7 @@ function RewriteDialog({ course, plan, writtenIds, onClose }: { course: CourseRe
     try {
       const files = (await db.list('file', course.id)).filter(f => !f.deleted && !f.replacedBy)
       const allImages: string[] = []
+      const seenPage = new Map<string, number>()
       const pageMap = new Map<string, Source[]>()
       const inputs: BatchTopicInput[] = []
       const perTopicRoom = Math.max(8_000, Math.floor(140_000 / Math.max(1, chosen.length)))
@@ -93,11 +94,17 @@ function RewriteDialog({ course, plan, writtenIds, onClose }: { course: CourseRe
           } catch { continue }
           for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) {
             texts.push(`[${pretty(f.name)}, p${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, 4000)}`)
-            if (sendPics && !film && allImages.length < 80) {
+            if (sendPics && !film) {
               const src = { sha: f.sha, page: p }
+              const key = `${f.sha}:${p}`
+              let num = seenPage.get(key)
+              if (num === undefined) {
+                allImages.push(await shoot(src, 1000, 0.55))
+                num = allImages.length
+                seenPage.set(key, num)
+              }
               sources.push(src)
-              allImages.push(await shoot(src, 1000, 0.55))
-              pageNums.push(allImages.length)
+              if (!pageNums.includes(num)) pageNums.push(num)
             }
           }
         }
@@ -192,7 +199,8 @@ function RewriteDialog({ course, plan, writtenIds, onClose }: { course: CourseRe
     const matched = reading?.topics.length ?? 0
     return <Dialog title={`Rewrite ${prepared.inputs.length} ${prepared.inputs.length === 1 ? 'topic' : 'topics'} with your chatbot`} wide onClose={onClose}>
       <Stack className="paste">
-        <p className="fine">This single prompt asks your chatbot to rewrite all {prepared.inputs.length} selected topics — and to spawn one subagent per topic if it supports subagents. Each old topic text is backed up before saving.</p>
+        <p className="fine">This single prompt asks your chatbot to rewrite all {prepared.inputs.length} selected topics — and to spawn one subagent per topic if it supports subagents.{prepared.images.length > 0 ? ` Includes all ${prepared.images.length} unique slide pages in the PDF.` : ''} Each old topic text is backed up before saving.</p>
+        {prepared.images.length > 80 && <Notice as="p" role="status">This PDF has {prepared.images.length} pages, which may be large for some chatbots. If uploading fails, try rewriting fewer topics at a time.</Notice>}
         <ol className="paste-steps">
           <li><h3>Send the task to your chatbot</h3>
             <Row>
@@ -230,7 +238,7 @@ function RewriteDialog({ course, plan, writtenIds, onClose }: { course: CourseRe
       <PickDepth label="Length" value={depth} onChange={setDepth} />
       <label>What should they go into?<input value={wish} maxLength={400} onChange={e => setWish(e.target.value)} placeholder="Optional: full proofs, more examples, applications" /></label>
       <ModelSelect value={model} onChange={setModel} kind="writes" />
-      {isPaste && <Check checked={sendPics} onChange={e => setSendPics(e.target.checked)}><span>Include slide pages as a single PDF too (up to 80 pages). Without them, only the slide text is sent.</span></Check>}
+      {isPaste && <Check checked={sendPics} onChange={e => setSendPics(e.target.checked)}><span>Include all slide pages as a single PDF too (shared pages are included once). Without them, only the slide text is sent.</span></Check>}
       {error && <p className="bad" role="alert">{error}</p>}
       <Button variant="primary" disabled={busy || !chosen.length} onClick={() => void start()}>
         {busy ? 'Preparing prompt…' : isPaste ? `Prepare batch prompt for ${chosen.length} ${chosen.length === 1 ? 'topic' : 'topics'}` : `Rewrite ${chosen.length} ${chosen.length === 1 ? 'topic' : 'topics'}`}
