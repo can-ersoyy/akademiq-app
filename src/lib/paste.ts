@@ -29,15 +29,16 @@ const LAST = 'IMPORTANT FOR YOUR ANSWER: It is read by an app. Give the complete
 
 export const PAGES_FILE = 'pages.pdf', PROMPT_FILE = 'START-HERE.txt', ZIP_FILE = 'akademiq - do the task in START-HERE.zip'
 /** Goes along as the message, for chatbots that do nothing with a file alone. */
-export const DO_IT = `Open the ZIP and do the task in ${PROMPT_FILE}. Answer only in the form that it asks for.`
+export const doIt = (as: 'files' | 'zip') => `${as === 'zip' ? 'Open the ZIP and do' : 'Do'} the task in the file ${PROMPT_FILE.replace('.txt', '')}. Answer only in the form that it asks for.`
 /** Without a message, chatbots like to describe a file instead of doing what it says. */
 const FIRST = `This text is my message to you. I uploaded it as a file because it is long, and may have sent it without any other words. Do the whole task below now. Do not describe or summarise the files, and do not ask what to do with them.`
 /** Everything that the chatbot has to know, as one text. */
-export function pastePrompt(ask: Ask, pictures: number, /** It stands in a file of a ZIP, with the pages beside it. */ zipped = false): string {
+export function pastePrompt(ask: Ask, pictures: number, /** How it travels: as the message itself, as a text file beside the PDF with the pages, or both in a ZIP. */ as: 'text' | 'files' | 'zip' = 'text'): string {
+  const zipped = as === 'zip'
   const a = pictures ? ask : { ...ask, labels: [] }, shape = shapeFor(a), schema = `The schema:\n${JSON.stringify(shape.schema)}`
   const words = shape === PLAIN ? `${prompt(a)}\n\nYOUR ANSWER is one JSON object in the given schema, and nothing else. Inside of JSON every backslash is written twice, so LaTeX looks like "$\\\\frac{a}{b}$".\n${shape.ask}\n${schema}` : `${structured(a, shape)}\n${schema}`
-  const file = pictures ? `The images are the pages of ${zipped ? `${PAGES_FILE}, which is in the same ZIP. Open it and look at every page` : 'the attached PDF'}: page 1 of the PDF is IMAGE 1${pictures > 1 ? `, and so on up to IMAGE ${pictures}` : ''}. If ${zipped ? 'you cannot open it' : 'no PDF is attached'}, say only that it is missing.` : ''
-  return [...(zipped ? [FIRST] : []), ...piecesOf<null>(a, Array.from({ length: pictures }, () => null), undefined, words).flatMap(p => ('text' in p ? [p.text] : [])), file, a.mode === 'lesson' || a.mode === 'steps' ? OWN_BLOCKS : '', LAST].filter(Boolean).join('\n\n')
+  const file = pictures ? `The images are the pages of ${zipped ? `${PAGES_FILE}, which is in the same ZIP. Open it and look at every page` : as === 'files' ? 'the PDF that I uploaded together with this file' : 'the attached PDF'}: page 1 of the PDF is IMAGE 1${pictures > 1 ? `, and so on up to IMAGE ${pictures}` : ''}. If ${zipped ? 'you cannot open it' : 'no PDF is attached'}, say only that it is missing.` : ''
+  return [...(as === 'text' ? [] : [FIRST]), ...piecesOf<null>(a, Array.from({ length: pictures }, () => null), undefined, words).flatMap(p => ('text' in p ? [p.text] : [])), file, a.mode === 'lesson' || a.mode === 'steps' ? OWN_BLOCKS : '', LAST].filter(Boolean).join('\n\n')
 }
 
 export type Reading =

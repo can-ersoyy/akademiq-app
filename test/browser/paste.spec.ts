@@ -50,7 +50,7 @@ test('a long topic is written in one round, also after a reload', async ({ page 
   const asked = await open(page, '/#/c/c/t/t2'), d = box(page), long = 'The area below the curve grows with every step that we take. '.repeat(60)
   await page.getByRole('button', { name: 'Length and focus' }).click(); await shot(page, 'topic-first'); await page.getByRole('button', { name: 'Use my own chatbot' }).click()
   await expect(d.getByText('Writing “Areas”')).toBeVisible(); await page.reload(); await expect(d.getByText('Writing “Areas”')).toBeVisible(); await page.waitForTimeout(300); await shot(page, 'topic-whole')
-  const file = page.waitForEvent('download'); await d.getByRole('button', { name: 'Save as zip' }).click(); await file; await d.getByRole('button', { name: /^Copy prompt$/ }).click(); expect(await heard(page)).toContain('3 or 4 parts')
+  const file = page.waitForEvent('download'); await d.getByRole('button', { name: 'Save as a file' }).click(); expect((await file).suggestedFilename()).toMatch(/\.txt$/); await d.getByRole('button', { name: /^Copy prompt$/ }).click(); expect(await heard(page)).toContain('3 or 4 parts')
   const s = (section: string, text: string) => ({ section, content: [{ kind: 'text', text }] })
   await say(page, block({ sections: [s('idea', 'Add up small pieces.'), s('explanation', [1, 2, 3].map(n => `### Part ${n}\n\nAreas in part ${n} are measured. ${long}`).join('\n\n')), { section: 'formulas', content: [{ kind: 'text', text: '- **Area**: $A$' }, { kind: 'proof', title: 'Why areas add up', text: 'Because $\\int_a^b f + \\int_b^c f = \\int_a^c f$.' }, { kind: 'tip', title: 'Shortcut', text: 'Use symmetry.' }, { kind: 'text', text: '#### Example: A square\n\nIts area is $a^2$.' }] }, s('example', 'An example.'), s('mistakes', '- Forgetting the sign.')], cards: [{ q: 'What is $A$?', a: 'The area.' }] }))
   await d.getByRole('button', { name: 'Paste', exact: true }).click()
@@ -59,7 +59,7 @@ test('a long topic is written in one round, also after a reload', async ({ page 
   await page.waitForTimeout(1200); await expect(d).toHaveCount(0); expect(asked).toEqual([])
 })
 
-test('a similar exercise takes everything along in one zip', async ({ page }) => {
+test('a similar exercise takes its page along', async ({ page }) => {
   await page.setViewportSize({ width: 1340, height: 800 })
   const asked = await open(page, '', [])
   await page.goto('/#/new'); await page.getByLabel('Course name').fill('Maths')
@@ -68,10 +68,9 @@ test('a similar exercise takes everything along in one zip', async ({ page }) =>
   await page.goto((await page.locator('ul.sheets a.sheet-name').first().getAttribute('href'))!); await expect(page.getByLabel('Your paper').first()).toBeAttached()
   await page.getByRole('button', { name: 'Similar', exact: true }).click()
   const s = page.getByRole('dialog', { name: 'Similar exercise' }); await s.getByLabel('AI model').selectOption('paste'); await s.getByRole('button', { name: 'Make exercise' }).click()
-  const d = box(page), file = page.waitForEvent('download'); await d.getByRole('button', { name: 'Save as zip' }).click()
-  const zip = readFileSync((await (await file).path())!); expect((await file).suggestedFilename()).toMatch(/\.zip$/); expect(zip.subarray(0, 2).toString()).toBe('PK'); expect(zip.toString('latin1')).toContain('START-HERE.txt'); expect(zip.toString('latin1')).toContain('pages.pdf'); if (process.env.SHOTS) await (await file).saveAs(join(process.env.SHOTS, 'task.zip'))
-  await expect(d.getByText('The message can stay empty')).toBeVisible(); expect(await heard(page)).toContain('START-HERE.txt')
-  const other = page.waitForEvent('download'); await d.getByText('The chatbot takes no zip').click(); await d.getByRole('button', { name: /as PDF/ }).click(); expect(readFileSync((await (await other).path())!).subarray(0, 5).toString()).toBe('%PDF-')
+  const d = box(page), got: string[] = []; page.on('download', f => { got.push(f.suggestedFilename()) })
+  await d.getByRole('button', { name: 'Save 2 files' }).click(); await expect(d.getByText('Attach both files')).toBeVisible(); await expect.poll(() => got.length).toBe(2); expect(got[0]).toMatch(/^START-HERE \d{4}\.txt$/); expect(got[1]).toMatch(/^pages \d{4}\.pdf$/); expect(await heard(page)).toContain('START-HERE')
+  await page.waitForTimeout(400); await shot(page, 'files'); const file = page.waitForEvent('download'); await d.getByText('Other ways').click(); await d.getByRole('button', { name: 'Save as zip' }).click(); const zip = readFileSync((await (await file).path())!); expect(zip.subarray(0, 2).toString()).toBe('PK')
   await page.waitForTimeout(400); await shot(page, 'similar')
   await d.getByLabel('Answer of the chatbot').fill(block({ problems: [{ title: 'New', points: 4, problem: 'Compute $7 \\cdot 3$ by hand.', solution: '$21$' }] }))
   await expect(page.locator('.read')).toContainText('by hand'); expect(asked.filter(a => a.includes('practice'))).toEqual([])
@@ -124,4 +123,11 @@ test('as the usual model, it does everything that an API model would', async ({ 
   // Closing it pauses the writing, and going on asks again.
   await d.getByRole('button', { name: 'Close', exact: true }).click(); await page.waitForTimeout(1500); await expect(d).toHaveCount(0)
   await page.goto('/#/c/c'); await page.getByRole('button', { name: 'Continue' }).first().click(); await expect(d.getByText('Writing “Areas”')).toBeVisible(); expect(asked).toEqual([])
+})
+
+test('on a tablet, everything can be shared with another app', async ({ browser }) => {
+  const page = await (await browser.newContext({ baseURL: 'http://127.0.0.1:4173', hasTouch: true, isMobile: true, viewport: { width: 820, height: 1100 } })).newPage()
+  await page.addInitScript(() => { const shared: string[] = []; (window as any).shared = shared; Object.defineProperty(navigator, 'canShare', { value: () => true }); Object.defineProperty(navigator, 'share', { value: async (d: any) => { shared.push(...d.files.map((f: File) => f.name)) } }) })
+  await open(page, '/#/c/c/t/t1'); await page.getByRole('button', { name: 'Use my own chatbot' }).click(); const d = box(page)
+  await d.getByRole('button', { name: 'Share' }).click(); await expect(d.getByText('Attach the file')).toBeVisible(); expect(await page.evaluate(() => (window as any).shared.join())).toMatch(/^START-HERE \d{4}\.txt$/); await page.context().close()
 })

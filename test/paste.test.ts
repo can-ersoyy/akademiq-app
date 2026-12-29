@@ -6,7 +6,7 @@ import { askHealed } from '../src/lib/heal'
 import { forgetOwn, ownFor, PASTE, setOwn } from '../src/lib/own'
 import { forEyes, goOn, joinPasted, pasteJob, pastePrompt, readPasted } from '../src/lib/paste'
 import { BlobReader, BlobWriter, TextWriter, ZipReader } from '@zip.js/zip.js'
-import { taskZip } from '../src/lib/pastezip'
+import { taskFiles, taskZip } from '../src/lib/pastezip'
 import { picturesPdf, sizeOf } from '../src/lib/picpdf'
 import { readQuiz } from '../src/lib/quiz'
 import type { Ask } from '../worker/prompts'
@@ -96,6 +96,12 @@ describe('the own chatbot', () => {
     const s = await (files[0] as any).getData(new TextWriter()) as string; expect(s).toMatch(/^This text is my message to you/); expect(s).toContain('pages.pdf, which is in the same ZIP'); expect(s).not.toContain('attached PDF'); expect(s.trim().endsWith('no placeholders.')).toBe(true)
     expect(await (await (files[1] as any).getData(new BlobWriter())).text()).toContain('/Count 2')
     expect((await new ZipReader(new BlobReader(await taskZip(quiz, []))).getEntries()).map(f => f.filename)).toEqual(['START-HERE.txt'])
+  })
+  it('travels as a text file and a PDF, which every chatbot reads by itself', async () => {
+    const jpeg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 20, 1, 0, 3, 1, 17, 0, 0xff, 0xd9)), a = { mode: 'solve', lang: 'en', title: 'P', labels: ['PROBLEM STATEMENT'] } as Ask, f = taskFiles(a, [jpeg], new Date(2026, 1, 1, 9, 5))
+    expect(f.map(x => [x.name, x.type])).toEqual([['START-HERE 0905.txt', 'text/plain'], ['pages 0905.pdf', 'application/pdf']])
+    const s = await f[0].text(); expect(s).toMatch(/^This text is my message to you/); expect(s).toContain('the PDF that I uploaded together with this file'); expect(s).not.toMatch(/ZIP/)
+    expect(taskFiles(quiz, [])).toHaveLength(1)
   })
   it('puts pictures into one PDF', async () => {
     const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 20, 1, 0, 3, 1, 17, 0, 0xff, 0xd9]); expect(sizeOf(jpeg)).toEqual({ width: 256, height: 20, gray: false })
