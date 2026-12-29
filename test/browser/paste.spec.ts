@@ -39,24 +39,22 @@ for (const phone of [false, true]) test(`a quiz comes from a pasted answer${phon
   await d.locator('.dialog-in').evaluate(e => { e.scrollTop = 9999 }); await d.getByRole('button', { name: 'Close', exact: true }).click(); const stop = page.getByRole('dialog', { name: 'Stop this task?' }); await expect(stop.getByText('is not saved')).toBeInViewport(); await page.waitForTimeout(300); await shot(page, `stop-${phone}`); await stop.getByRole('button', { name: 'Go on' }).click(); await expect(d.getByLabel('Answer of the chatbot')).toHaveValue('Sorry, no.')
   const whole = block({ questions: [{ type: 'ONE', question: 'What is $\\frac{4}{2}$?', options: [{ text: 'two', right: true }, { text: 'three', right: false }], answer: [], why: 'Divide.' }, { type: 'NUMBER', question: 'What is the slope of $3x$?', options: [], answer: ['3'], why: 'It is the factor.' }] })
   await say(page, whole.slice(0, 260)); await d.getByRole('button', { name: 'Paste', exact: true }).click(); await expect(d.getByText('stops before its end')).toBeVisible(); await shot(page, `quiz-cut-${phone}`)
+  await expect(d.locator('.paste-preview')).toContainText('What is'); await expect(d.locator('.paste-preview')).not.toContainText('Divide.'); expect(await fits(page)).toBe(true)
   await d.getByRole('button', { name: 'Copy the request for the rest' }).click(); expect(await heard(page)).toContain('Go on at exactly')
   await say(page, '```json\n' + whole.slice(250)); await d.getByRole('button', { name: 'Paste', exact: true }).click()
-  await expect(d.locator('.paste-preview .katex').first()).toBeVisible(); expect(await fits(page)).toBe(true)
-  await expect(d.locator('.paste-preview')).not.toContainText('Divide.')
-  await d.getByRole('button', { name: 'Use this answer' }).scrollIntoViewIfNeeded(); await shot(page, `quiz-ready-${phone}`)
-  await d.getByRole('button', { name: 'Use this answer' }).click()
   await expect(page).toHaveURL(/\/quiz\//); await expect(d).toHaveCount(0); expect(asked).toEqual([])
 })
 
 test('a topic without a text is written part by part, also after a reload', async ({ page }) => {
   await page.setViewportSize({ width: 1010, height: 760 })
   const asked = await open(page, '/#/c/c/t/t2'), d = box(page), text = (s: string) => ({ kind: 'text', text: s })
-  const round = async (o: unknown) => { await d.getByRole('button', { name: 'Copy prompt' }).click(); await expect(d.getByRole('button', { name: 'Copied' })).toBeVisible(); const p = await heard(page); await say(page, block(typeof o === 'function' ? o(p) : o)); await d.getByRole('button', { name: 'Paste', exact: true }).click(); await d.getByRole('button', { name: 'Use this answer' }).click(); return p }
+  const round = async (o: unknown) => { await d.getByRole('button', { name: 'Copy prompt' }).click(); await expect(d.getByRole('button', { name: 'Copied' })).toBeVisible(); const p = await heard(page); await say(page, block(typeof o === 'function' ? o(p) : o)); await d.getByRole('button', { name: 'Paste', exact: true }).click(); return p }
   await page.getByRole('button', { name: 'Length and focus' }).click(); await shot(page, 'topic-first'); await page.getByRole('button', { name: 'Use my own chatbot' }).click()
   await expect(d.getByText(/planning its parts/)).toBeVisible(); await shot(page, 'topic-plan')
   const reply = (p: string): any => { const schema = JSON.parse(/The schema:\n(\{.*\})/.exec(p)![1]), out: any = {}; for (const k of Object.keys(schema.properties)) out[k] = schema.properties[k].type === 'array' ? [] : 'x'; return { schema, out } }
   await round((p: string) => { const { schema, out } = reply(p); const item = schema.properties.parts.items.properties; out.parts = [1, 2, 3].map(n => Object.fromEntries(Object.keys(item).map(k => [k, item[k].type === 'array' ? [] : k === 'title' ? `Part ${n}` : `About ${n}`]))); return out })
   await expect(d.getByText(/part 1 of 3/)).toBeVisible()
+  await expect(d.getByText('The last answer is saved.')).toBeVisible(); await page.waitForTimeout(300); await shot(page, 'topic-next')
   await page.reload(); await expect(d.getByText(/part 1 of 3/)).toBeVisible()
   const long = (n: number) => `Areas in part ${n} are measured. ` + 'The area below the curve grows with every step that we take. '.repeat(60)
   for (const n of [1, 2, 3]) { await expect(d.getByText(new RegExp(`part ${n} of 3`))).toBeVisible(); await round((p: string) => { const { out } = reply(p), k = Object.keys(out).find(k => Array.isArray(out[k]))!; out[k] = [text(long(n))]; return out }) }
@@ -78,7 +76,7 @@ test('a similar exercise takes its page along as a PDF', async ({ page }) => {
   const d = box(page), file = page.waitForEvent('download'); await d.getByRole('button', { name: /as PDF/ }).click()
   const pdf = readFileSync((await (await file).path())!); expect(pdf.subarray(0, 5).toString()).toBe('%PDF-'); if (process.env.SHOTS) await (await file).saveAs(join(process.env.SHOTS, 'pages.pdf'))
   await page.waitForTimeout(400); await shot(page, 'similar')
-  await d.getByLabel('Answer of the chatbot').fill(block({ problems: [{ title: 'New', points: 4, problem: 'Compute $7 \\cdot 3$ by hand.', solution: '$21$' }] })); await d.getByRole('button', { name: 'Use this answer' }).click()
+  await d.getByLabel('Answer of the chatbot').fill(block({ problems: [{ title: 'New', points: 4, problem: 'Compute $7 \\cdot 3$ by hand.', solution: '$21$' }] }))
   await expect(page.locator('.read')).toContainText('by hand'); expect(asked.filter(a => a.includes('practice'))).toEqual([])
 })
 
@@ -86,7 +84,7 @@ for (const phone of [false, true]) test(`a selected passage is explained and fix
   await page.setViewportSize(phone ? { width: 390, height: 780 } : { width: 1280, height: 800 })
   const asked = await open(page, '/#/c/c/t/t1'), d = box(page)
   const select = (what: string) => page.evaluate(what => { getSelection()!.removeAllRanges(); const w = document.createTreeWalker(document.querySelector('.lesson .content')!, NodeFilter.SHOW_TEXT); for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) { const i = n.data.indexOf(what); if (i >= 0) { getSelection()!.setBaseAndExtent(n, i, n, i + what.length); return } } throw new Error('not there') }, what)
-  const answer = async (text: string) => { await d.getByRole('button', { name: 'Copy prompt' }).click(); await expect(d.getByRole('button', { name: 'Copied' })).toBeVisible(); const p = await heard(page); await say(page, block({ text })); await d.getByRole('button', { name: 'Paste', exact: true }).click(); await d.getByRole('button', { name: 'Use this answer' }).click(); return p }
+  const answer = async (text: string) => { await d.getByRole('button', { name: 'Copy prompt' }).click(); await expect(d.getByRole('button', { name: 'Copied' })).toBeVisible(); const p = await heard(page); await say(page, block({ text })); await d.getByRole('button', { name: 'Paste', exact: true }).click(); return p }
   await page.waitForTimeout(400); await select('important'); await page.getByRole('button', { name: 'Fix', exact: true }).click()
   const fix = page.getByRole('dialog', { name: 'Fix this passage' }); await fix.getByText('Use my own chatbot').click(); await page.waitForTimeout(200); await shot(page, `fix-${phone}`)
   for (const [name, says] of [['Fix LaTeX', 'very important'], ['Clarify', 'truly important'], ['Regenerate', 'central']]) {

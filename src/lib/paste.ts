@@ -81,6 +81,10 @@ export function setChatbot(on: boolean) { always = on; try { if (on) localStorag
 
 export interface Job { id: number; ask: Ask; images: string[]; done: (r: Extract<Reading, { text: string }>) => void; stop: () => void }
 let jobs: Job[] = [], last = 0
+/** What an answer was just used for. A long topic asks for the next one right after it. */
+let used = ''
+const nameFor = (a: Ask) => `${a.mode}/${a.title}`
+export const follows = (j: Job) => used === nameFor(j.ask)
 const subs = new Set<() => void>()
 const set = (next: Job[]) => { jobs = next; subs.forEach(f => f()) }
 /** The one that the person works on. The others wait behind it. */
@@ -93,8 +97,9 @@ export function askPaste(ask: Ask, images: string[]): Promise<Record<string, unk
   if (ask.mode === 'watch') return Promise.reject(new ApiError('refused', 400))
   return new Promise((yes, no) => {
     const id = ++last, end = () => set(jobs.filter(j => j.id !== id))
-    set([...jobs, { id, ask, images, stop: () => { end(); no(new ApiError('pasteclosed', 500)) }, done: r => {
-      end()
+    set([...jobs, { id, ask, images, stop: () => { used = ''; end(); no(new ApiError('pasteclosed', 500)) }, done: r => {
+      used = nameFor(ask); end()
+      setTimeout(() => { if (used === nameFor(ask)) used = '' }, 60_000)
       const cut = r.is === 'cut'
       try { yes(ask.mode === 'check' ? { ...clean(JSON.stringify(r.value), ask.exam ? Number(ask.points) : 5, ask.labels), model: PASTE_NAME } : { text: r.text, model: PASTE_NAME, cut, ...(cut ? { why: 'MAX_TOKENS' } : {}) }) } catch { no(new ApiError('unusable', 502)) }
     } }])
