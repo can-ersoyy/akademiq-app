@@ -13,6 +13,7 @@ import { ankiFile, cards } from '../lib/anki'
 import { inPoints, link } from './steps'
 import { MakeGroup, MakePart, useParts } from './Generate'
 import { AllLonger } from './Length'
+import { RewriteMany } from './RewriteMany'
 import { AllExtras, TopicList, WriterPanel } from './Topics'
 import { KnowledgeMap } from './KnowledgeMap'
 import { AddTopics } from './AddTopics'
@@ -67,7 +68,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       <NavTabs label="Parts of the course" tabs={TABS.filter(([t]) => has(t)).map(([t, name]) => ({ href: `#/c/${courseId}${t ? '/' + t : ''}`, name, on: active === t }))} />
       {(live.length > 0 || plan) && active !== 'map' && active !== 'sort' && active !== 'files' && active !== 'notebooks' && active !== 'forensics' && !course.archived && <WriterPanel course={course} tab={active} />}
       {active === 'review' && <Review courseId={courseId} />}
-      {active === '' && plan && !course.archived && <AllLonger course={course} />}
+      {active === '' && plan && !course.archived && <div className="row"><AllLonger course={course} /><RewriteMany course={course} plan={plan} lessons={lessons} /></div>}
       {active === '' && plan && !course.archived && <AllExtras course={course} plan={plan} />}
       {active === '' && plan && !course.archived && <ExamPlan course={course} plan={plan} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}
       {active === '' && plan && <TopicList course={course} plan={shown.plan(course, plan)} files={live} lessons={lessons} done={new Set([...progress].filter(([, p]) => p.status === 'done').map(([k]) => k))} />}

@@ -3,7 +3,10 @@ import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
 import * as db from '../lib/db'
 import { isRight, type Pick } from '../lib/quiz'
-import { makeAllSteps, makeSteps, makingAllOf, makingOf, makingVersion, NOWHERE, onMaking, openPart, partsOf, prepare, savePlace, screensOf, stepsId, stopAllSteps, type Making, type Part } from '../lib/steps'
+import { makeAllSteps, makeSteps, makingAllOf, makingOf, makingVersion, NOWHERE, onMaking, openPart, partsOf, prepare, readSteps, savePlace, screensOf, stepsId, stopAllSteps, type Making, type Part } from '../lib/steps'
+import { PASTE, PASTE_NAME } from '../lib/paste'
+import { readStepsBatch, stepsBatchFile, stepsBatchPrompt } from '../lib/pasteBatch'
+import { syncSoon } from '../lib/sync'
 import type { CourseRec, LessonRec, StepQuestion, StepsRec, Topic } from '../lib/types'
 import { ownFor } from '../lib/own'
 import { Rich } from './bits'
@@ -31,8 +34,52 @@ export function LearnCard({ course, topic }: { course: CourseRec; topic: Topic }
   return <a className="learn-card" href={'#' + linkOf(course.id, topic.id)}><Icon name="layers" /><span><b>Learn step by step</b><span>{done ? `${done} of ${d.parts.length} ${d.parts.length === 1 ? 'lesson' : 'lessons'} finished` : 'Short explanations, each followed by a few questions'}</span></span><Icon name="next" size={18} /></a>
 }
 
+function saveBlob(blob: Blob, name: string) { const a = document.createElement('a'), url = URL.createObjectURL(blob); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000) }
+
+function BatchStepsDialog({ course, topic, lesson, parts, onClose }: { course: CourseRec; topic: Topic; lesson: LessonRec; parts: Part[]; onClose: () => void }) {
+  const [pasted, setPasted] = useState(''), [copied, setCopied] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const promptText = stepsBatchPrompt(course, topic.title, parts)
+  const reading = pasted.trim() ? readStepsBatch(pasted, parts.map(p => p.n), course.lang) : null
+  const matched = reading?.lessons.length ?? 0
+  const download = () => { setError(''); saveBlob(stepsBatchFile(course, topic.title, parts), stepsBatchFile(course, topic.title, parts).name); setCopied('file') }
+  const copy = async () => { setError(''); try { await navigator.clipboard.writeText(promptText); setCopied('prompt') } catch { setError('This browser did not allow copying. Save the file instead.') } }
+  const apply = async () => {
+    if (!reading?.lessons.length) return
+    setBusy(true); setError('')
+    try {
+      let saved = 0
+      for (const l of reading.lessons) {
+        const part = parts.find(p => p.n === l.part)
+        if (!part) continue
+        const got = readSteps(l.text, l.cut)
+        if (!got.steps.length) continue
+        await db.put('steps', { id: stepsId(course.id, topic.id, part.n), courseId: course.id, topicId: topic.id, title: part.title, sig: part.sig, steps: got.steps, takeaway: got.takeaway, images: lesson.images, checked: false, model: PASTE_NAME, at: Date.now() })
+        saved++
+      }
+      if (!saved) { setError('No usable lessons were found in this JSON.'); return }
+      syncSoon(); onClose()
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save the lessons.') } finally { setBusy(false) }
+  }
+  return <Dialog title={`Create ${parts.length} ${parts.length === 1 ? 'lesson' : 'lessons'} with your chatbot`} wide onClose={onClose}>
+    <div className="paste">
+      <p className="fine">One prompt creates all {parts.length} lessons — and tells your chatbot to spawn one subagent per lesson if it supports subagents. Answers from your own chatbot are not double-checked automatically.</p>
+      <ol className="paste-steps">
+        <li><h3>Send the task to your chatbot</h3>
+          <Row><Button variant="primary" onClick={download}>Save as a file</Button><Button onClick={() => void copy()}>{copied === 'prompt' ? 'Copied' : 'Copy prompt'}</Button></Row>
+          {copied === 'file' && <p className="fine" role="status">Attach the file in your chatbot and send it.</p>}</li>
+        <li><h3>Paste the combined JSON answer</h3>
+          <label>Answer of the chatbot<textarea rows={5} value={pasted} spellCheck={false} placeholder="Paste the ```json block containing all lessons" onChange={e => setPasted(e.target.value)} /></label></li>
+      </ol>
+      {error && <p className="bad" role="alert">{error}</p>}
+      {reading && reading.is === 'none' && <Notice error role="alert">Could not find any matching lessons in this JSON yet. Make sure it includes a <code>lessons</code> array with each exact <code>part</code> number.</Notice>}
+      {reading && matched > 0 && <Notice role="status">Found {matched} of {parts.length} lessons{reading.is === 'cut' ? ' (partial — you can save what is here now)' : ''}.</Notice>}
+      <Row><Button variant="primary" disabled={busy || !matched} onClick={() => void apply()}>{busy ? 'Saving…' : matched ? `Save ${matched} ${matched === 1 ? 'lesson' : 'lessons'}` : 'Save lessons'}</Button><Button variant="text" onClick={onClose}>Cancel</Button></Row>
+    </div>
+  </Dialog>
+}
+
 export function Learn({ courseId, topicId, part, onAccount }: { courseId: string; topicId: string; /** Counts from 1. Missing: the list of lessons. */ part?: string; onAccount: () => void }) {
-  const [pickAll, setPickAll] = useState(false), batch = useMakingAll(courseId, topicId)
+  const [pickAll, setPickAll] = useState(false), [batchPaste, setBatchPaste] = useState(false), batch = useMakingAll(courseId, topicId)
   const d = useLive(async () => {
     const [course, plan, lesson, all] = await Promise.all([db.get('course', courseId), db.get('plan', courseId), db.get('lesson', `${courseId}/${topicId}`), db.list('steps', courseId)])
     return { course, topic: plan?.topics.find(t => t.id === topicId), lesson, made: new Map(all.filter(s => s.topicId === topicId).map(s => [s.id, s])) }
@@ -44,14 +91,19 @@ export function Learn({ courseId, topicId, part, onAccount }: { courseId: string
   if (at) return <Lesson key={at.n} course={course} topic={topic} lesson={lesson} parts={parts} part={at} rec={made.get(stepsId(courseId, topicId, at.n))} onAccount={onAccount} />
   const missing = parts.filter(p => { const r = made.get(stepsId(courseId, topicId, p.n)); return !r || r.sig !== p.sig })
   const allLabel = missing.length === parts.length ? 'Create all lessons' : `Create remaining ${missing.length === 1 ? 'lesson' : `${missing.length} lessons`}`
-  const startAll = (model?: string) => { setPickAll(false); if (!canMake() && !model) onAccount(); else void makeAllSteps(course, topic, lesson, missing, model) }
+  const startAll = (model?: string) => {
+    setPickAll(false)
+    if (model === PASTE || ownFor('steps', model) === PASTE) { setBatchPaste(true); return }
+    if (!canMake() && !model) onAccount(); else void makeAllSteps(course, topic, lesson, missing, model)
+  }
   return <main className="course"><header className="bar"><HomeButton /><IconButton label="Back to the topic" icon="back" onClick={() => back(home)} /><span className="grow" /></header>
     <div className="lesson"><h1>{topic.title}</h1><p className="lead">Learn this topic in short lessons. Each one explains a little and then asks about it.</p>
       {batch && <Notice as="p" role="status"><span>Creating lessons: {batch.done + 1} of {batch.total}. You can leave this page, it goes on.</span><Button onClick={() => stopAllSteps(courseId, topicId)}>Stop</Button></Notice>}
       <ol className="learn-list">{parts.map(p => { const id = stepsId(courseId, topicId, p.n), r = made.get(id), m = makingOf(id), n = r ? screensOf(r, []).length : 0, pl = r?.place; const status = m && 'at' in m ? (m.at === 'write' ? 'Being made…' : 'Checking questions…') : m && 'error' in m ? 'Could not be made' : pl?.done ? 'Finished' : pl?.i ? `Continue at ${Math.min(pl.i + 1, n)} of ${n}` : r ? `${n} short screens` : 'Is made when you open it'; return <li key={p.n}><a href={'#' + linkOf(courseId, topicId, p.n)}><span className={'learn-dot' + (pl?.done ? ' done' : '')}>{pl?.done ? <Icon name="check" size={18} /> : p.n + 1}</span><span><b><Rich text={p.title} inline /></b><span className="fine">{status}</span></span></a></li> })}</ol>
       <p className="fine">AI makes each lesson once from the text of the topic, with two requests<Left kind="writes" before=", " />. The answers are checked on this device, without AI.</p>
       <Row>{canMake() && !course.archived && missing.length > 0 && !batch && <Button variant="primary" onClick={() => setPickAll(true)}>{allLabel}</Button>}<ButtonLink href={'#' + home}>Read the whole text instead</ButtonLink></Row></div>
-    {pickAll && <Dialog title={allLabel} onClose={() => setPickAll(false)}><PickModel verb={allLabel} kind="writes" cloudOnly note={`Creates ${missing.length} ${missing.length === 1 ? 'lesson' : 'lessons'} one after another with this model. Uses two requests per lesson for cloud models, or one copy-and-paste round per lesson for your own chatbot.`} onPick={how => startAll(how.model)} /></Dialog>}</main>
+    {pickAll && <Dialog title={allLabel} onClose={() => setPickAll(false)}><PickModel verb={allLabel} kind="writes" cloudOnly note={`Creates ${missing.length} ${missing.length === 1 ? 'lesson' : 'lessons'} with this model. Uses two requests per lesson for cloud models, or one combined prompt (with subagent instructions) for your own chatbot.`} onPick={how => startAll(how.model)} /></Dialog>}
+    {batchPaste && <BatchStepsDialog course={course} topic={topic} lesson={lesson} parts={missing} onClose={() => setBatchPaste(false)} />}</main>
 }
 
 function Lesson({ course, topic, lesson, parts, part, rec, onAccount }: { course: CourseRec; topic: Topic; lesson: LessonRec; parts: Part[]; part: Part; rec?: StepsRec; onAccount: () => void }) {
