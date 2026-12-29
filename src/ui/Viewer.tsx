@@ -34,12 +34,14 @@ export function Viewer({ courseId, fileId }: { courseId: string; fileId: string 
 
 const Notebook = lazy(() => import('./Notebook'))
 
-const isVideo = (f: FileRec) => f.mime.startsWith('video/') || /\.(mp4|m4v|webm|mov|mkv|avi)$/i.test(f.name)
+const isVideo = (f: FileRec) => f.mime.startsWith('video/') || /\.(mp4|m4v|fv4|f4v|flv|webm|mov|mkv|avi|wmv|mpe?g|ogv)$/i.test(f.name)
+const isAudio = (f: FileRec) => f.mime.startsWith('audio/') || /\.(mp3|m4a|wav|ogg|opus|flac|aac)$/i.test(f.name)
+const playableMime = (f: FileRec) => (/\.(fv4|f4v)$/i.test(f.name) ? 'video/mp4' : f.mime === 'text/html' ? 'text/plain' : f.mime)
 /** The page of the course at the university, if it came from Moodle. */
 const moodleOf = (key?: string | null) => { const [host, id] = key?.split('/') ?? []; return host && id ? `https://${host}/course/view.php?id=${encodeURIComponent(id)}` : '' }
 
-/** Shows files that are not PDFs: Moodle pages with links, notebooks, code and pictures. A video is not even loaded. */
-export function OtherFile({ file }: { file: FileRec }) { return isVideoNotes(file) ? <VideoFile file={file} /> : isVideo(file) ? <VideoCard file={file} /> : <OpenFile file={file} /> }
+/** Shows files that are not PDFs: Moodle pages with links, notebooks, code, pictures, audio and stored videos. */
+export function OtherFile({ file }: { file: FileRec }) { return isVideoNotes(file) ? <VideoFile file={file} /> : isVideo(file) && file.size === 0 ? <VideoCard file={file} /> : <OpenFile file={file} /> }
 
 function VideoCard({ file }: { file: FileRec }) {
   const [note, setNote] = useState('')
@@ -53,21 +55,24 @@ function VideoCard({ file }: { file: FileRec }) {
 
 function OpenFile({ file }: { file: FileRec }) {
   const [state, setState] = useState<{ url?: string; text?: string; error?: string }>({})
+  const [mediaError, setMediaError] = useState(false)
   useEffect(() => {
     let url = '', live = true
+    setMediaError(false)
     openFile(file.sha).then(async b => {
       const small = /^text\/|json/.test(file.mime) && b.size < 5e6
       const text = small ? await b.text() : undefined
       if (!live) return
-      url = URL.createObjectURL(new Blob([b], { type: file.mime === 'text/html' ? 'text/plain' : file.mime }))
+      url = URL.createObjectURL(new Blob([b], { type: playableMime(file) }))
       setState({ url, text })
     }, e => { if (live) setState({ error: e.message }) })
     return () => { live = false; if (url) URL.revokeObjectURL(url) }
-  }, [file.sha, file.mime])
+  }, [file.sha, file.mime, file.name])
   if (state.error) return <div className="read"><p className="bad">{state.error}</p></div>
   if (!state.url) return <div className="read"><p>Opening</p></div>
   const save = <p><ButtonLink href={state.url} download={file.name}>Save file</ButtonLink></p>
-  if (file.mime.startsWith('audio/')) return <div className="read"><audio controls src={state.url} />{save}</div>
+  if (isVideo(file)) return <div className="read">{mediaError ? <Notice as="p">Your browser cannot play this video format directly. Save the file to open it in a media player.</Notice> : <video controls playsInline preload="metadata" src={state.url} onError={() => setMediaError(true)} style={{ width: '100%', maxHeight: '75vh', borderRadius: 8, background: '#000' }} />}{save}</div>
+  if (isAudio(file)) return <div className="read">{mediaError ? <Notice as="p">Your browser cannot play this audio format directly. Save the file to open it in a media player.</Notice> : <audio controls preload="metadata" src={state.url} onError={() => setMediaError(true)} style={{ width: '100%' }} />}{save}</div>
   if (file.mime.startsWith('image/')) return <div className="read"><img src={state.url} alt={file.name} />{save}</div>
   if (file.mime === 'text/html' && state.text) return <MoodlePage html={state.text} courseId={file.courseId} />
   if (file.mime.includes('ipynb') && state.text) return <Suspense fallback={<div className="read"><p>Opening</p></div>}><Notebook key={file.id + file.sha} file={file} text={state.text} /></Suspense>

@@ -99,7 +99,7 @@ function Options({ onZip }: { onZip: () => void }) {
   </div>
 }
 
-export const ACCEPT = '.zip,.imscc,.pdf,.jpg,.jpeg,.png,.webp,.txt,.md,.ipynb,.docx,.pptx,application/zip,application/pdf,image/*'
+export const ACCEPT = '.zip,.imscc,.pdf,.jpg,.jpeg,.png,.webp,.txt,.md,.ipynb,.docx,.pptx,.mp4,.m4v,.fv4,.f4v,.flv,.webm,.mov,.mkv,.avi,.wmv,.mpeg,.mpg,.ogv,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac,application/zip,application/pdf,image/*,video/*,audio/*'
 
 export function ImportDialog({ files: chosen, sent, into, onClose, onWork, onDone }: { into?: CourseRec; onClose: () => void; /** While the files are being added. */ onWork?: (on: boolean) => void; onDone?: () => void } & ({ files: File[]; sent?: undefined } | { files?: undefined; sent: Sent })) {
   const [info, setInfo] = useState<(ZipInfo & { moodle: boolean }) | null>(null)

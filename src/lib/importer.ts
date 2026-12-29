@@ -25,7 +25,8 @@ const MIME: Record<string, string> = {
   json: 'application/json', ipynb: 'application/x-ipynb+json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp',
   // Code and configuration of programming courses, shown as text.
   ...Object.fromEntries('zig tla cfg rs ts tsx js jsx mjs cjs hs sql go sh bash zsh yaml yml toml xml css scss hpp cc cxx hh rb php swift kt scala lua pl ml mli ex exs erl clj jl f90 asm s v sv vhd makefile cmake nix dockerfile ini conf env diff patch log'.split(' ').map(e => [e, 'text/plain'])),
-  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', zip: 'application/zip',
+  mp4: 'video/mp4', m4v: 'video/mp4', fv4: 'video/mp4', f4v: 'video/mp4', flv: 'video/x-flv', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', avi: 'video/x-msvideo', wmv: 'video/x-ms-wmv', mpeg: 'video/mpeg', mpg: 'video/mpeg', ogv: 'video/ogg',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', zip: 'application/zip',
 }
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
@@ -48,7 +49,7 @@ const LOOSE = 'Added files'
 export async function readSelection(files: File[]): Promise<ZipInfo & { moodle: boolean }> {
   const out: ZipInfo & { moodle: boolean } = { title: '', moodleKey: null, stamp: '', size: 0, files: [], moodle: false }
   for (const f of files) {
-    if (!isZip(f)) { const size = VIDEO.test(f.name) ? 0 : f.size; out.size += size; out.files.push({ path: f.name.normalize('NFC'), size }); continue }
+    if (!isZip(f)) { out.size += f.size; out.files.push({ path: f.name.normalize('NFC'), size: f.size }); continue }
     const i = await readZipInfo(f)
     out.size += i.size; out.files.push(...i.files)
     if (i.moodleKey && !out.moodleKey) { out.moodleKey = i.moodleKey; out.title = i.title; out.moodle = true }
@@ -162,7 +163,6 @@ async function* collect(files: File[], skip: Set<string>, page: string): AsyncGe
     if (skip.has(f.name.normalize('NFC'))) continue
     const inFolder = f.webkitRelativePath?.split('/').slice(0, -1).join('/')
     let path = `${inFolder || LOOSE}/${f.name.normalize('NFC').replace(/[/\\]/g, '_')}`, blob: Blob = f
-    if (VIDEO.test(f.name)) { yield { item: videoNote(path, page), part: i * share, loose: true }; continue }
     let mime = mimeOf(f.name)
     if (mime === 'application/octet-stream') mime = await detectMime(f, f.type || mime)
     if (/^image\/(jpeg|png|webp)$/.test(mime)) try { blob = await photoToPdf(f); mime = blob.type; path = path.replace(/\.[a-z0-9]+$/i, '.pdf') } catch { /* stays a picture */ }
