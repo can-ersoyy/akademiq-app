@@ -204,6 +204,8 @@ async function settle(courseId: string, id: string, title: string, topic: Topic 
     const { topicId: _i, topicIds: _l, ...rest } = x!, ids = [...new Set(topicsOf(x!).flatMap(t => (t !== id ? t : topic?.id ?? [])))]
     return { ...rest, ...(ids.length ? { topicId: ids[0] } : {}), ...(ids.length > 1 || (!ids.length && !isPractice(x!)) ? { topicIds: ids } : {}) }
   })
+  // They were made from a text that is gone or has changed. New ones can be made from the new text.
+  for (const s of await db.list('steps', courseId)) if (s.topicId === id) await db.remove('steps', s.id)
   for (const q of quizzes) if (q.topicId === id && !q.deleted) await db.update('quiz', q.id, x => (topic ? { ...x!, topicId: topic.id } : { ...x!, deleted: true }))
   if (daily) {
     const next = retask(daily, id, topic?.id ?? '', k => (k.startsWith(prefix) ? card(k) : dropped.has(k) ? '' : k))

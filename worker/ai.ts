@@ -12,7 +12,7 @@ import { readSettings, learnCap, type Level, type Settings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'notebook', 'fingerprint', 'split', 'explain', 'simplify', 'rework', 'repair', 'extras', 'draw', 'translate', 'chat', 'watch']
+export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'steps', 'notebook', 'fingerprint', 'split', 'explain', 'simplify', 'rework', 'repair', 'extras', 'draw', 'translate', 'chat', 'watch']
 type Part = { text: string } | { image: Uint8Array }
 export interface Clip { id: string; from: number; to: number }
 /** Only a checked id and whole seconds go into the address. */
@@ -310,7 +310,7 @@ export async function ai(req: Request, env: Env, user: User, ctx: ExecutionConte
       if (Date.now() > until) break
       const t0 = Date.now()
       try {
-        const r = await answerOf(env, m, a, images, writing ? 240_000 : 80_000, set.thinking?.[a.mode], ['check', 'solve', 'practice', 'quiz', 'notebook'].includes(a.mode))
+        const r = await answerOf(env, m, a, images, writing ? 240_000 : 80_000, set.thinking?.[a.mode], ['check', 'solve', 'practice', 'quiz', 'steps', 'notebook'].includes(a.mode))
         if (a.mode !== 'check' && r.cut && !/^(MAX_TOKENS|length)$/.test(r.why ?? '')) {
           // A filter stopped it in the middle. Another model may get to the end. Until then this is kept.
           note(m, false, `stopped in the middle (${r.why})`, t0, r)

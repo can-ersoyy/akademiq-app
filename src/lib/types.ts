@@ -344,6 +344,19 @@ export interface QuizQuestion { type: 'one' | 'many' | 'true' | 'number' | 'word
 export interface QuizTry { id: string; at: number; seconds: number; limit: number; right: number; of: number; wrong: number[] }
 export interface QuizRec { id: string; courseId: string; topicId: string; title: string; questions: QuizQuestion[]; tries: QuizTry[]; model: string; at: number; deleted?: boolean }
 
+/** A question of a step. `each` says something to whoever chose that option, in the order of the options. */
+export type StepQuestion = QuizQuestion & { hint?: string; each?: string[] }
+/** One piece to read, and the questions about it. */
+export interface Step { title: string; text: string; questions: StepQuestion[] }
+/** One part of a topic to learn step by step. The id is that of the topic and the number of the part. */
+export interface StepsRec { id: string; courseId: string; topicId: string; title: string;
+  /** From which version of the text it was made. */
+  sig: string; steps: Step[]; takeaway: string; images: Source[];
+  /** AI solved all questions a second time. */
+  checked: boolean; model: string; at: number;
+  /** Where the person is. `missed` names questions as "step.question", `done` is when the end was reached first. */
+  place?: { i: number; missed: string[]; done?: number; at: number } }
+
 /** A link that was saved for later. It belongs to no course. The id names what it leads to, see inbox.ts. */
 export interface InboxRec { id: string; url: string; /** Empty until it is known. */ title: string; kind: 'youtube' | 'arxiv' | 'web';
   note?: string; noteAt?: number;
@@ -374,6 +387,7 @@ export interface Kinds {
   daily: DailyRec
   notebook: NotebookRec
   quiz: QuizRec
+  steps: StepsRec
   inbox: InboxRec
 }
 export type Kind = keyof Kinds

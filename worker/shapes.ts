@@ -128,6 +128,13 @@ export function shapeOf(a: Ask): Shape | null {
         const answer = choice ? options.flatMap((x, n) => (x.right === true ? [A(n)] : [])).join(', ') : (Array.isArray(q.answer) ? q.answer : [q.answer]).map(F).filter(Boolean).join(' | ')
         return `=== QUESTION ${i + 1} ===\nTYPE: ${T(q.type)}\n${T(q.question).trim()}${choice ? options.map((x, n) => `\n${A(n)}) ${G(x.text)}`).join('') : ''}\nANSWER: ${answer}\nWHY: ${T(q.why).trim()}`
       }).join('\n') + done(whole) }
+    case 'steps': return { name: 'steps', ask: `${KINDS}\n\nread: the piece to read, as blocks. options: only for ONE and MANY, each with right true or false and "said", the sentence to whoever chose it. Else empty. answer: for TRUE "true" or "false", for NUMBER the number, for WORD every way to write the term. Empty for ONE and MANY.`,
+      schema: obj({ steps: list(obj({ title: str(), read: blocks(false), questions: list(obj({ type: pick(['ONE', 'MANY', 'TRUE', 'NUMBER', 'WORD']), question: str(), options: list(obj({ text: str(), right: yes(), said: str() })), answer: list(str()), hint: str(), why: str() })) })), takeaway: str() }),
+      write: (o, whole) => { let n = 0; return L(o.steps).map((s, i) => `=== STEP ${i + 1} ===\nTITLE: ${G(s.title)}\n${body(s.read)}${L(s.questions).map(q => {
+        const choice = q.type === 'ONE' || q.type === 'MANY', options = L(q.options), A = (k: number) => String.fromCharCode(65 + k)
+        const answer = choice ? options.flatMap((x, k) => (x.right === true ? [A(k)] : [])).join(', ') : (Array.isArray(q.answer) ? q.answer : [q.answer]).map(F).filter(Boolean).join(' | ')
+        return `\n=== QUESTION ${++n} ===\nTYPE: ${T(q.type)}\n${T(q.question).trim()}${choice ? options.map((x, k) => `\n${A(k)}) ${G(x.text)}`).join('') : ''}\nANSWER: ${answer}\nWHY: ${T(q.why).trim()}\nHINT: ${G(q.hint)}${choice ? options.map((x, k) => (G(x.said) ? `\nIF ${A(k)}: ${G(x.said)}` : '')).join('') : ''}`
+      }).join('')}`).join('\n') + (G(o.takeaway) ? `\nTAKEAWAY: ${G(o.takeaway)}` : '') + done(whole) } }
     // Every line of code is a text of its own. A line break inside of a text could be read as the start of a LaTeX command, such as \nu.
     case 'notebook': return { name: 'notebook', ask: 'title: 2 to 7 words. cells: in their order. kind text: "text" has the Markdown, and "code" is an empty list. kind code: "code" has the Python program that the student runs, as a list with one entry for every line, with its spaces at the start and an empty entry for an empty line, and "text" is empty. The code belongs to the content.',
       schema: obj({ title: str(), cells: list(obj({ kind: pick(['text', 'code']), text: str('Markdown with LaTeX between $ signs'), code: list(str('one line of Python')) })) }),

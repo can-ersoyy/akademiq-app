@@ -6,7 +6,7 @@ import { DEPTHS } from '../src/lib/depth'
 import { colabPrompt, librariesPrompt } from '../src/lib/libraries'
 import type { Depth } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | /** One part of a chapter as short pieces with questions. */ 'steps' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
 /** What is to be done with a selected passage. own: what the student writes. */
 export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
@@ -55,7 +55,7 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   /** How long a chapter gets. Missing: short, written in one go. */
   depth?: Depth;
   /** Long chapters: plan its parts, or write one of them. Without it, what `only` names is written. */
-  stage?: 'plan' | 'part' | 'more';
+  stage?: 'plan' | 'part' | 'more' | /** Steps: solve and correct a finished lesson. */ 'check';
   /** How many lecture pages the material has. */
   pages?: number;
   /** The material has sources from the web beside the pages. */
@@ -66,7 +66,7 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   own?: string }
 
 /** Tasks that write a course. Everything else is something that a person waits for. */
-export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'notebook', 'fingerprint', 'split', 'repair', 'extras', 'translate', 'watch'])
+export const WRITING = new Set<Mode>(['plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'steps', 'notebook', 'fingerprint', 'split', 'repair', 'extras', 'translate', 'watch'])
 export const MOST_CODE = 20_000, MOST_CODE_OUT = 4_000
 export const hasCode = (a: Ask) => typeof a.code === 'string' && !!a.code.trim()
 /** The code with line numbers, so that the answer can name lines, and what its last run printed. */
@@ -467,6 +467,64 @@ If there is a syllabus, cover exactly what it names, all of it and nothing else,
 Answer with these lines only, titles and summaries in ${language}:
 COURSE | short name of the course
 TOPIC | title | one sentence that says what the student can do afterwards | English search phrase of 1 to 5 words that finds the best encyclopedia article for this topic`
+
+  if (a.mode === 'steps') return `${a.stage === 'check' ? `You are a strict professor. An assistant turned a section of a university chapter into a short lesson that is learned step by step: "${a.title}". It must not teach anything wrong. ${SAFE}
+The material contains THE SECTION and THE LESSON TO CHECK. Go through the lesson step by step. Solve every question yourself from its text alone, before you look at the marked answer. Then return the whole lesson, corrected:
+- If a marked answer is wrong, or another option could be defended too, rewrite the question with its options. Recalculate every number, also in the pieces to read.
+- For questions about who knows or sees what, check for each one what has really arrived there.
+- If a question asks about something that no piece before it explained, change the question or explain it there.
+- If a question is trivial or only repeats words of the piece before, replace it by one that needs a thought. If a hint or a reason is missing, write it.
+- Keep what is good word for word. Everything has to follow the rules for the lesson:` : `You turn one section of a university chapter into a short lesson that a student learns step by step: "${a.title}". ${SAFE}
+The material contains THE SECTION. The student knows what was learned before, but has not read this section.`}
+
+Every step is one piece to read, and then questions about exactly this piece. The student always learns first and is asked afterwards.
+
+The pieces to read:
+- 3 to 5 steps that together teach everything important of the section, in its order. Each has one subject and 90 to 170 words. Later steps build on the earlier ones.
+- Explain it so that the student really understands it: start from a concrete case or a problem to be solved, then the idea, then the formula if there is one, with the meaning of every symbol. Short sentences, simple words, important terms in bold. Do not only name things.
+- Most pieces need an example block with small numbers, calculated completely, or a plot. If a value decides how something behaves, use a plot with a slider and tell the student what to try with it.
+- Take facts, notation and results from the section. Leave out side remarks, history, and references to slides, sources or numbers in square brackets.${/\]\(fig:/.test(a.context ?? '') ? ' A line like ![…](fig:…) is a figure. Copy it exactly if the piece needs it.' : ''}
+
+The questions:
+- 1 to 3 after each piece, answerable with what was read up to there. They need a thought or a calculation in a concrete case: what happens if, what follows, which step is wrong, what comes out. Never ask for a definition, a name, or for something that is found by looking up the same words in the piece, and never for a trivial number such as 0.
+- Use at least 3 types in the lesson. ONE: one of 3 or 4 options is right. MANY: 2 or 3 of 4 options are right. TRUE: a statement that is true or false. NUMBER: the answer is one number that is easy to calculate by hand, and the question says how it is rounded. WORD: a term of 1 to 3 words.
+- Wrong options are what comes out of a typical mistake, about as long as the right one. IF says to whoever chose this option in one sentence which thought was wrong, or why it is right. Never "all of the above", never only a letter as an option.
+- HINT is the next thought to have, without the answer. WHY explains the solution in 1 to 3 sentences, with the calculation. Never name options by their letters in HINT and WHY.
+- Work out every answer twice. A program grades them, so nothing else may be right.
+- No praise, no jokes, no points, no exclamation marks. Do not refer to "the section" or "the text".
+
+TAKEAWAY is the one sentence to remember.
+Write in ${language}, in Markdown. ${MATHS}
+
+${EXTRAS}
+${BLOCKS}
+
+Answer in exactly this form, with the capital words in English:
+=== STEP 1 ===
+TITLE: 2 to 7 words
+the piece to read
+=== QUESTION 1 ===
+TYPE: ONE
+text of the question
+A) option
+B) option
+C) option
+ANSWER: B
+WHY: the solution
+HINT: the next thought
+IF A: what was wrong
+IF B: why it is right
+IF C: what was wrong
+=== QUESTION 2 ===
+TYPE: NUMBER
+text of the question
+ANSWER: 2.5
+WHY: the solution
+HINT: the next thought
+=== STEP 2 ===
+...
+TAKEAWAY: one sentence
+=== END ===`
 
   if (a.mode === 'quiz') return `You write a quiz for one topic of a self-study course for a university student: "${a.title}". ${SAFE}
 The material contains the chapter that the student has read, how many questions to write, which types and how hard they are, and questions that already exist. A program grades the answers, so every answer has to be clear without doubt.

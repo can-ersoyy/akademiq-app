@@ -1,7 +1,7 @@
 import { joinPlans } from './assign'
 import { mergeDaily } from './mergeDaily'
 import { addedOnly, joinCells } from './notebook'
-import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, Marker, NotebookRec, QuizRec } from './types'
+import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, Marker, NotebookRec, QuizRec, StepsRec } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
 export function mergeInk(a: InkRec, b: InkRec): InkRec {
@@ -50,6 +50,11 @@ export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: an
   if (kind === 'ink') return { data: mergeInk(mine, theirs), dirty: true }
   if (kind === 'attempt') return { data: mergeAttempt(mine, theirs), dirty: true }
   if (kind === 'quiz') { const a = mine as QuizRec, b = theirs as QuizRec; return { data: { ...b, deleted: a.deleted || b.deleted, tries: [...new Map([...b.tries, ...a.tries].map(t => [t.id, t])).values()].sort((x, y) => x.at - y.at).slice(-50) }, dirty: true } }
+  if (kind === 'steps') {
+    // The newer lesson stays. The place only counts for the lesson that it was reached in.
+    const a = mine as StepsRec, b = theirs as StepsRec, r = a.at === b.at ? (theirs.gone ? b : a) : a.at > b.at ? a : b, place = a.at === b.at && (b.place?.at ?? 0) > (a.place?.at ?? 0) ? b.place : r.place
+    return { data: { ...r, ...(place ? { place } : {}) }, dirty: r === a || place !== b.place }
+  }
   if (kind === 'notebook') {
     // Each cell keeps its latest text and its latest place, wherever they come from.
     const a = mine as NotebookRec, b = theirs as NotebookRec

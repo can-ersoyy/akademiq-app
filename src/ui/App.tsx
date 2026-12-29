@@ -26,6 +26,7 @@ import { FormulaSheet } from './FormulaSheet'
 import { StorageNote } from './Saved'
 import { Settings } from './Settings'
 import { QuizPage } from './Quiz'
+import { Learn } from './Learn'
 import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
 import { TopicPage } from './Topics'
@@ -111,6 +112,7 @@ export function App() {
     else if (b === 'f') { page = <Viewer key={key + c} courseId={id} fileId={c} />; pageKey = `c/${id}/f/${c}` }
     else if (b === 'split') { page = <SplitEditor key={key + c} courseId={id} fileId={c} />; pageKey = `c/${id}/split/${c}` }
     else if (b === 'quiz' && c) { page = <QuizPage key={key + c} courseId={id} quizId={c} />; pageKey = `c/${id}/quiz/${c}` }
+    else if (b === 'learn' && c) { page = <Learn key={key + c + (d ?? '')} courseId={id} topicId={c} part={d} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/learn/${c}/${d ?? ''}` }
     else if (b === 'search') { page = <Search key={key + id} courseId={id} />; pageKey = `c/${id}/search` }
     else if (b === 'sheet') { page = <FormulaSheet key={key + id} courseId={id} />; pageKey = `c/${id}/sheet` }
     else { page = <Course key={key + id} courseId={id} tab={b ?? ''} />; pageKey = `c/${id}` }

@@ -1,0 +1,103 @@
+.learn-card {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  background: var(--paper);
+  color: inherit;
+  text-decoration: none;
+}
+.learn-card:hover {
+  border-color: var(--ink);
+}
+.learn-card > svg {
+  flex: none;
+  color: var(--blue);
+}
+.learn-card > span,
+.learn-list a > span:last-child {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.learn-card > span > span {
+  color: var(--soft);
+  font-size: 0.95rem;
+}
+.learn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.learn-list li + li {
+  border-top: 1px solid var(--rule);
+}
+.learn-list a {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 0.2rem;
+  color: inherit;
+  text-decoration: none;
+}
+.learn-list a:hover b {
+  text-decoration: underline;
+}
+.learn-dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  font-weight: 600;
+}
+.learn-dot.done {
+  border-color: var(--green-fill);
+  background: var(--green-fill);
+  color: var(--on-fill);
+}
+.learn-box {
+  display: grid;
+  gap: 1.2rem;
+  grid-template-columns: minmax(0, 1fr);
+  outline: none;
+}
+.learn-box h2 {
+  margin: 0;
+}
+.learn-box .content,
+.learn-end {
+  font-size: 1.1rem;
+  line-height: 1.6;
+}
+.learn-box .quiz-option small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--soft);
+  font-size: 0.93rem;
+}
+.learn-hint {
+  background: var(--hint);
+  border-radius: var(--r2);
+  padding: 0.8rem 1rem;
+}
+.quiz-why.learn-shown {
+  border-color: var(--blue);
+}
+.learn-text {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.4rem;
+}
+.learn-text > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--blue);
+  font-weight: 600;
+  cursor: pointer;
+}
