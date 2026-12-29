@@ -36,7 +36,7 @@ for (const phone of [false, true]) test(`a quiz comes from a pasted answer${phon
   await page.waitForTimeout(400); await shot(page, `quiz-empty-${phone}`)
   await say(page, 'Sorry, no.'); await d.getByRole('button', { name: 'Paste', exact: true }).click(); await expect(d.getByText('There is no answer in this')).toBeVisible()
   // Closing by accident costs nothing.
-  await d.getByRole('button', { name: 'Close', exact: true }).click(); await expect(d.getByText('Stop this task?')).toBeVisible(); await d.getByRole('button', { name: 'Go on' }).click()
+  await d.locator('.dialog-in').evaluate(e => { e.scrollTop = 9999 }); await d.getByRole('button', { name: 'Close', exact: true }).click(); const stop = page.getByRole('dialog', { name: 'Stop this task?' }); await expect(stop.getByText('is not saved')).toBeInViewport(); await page.waitForTimeout(300); await shot(page, `stop-${phone}`); await stop.getByRole('button', { name: 'Go on' }).click(); await expect(d.getByLabel('Answer of the chatbot')).toHaveValue('Sorry, no.')
   const whole = block({ questions: [{ type: 'ONE', question: 'What is $\\frac{4}{2}$?', options: [{ text: 'two', right: true }, { text: 'three', right: false }], answer: [], why: 'Divide.' }, { type: 'NUMBER', question: 'What is the slope of $3x$?', options: [], answer: ['3'], why: 'It is the factor.' }] })
   await say(page, whole.slice(0, 260)); await d.getByRole('button', { name: 'Paste', exact: true }).click(); await expect(d.getByText('stops before its end')).toBeVisible(); await shot(page, `quiz-cut-${phone}`)
   await d.getByRole('button', { name: 'Copy the request for the rest' }).click(); expect(await heard(page)).toContain('Go on at exactly')
@@ -104,4 +104,16 @@ for (const phone of [false, true]) test(`a selected passage is explained and fix
   await expect(page.getByText('You stopped before an answer was pasted')).toBeVisible(); expect(asked).toEqual([])
   await page.getByLabel('Use my own chatbot').uncheck(); await page.getByRole('button', { name: 'Try again' }).click(); await expect.poll(() => asked.length).toBe(1)
   expect(await fits(page)).toBe(true)
+})
+
+for (const phone of [false, true]) test(`the window closes${phone ? ', on a phone' : ''}`, async ({ page }) => {
+  await page.setViewportSize(phone ? { width: 390, height: 780 } : { width: 1280, height: 800 }); await open(page, '/#/c/c/t/t1')
+  const d = box(page), x = d.getByRole('button', { name: 'Close', exact: true }), start = async () => { await page.getByRole('button', { name: 'Use my own chatbot' }).click(); await d.getByRole('button', { name: 'Copy prompt' }).click(); await expect(d.getByRole('button', { name: 'Copied' })).toBeVisible() }
+  // After copying there is nothing to lose yet.
+  await start(); await x.click(); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page.getByText('You stopped before an answer was pasted')).toBeVisible()
+  await start(); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0)
+  // With something pasted it asks once, and the second time is an answer.
+  for (const last of ['Stop it', 'Close']) { await start(); await d.getByLabel('Answer of the chatbot').fill('something'); await x.click(); await page.getByRole('dialog', { name: 'Stop this task?' }).getByRole('button', { name: last, exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0) }
+  // A topic that is written in rounds does not open the window again by itself.
+  await page.goto('/#/c/c/t/t2'); await page.getByRole('button', { name: 'Length and focus' }).click(); await start(); await x.click(); await expect(page.getByRole('dialog')).toHaveCount(0); await page.waitForTimeout(1500); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page.getByText('You can try again')).toBeVisible()
 })

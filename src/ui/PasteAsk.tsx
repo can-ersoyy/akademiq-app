@@ -26,11 +26,12 @@ function Window({ job }: { job: Job }) {
   const copy = async (what: string, which: string) => { setError(''); try { await navigator.clipboard.writeText(what); setCopied(which) } catch { setError('This browser did not allow copying. Use “Save as a file” instead, and attach that file in the chatbot.') } }
   const paste = async () => { setError(''); try { const t = await navigator.clipboard.readText(); if (t.trim()) setText(t); else setError('There is nothing to paste yet. Copy the answer in the chatbot first.') } catch { setError('This browser did not allow reading what you copied. Tap into the field below and paste it there.') } }
   const rest = () => { const all = joinPasted(ask, count, had, text); void copy(goOn(all), 'rest'); setHad(all); setText('') }
-  const close = () => { if (text || had || copied) setLeaving(true); else job.stop() }
+  // Only what was pasted is worth a question. It takes the place of everything else, so that nobody has to look for it, and closing once more is an answer too.
+  const close = () => { if ((text.trim() || had) && !leaving) setLeaving(true); else job.stop() }
+  if (leaving) return <Dialog title="Stop this task?" onClose={close}><Stack><p>What you pasted is not saved.</p><Row><Button variant="danger" onClick={job.stop}>Stop it</Button><Button onClick={() => setLeaving(false)}>Go on</Button></Row></Stack></Dialog>
   return <Dialog title="Use your own chatbot" wide onClose={close}>
     <Stack className="paste">
       <p><b>{ask.mode === 'lesson' && writer.label ? writer.label : taskName(ask)}</b></p>
-      {leaving && <Notice role="alert"><span>Stop this task? What you pasted is not saved.</span><Row><Button variant="danger" onClick={job.stop}>Stop it</Button><Button onClick={() => setLeaving(false)}>Go on</Button></Row></Notice>}
       <ol className="paste-steps">
         {images.length > 0 && <li><h3>Take the pages along</h3>
           {canSkipPictures(ask) && <Check checked={pics} disabled={!!had} onChange={e => { setPics(e.target.checked); setCopied('') }}><span>Send the pages as pictures too. Without them the chatbot only gets their text, and no figures.</span></Check>}
