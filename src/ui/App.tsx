@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { backend, type User } from '../lib/backend'
 import { countTime } from '../lib/clock'
 import * as db from '../lib/db'
@@ -6,37 +6,38 @@ import { startSync, syncSoon } from '../lib/sync'
 import { go as writeOn } from '../lib/writer'
 import { flush } from '../pen/ink'
 import { Account } from './Account'
-import { Analytics } from './Analytics'
-import { ExamPage, ExamStart } from './Exam'
 import { Course } from './Course'
-import { Daily } from './Daily'
 import { Aka } from './Chat'
-import { Admin } from './Admin'
 import { Home } from './Home'
-import { Inbox } from './Inbox'
 import { Landing, setStarted, started } from './Landing'
 import { BookCourse, LinkCourse, TopicCourse } from './Create'
-import { Lab } from './Lab'
 import { LoopAsk } from './LoopAsk'
 import { PasteAsk } from './PasteAsk'
 import { NewCourse } from './NewCourse'
-import { Receive } from './Receive'
 import { PageRefs } from './PageRefs'
-import { Search } from './Search'
-import { FormulaSheet } from './FormulaSheet'
 import { StorageNote } from './Saved'
-import { Settings } from './Settings'
-import { QuizPage } from './Quiz'
-import { Learn } from './Learn'
-import { SplitEditor } from './SplitEditor'
 import { Study } from './Study'
 import { TopicPage } from './Topics'
-import { Viewer } from './Viewer'
 import { forgetOwn } from '../lib/own'
 import { notNow, updateNow, useVersion } from '../lib/version'
 import { go, useRoute } from './hooks'
 import { watchPages } from './nav'
 import { Button, TooltipHost } from './kit'
+
+import { ExamPage, ExamStart } from './Exam'
+import { Learn } from './Learn'
+import { Settings } from './Settings'
+import { Viewer } from './Viewer'
+const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })))
+const Analytics = lazy(() => import('./Analytics').then(m => ({ default: m.Analytics })))
+const Daily = lazy(() => import('./Daily').then(m => ({ default: m.Daily })))
+const FormulaSheet = lazy(() => import('./FormulaSheet').then(m => ({ default: m.FormulaSheet })))
+const Inbox = lazy(() => import('./Inbox').then(m => ({ default: m.Inbox })))
+const Lab = lazy(() => import('./Lab').then(m => ({ default: m.Lab })))
+const QuizPage = lazy(() => import('./Quiz').then(m => ({ default: m.QuizPage })))
+const Receive = lazy(() => import('./Receive').then(m => ({ default: m.Receive })))
+const Search = lazy(() => import('./Search').then(m => ({ default: m.Search })))
+const SplitEditor = lazy(() => import('./SplitEditor').then(m => ({ default: m.SplitEditor })))
 
 watchPages()
 
@@ -118,7 +119,7 @@ export function App() {
     else if (b === 'sheet') { page = <FormulaSheet key={key + id} courseId={id} />; pageKey = `c/${id}/sheet` }
     else { page = <Course key={key + id} courseId={id} tab={b ?? ''} />; pageKey = `c/${id}` }
   }
-  return <><PageRefs route={route}><div key={key + ':' + pageKey} className="page-enter">{page}</div>{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><PasteAsk /><Update /><StorageNote /><TooltipHost /></>
+  return <><PageRefs route={route}><div key={key + ':' + pageKey} className="page-enter"><Suspense fallback={null}>{page}</Suspense></div>{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><PasteAsk /><Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {

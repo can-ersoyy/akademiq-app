@@ -7,7 +7,7 @@ import { batchFiles, batchPrompt, batchTopicOrder, readBatch, type BatchTopicInp
 import { PASTE, PASTE_NAME } from '../lib/paste'
 import { pdfOf } from '../lib/pdf'
 import { readText } from '../lib/pdftext'
-import { syncSoon } from '../lib/sync'
+import { openFile, syncSoon } from '../lib/sync'
 import type { CourseRec, Depth, LessonRec, PlanRec, Source } from '../lib/types'
 import { isVideoNotes, parseVideo, videoDoc } from '../lib/video'
 import { pagesKey, shoot, writeAllAgain } from '../lib/writer'
@@ -90,7 +90,7 @@ function RewriteDialog({ course, plan, writtenIds, onClose }: { course: CourseRe
           const film = isVideoNotes(f)
           let doc
           try {
-            doc = film ? videoDoc(parseVideo(await (await import('../lib/sync').then(m => m.openFile(f.sha))).text())) : await readText(await pdfOf(f.sha), s.to - s.from + 1, s.from)
+            doc = film ? videoDoc(parseVideo(await (await openFile(f.sha)).text())) : await readText(await pdfOf(f.sha), s.to - s.from + 1, s.from)
           } catch { continue }
           for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) {
             texts.push(`[${pretty(f.name)}, p${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, 4000)}`)

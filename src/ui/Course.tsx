@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as db from '../lib/db'
 import { isNote } from '../lib/notes'
 import { isPractice, pretty, problemsOf } from '../lib/course'
-import { keepOffline, syncSoon } from '../lib/sync'
+import { keepOffline, openFile, syncSoon } from '../lib/sync'
 import type { Category, CheckRec, CourseRec, FileRec, ProgressRec } from '../lib/types'
 import { continueImport, matchAll, splitFile } from '../lib/importer'
 import { HomeButton } from './Main'
@@ -140,7 +140,7 @@ function Sorting({ files }: { files: FileRec[] }) {
   async function setCategory(f: FileRec, category: Category) {
     let next: FileRec = { ...f, category, sortedByHand: true, forId: LINKED.includes(category) ? f.forId : null }
     if (['exercise', 'exam', 'solution', 'hint'].includes(category) && !f.markers.length && f.mime === 'application/pdf') {
-      try { const { openFile } = await import('../lib/sync'); const s = await splitFile(await openFile(f.sha)); next = { ...next, markers: s.markers, bands: s.bands, intro: s.intro } } catch { /* stays whole */ }
+      try { const s = await splitFile(await openFile(f.sha)); next = { ...next, markers: s.markers, bands: s.bands, intro: s.intro } } catch { /* stays whole */ }
     }
     if (LINKED.includes(category) && !next.forId) { const probe = files.map(x => (x.id === f.id ? { ...next, sortedByHand: false } : { ...x })); matchAll(probe); next.forId = probe.find(x => x.id === f.id)!.forId }
     await db.put('file', next); syncSoon()
