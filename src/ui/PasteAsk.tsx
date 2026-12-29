@@ -1,5 +1,6 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
-import { AGAIN, canSkipPictures, chatbotOn, follows, forEyes, goOn, joinPasted, onChatbot, onPasteJob, pasteJob, pastePrompt, readPasted, setChatbot, taskName, type Job } from '../lib/paste'
+import { AGAIN, canSkipPictures, chatbotOn, DO_IT, follows, forEyes, goOn, joinPasted, onChatbot, onPasteJob, pasteJob, pastePrompt, readPasted, setChatbot, taskName, ZIP_FILE, type Job } from '../lib/paste'
+import { taskZip } from '../lib/pastezip'
 import { picturesPdf } from '../lib/picpdf'
 import { useWriter } from './Generate'
 import { Content } from './Reader'
@@ -25,23 +26,27 @@ function Window({ job }: { job: Job }) {
   const ok = got && 'text' in got ? got : null
   /** A complete answer is used at once, and the window closes. What comes of it is shown where the task was started, like from every other AI. */
   const take = (t: string) => { setError(''); const r = readPasted(ask, count, joinPasted(ask, count, had, t)); if (r.is === 'whole') job.done(r); else setText(t) }
-  const copy = async (what: string, which: string) => { setError(''); try { await navigator.clipboard.writeText(what); setCopied(which) } catch { setError('This browser did not allow copying. Use “Save as a file” instead, and attach that file in the chatbot.') } }
+  const copy = async (what: string, which: string) => { setError(''); try { await navigator.clipboard.writeText(what); setCopied(which) } catch { setError('This browser did not allow copying. Use “Save as zip” instead, and attach that file in the chatbot.') } }
   const paste = async () => { setError(''); try { const t = await navigator.clipboard.readText(); if (t.trim()) take(t); else setError('There is nothing to paste yet. Copy the answer in the chatbot first.') } catch { setError('This browser did not allow reading what you copied. Tap into the field below and paste it there.') } }
   const rest = () => { const all = joinPasted(ask, count, had, text); void copy(goOn(all), 'rest'); setHad(all); setText('') }
   // Only what was pasted is worth a question. It takes the place of everything else, so that nobody has to look for it, and closing once more is an answer too.
   const close = () => { if ((text.trim() || had) && !leaving) setLeaving(true); else job.stop() }
+  /** With pages, or with a text that is too long for many chat boxes, one file is easier. */
+  const big = count > 0 || words.length > LONG
+  const pack = async () => { setError(''); try { save(await taskZip(ask, images.slice(0, count)), ZIP_FILE); setCopied('zip') } catch (e) { console.warn('akademiq zip', e); setError('The file could not be made. Copy the prompt instead.'); return } await navigator.clipboard.writeText(DO_IT).catch(() => {}) }
+  const zip = <Button variant={big ? 'primary' : 'plain'} onClick={() => void pack()}>Save as zip</Button>, asText = <Button variant={big ? 'plain' : 'primary'} onClick={() => void copy(words, 'prompt')}>{copied === 'prompt' ? 'Copied' : 'Copy prompt'}</Button>
   if (leaving) return <Dialog title="Stop this task?" onClose={close}><Stack><p>What you pasted is not saved.</p><Row><Button variant="danger" onClick={job.stop}>Stop it</Button><Button onClick={() => setLeaving(false)}>Go on</Button></Row></Stack></Dialog>
   return <Dialog title="Use your own chatbot" wide onClose={close}>
     <Stack className="paste">
       <p><b>{ask.mode === 'lesson' && writer.label ? writer.label : taskName(ask)}</b></p>
       {next && <Notice as="p" role="status">The last answer is saved. This is the next step.</Notice>}
       <ol className="paste-steps">
-        {images.length > 0 && <li><h3>Take the pages along</h3>
-          {canSkipPictures(ask) && <Check checked={pics} disabled={!!had} onChange={e => { setPics(e.target.checked); setCopied('') }}><span>Send the pages as pictures too. Without them the chatbot only gets their text, and no figures.</span></Check>}
-          {pics && <><Row><Button onClick={() => { try { save(picturesPdf(images), 'akademiq-pages.pdf') } catch { setError('The pages could not be put into a file.') } }}>Save {images.length === 1 ? 'the page' : `${images.length} pages`} as PDF</Button></Row><p className="fine">Attach this file in the chatbot, together with the prompt.</p></>}</li>}
-        <li><h3>Copy the prompt into a chatbot</h3>
-          <Row><Button variant="primary" onClick={() => void copy(words, 'prompt')}>{copied === 'prompt' ? 'Copied' : 'Copy prompt'}</Button><Button variant="text" onClick={() => save(new Blob([words], { type: 'text/plain' }), 'akademiq-prompt.txt')}>Save as a file</Button></Row>
-          <p className="fine">Open {BOTS.map(([name, url], i) => <span key={name}>{i ? ', ' : ''}<a href={url} target="_blank" rel="noopener noreferrer">{name}</a></span>)}, or any other one. Start a new chat there.{words.length > LONG && ' This prompt is long. If the chatbot does not take it, save it as a file, attach that, and write “Do what the file says”.'}</p></li>
+        <li><h3>Take the task to a chatbot</h3>
+          {images.length > 0 && canSkipPictures(ask) && <Check checked={pics} disabled={!!had} onChange={e => { setPics(e.target.checked); setCopied('') }}><span>Send the pages as pictures too. Without them the chatbot only gets their text, and no figures.</span></Check>}
+          <Row>{big ? zip : asText}{big ? null : zip}</Row>
+          {copied === 'zip' && <p className="fine" role="status">Saved. Attach the file in the chatbot and send it. The message can stay empty. If the chatbot then does not start by itself, paste: a short message is already copied.</p>}
+          <p className="fine">{big ? `One file with the prompt${pics ? ` and ${images.length === 1 ? 'the page' : `all ${images.length} pages`}` : ''}. ` : ''}Open {BOTS.map(([name, url], i) => <span key={name}>{i ? ', ' : ''}<a href={url} target="_blank" rel="noopener noreferrer">{name}</a></span>)}, or any other one. Start a new chat there.</p>
+          {big && <details><summary>The chatbot takes no zip</summary><Stack><p className="fine">{pics ? 'Attach the PDF, and send the prompt with it.' : 'Send the prompt as text, or attach it as a text file.'}</p><Row>{pics && <Button onClick={() => { try { save(picturesPdf(images), 'akademiq-pages.pdf') } catch { setError('The pages could not be put into a file.') } }}>Save {images.length === 1 ? 'the page' : `${images.length} pages`} as PDF</Button>}{asText}<Button variant="text" onClick={() => save(new Blob([words], { type: 'text/plain' }), 'akademiq-prompt.txt')}>Save as text file</Button></Row></Stack></details>}</li>
         <li><h3>Paste the answer here</h3>
           {had && <Notice as="p" role="status">The first part is kept. {copied === 'rest' ? 'The request for the rest is copied: send it in the same chat, then paste what comes back.' : 'Paste the rest here.'}</Notice>}
           <Row><Button onClick={() => void paste()}>Paste</Button></Row>

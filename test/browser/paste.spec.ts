@@ -64,7 +64,7 @@ test('a topic without a text is written part by part, also after a reload', asyn
   await page.waitForTimeout(600); await expect(d).toHaveCount(0); expect(asked).toEqual([])
 })
 
-test('a similar exercise takes its page along as a PDF', async ({ page }) => {
+test('a similar exercise takes everything along in one zip', async ({ page }) => {
   await page.setViewportSize({ width: 1340, height: 800 })
   const asked = await open(page, '', [])
   await page.goto('/#/new'); await page.getByLabel('Course name').fill('Maths')
@@ -73,8 +73,10 @@ test('a similar exercise takes its page along as a PDF', async ({ page }) => {
   await page.goto((await page.locator('ul.sheets a.sheet-name').first().getAttribute('href'))!); await expect(page.getByLabel('Your paper').first()).toBeAttached()
   await page.getByRole('button', { name: 'Similar', exact: true }).click()
   const s = page.getByRole('dialog', { name: 'Similar exercise' }); await s.getByLabel('AI model').selectOption('paste'); await s.getByRole('button', { name: 'Make exercise' }).click()
-  const d = box(page), file = page.waitForEvent('download'); await d.getByRole('button', { name: /as PDF/ }).click()
-  const pdf = readFileSync((await (await file).path())!); expect(pdf.subarray(0, 5).toString()).toBe('%PDF-'); if (process.env.SHOTS) await (await file).saveAs(join(process.env.SHOTS, 'pages.pdf'))
+  const d = box(page), file = page.waitForEvent('download'); await d.getByRole('button', { name: 'Save as zip' }).click()
+  const zip = readFileSync((await (await file).path())!); expect((await file).suggestedFilename()).toMatch(/\.zip$/); expect(zip.subarray(0, 2).toString()).toBe('PK'); expect(zip.toString('latin1')).toContain('START-HERE.txt'); expect(zip.toString('latin1')).toContain('pages.pdf'); if (process.env.SHOTS) await (await file).saveAs(join(process.env.SHOTS, 'task.zip'))
+  await expect(d.getByText('The message can stay empty')).toBeVisible(); expect(await heard(page)).toContain('START-HERE.txt')
+  const other = page.waitForEvent('download'); await d.getByText('The chatbot takes no zip').click(); await d.getByRole('button', { name: /as PDF/ }).click(); expect(readFileSync((await (await other).path())!).subarray(0, 5).toString()).toBe('%PDF-')
   await page.waitForTimeout(400); await shot(page, 'similar')
   await d.getByLabel('Answer of the chatbot').fill(block({ problems: [{ title: 'New', points: 4, problem: 'Compute $7 \\cdot 3$ by hand.', solution: '$21$' }] }))
   await expect(page.locator('.read')).toContainText('by hand'); expect(asked.filter(a => a.includes('practice'))).toEqual([])

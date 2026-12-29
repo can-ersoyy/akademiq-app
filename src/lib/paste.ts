@@ -21,12 +21,17 @@ const shapeFor = (a: Ask) => shapeOf(a) ?? PLAIN
 export const canSkipPictures = (a: Ask) => a.mode === 'lesson'
 const LAST = 'IMPORTANT FOR YOUR ANSWER: It is read by an app. Give the complete JSON object in one code block that begins with ```json, and write nothing before or after it. Write it here in the chat, not in a canvas, document or file. Do not shorten anything and leave no placeholders.'
 
+export const PAGES_FILE = 'pages.pdf', PROMPT_FILE = 'START-HERE.txt', ZIP_FILE = 'akademiq - do the task in START-HERE.zip'
+/** Goes along as the message, for chatbots that do nothing with a file alone. */
+export const DO_IT = `Open the ZIP and do the task in ${PROMPT_FILE}. Answer only in the form that it asks for.`
+/** Without a message, chatbots like to describe a file instead of doing what it says. */
+const FIRST = `This text is my message to you. I uploaded it as a file because it is long, and may have sent it without any other words. Do the whole task below now. Do not describe or summarise the files, and do not ask what to do with them.`
 /** Everything that the chatbot has to know, as one text. */
-export function pastePrompt(ask: Ask, pictures: number): string {
+export function pastePrompt(ask: Ask, pictures: number, /** It stands in a file of a ZIP, with the pages beside it. */ zipped = false): string {
   const a = pictures ? ask : { ...ask, labels: [] }, shape = shapeFor(a), schema = `The schema:\n${JSON.stringify(shape.schema)}`
   const words = shape === PLAIN ? `${prompt(a)}\n\nYOUR ANSWER is one JSON object in the given schema, and nothing else. Inside of JSON every backslash is written twice, so LaTeX looks like "$\\\\frac{a}{b}$".\n${shape.ask}\n${schema}` : `${structured(a, shape)}\n${schema}`
-  const file = pictures ? `The images are the pages of the attached PDF: page 1 of the PDF is IMAGE 1${pictures > 1 ? `, and so on up to IMAGE ${pictures}` : ''}. If no PDF is attached, say only that it is missing.` : ''
-  return [...piecesOf<null>(a, Array.from({ length: pictures }, () => null), undefined, words).flatMap(p => ('text' in p ? [p.text] : [])), file, LAST].filter(Boolean).join('\n\n')
+  const file = pictures ? `The images are the pages of ${zipped ? `${PAGES_FILE}, which is in the same ZIP. Open it and look at every page` : 'the attached PDF'}: page 1 of the PDF is IMAGE 1${pictures > 1 ? `, and so on up to IMAGE ${pictures}` : ''}. If ${zipped ? 'you cannot open it' : 'no PDF is attached'}, say only that it is missing.` : ''
+  return [...(zipped ? [FIRST] : []), ...piecesOf<null>(a, Array.from({ length: pictures }, () => null), undefined, words).flatMap(p => ('text' in p ? [p.text] : [])), file, LAST].filter(Boolean).join('\n\n')
 }
 
 export type Reading =

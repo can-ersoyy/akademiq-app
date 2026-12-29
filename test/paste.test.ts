@@ -4,6 +4,8 @@ import { backend } from '../src/lib/backend'
 import { askHealed } from '../src/lib/heal'
 import { forgetOwn, ownFor, PASTE, setOwn } from '../src/lib/own'
 import { forEyes, goOn, joinPasted, pasteJob, pastePrompt, readPasted } from '../src/lib/paste'
+import { BlobReader, BlobWriter, TextWriter, ZipReader } from '@zip.js/zip.js'
+import { taskZip } from '../src/lib/pastezip'
 import { picturesPdf, sizeOf } from '../src/lib/picpdf'
 import { readQuiz } from '../src/lib/quiz'
 import type { Ask } from '../worker/prompts'
@@ -69,6 +71,13 @@ describe('the own chatbot', () => {
   it('gives no answers away before a quiz or exercise is solved', () => {
     const s = forEyes(text(read(json)), 'quiz'); expect(s).toContain('Question 3'); expect(s).toContain('frac{3}{1}'); expect(s).not.toMatch(/ANSWER|WHY|Divide|NUMBER/)
     const p = forEyes('=== PROBLEM 1 ===\nTITLE: New\nPOINTS: 4\nCompute.\n=== SOLUTION 1 ===\nSecret\nline\n=== PROBLEM 2 ===\nMore\n=== SOLUTION 2 ===\nSecret\n=== END ===', 'practice'); expect(p).toContain('More'); expect(p).not.toContain('Secret')
+  })
+  it('fits into one ZIP, with an instruction that works without a message', async () => {
+    const jpeg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 20, 1, 0, 3, 1, 17, 0, 0xff, 0xd9)), a = { mode: 'solve', lang: 'en', title: 'P', labels: ['PROBLEM STATEMENT', 'PROBLEM STATEMENT'] } as Ask
+    const files = await new ZipReader(new BlobReader(await taskZip(a, [jpeg, jpeg]))).getEntries(); expect(files.map(f => f.filename)).toEqual(['START-HERE.txt', 'pages.pdf'])
+    const s = await (files[0] as any).getData(new TextWriter()) as string; expect(s).toMatch(/^This text is my message to you/); expect(s).toContain('pages.pdf, which is in the same ZIP'); expect(s).not.toContain('attached PDF'); expect(s.trim().endsWith('no placeholders.')).toBe(true)
+    expect(await (await (files[1] as any).getData(new BlobWriter())).text()).toContain('/Count 2')
+    expect((await new ZipReader(new BlobReader(await taskZip(quiz, []))).getEntries()).map(f => f.filename)).toEqual(['START-HERE.txt'])
   })
   it('puts pictures into one PDF', async () => {
     const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 20, 1, 0, 3, 1, 17, 0, 0xff, 0xd9]); expect(sizeOf(jpeg)).toEqual({ width: 256, height: 20, gray: false })
