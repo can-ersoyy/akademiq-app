@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { backend } from '../lib/backend'
 import type { How } from '../lib/writer'
 import { modelsOf, nameOfOwn } from '../lib/own'
+import { PASTE } from '../lib/paste'
 import { useOwn } from './OwnAi'
 import { Left } from './Quota'
 import { localState, MODELS, onLocal, type By } from '../lib/local'
@@ -13,7 +14,7 @@ export function Which({ device, kind = 'checks', onPick }: { /** What the one on
   return <div className="which" role="group" aria-label="Which AI should answer?">
     <Button type="button" onClick={() => onPick('cloud')}><b>Cloud</b><span>More reliable. <Left kind={kind} before="Requests: " /></span></Button>
     <Button type="button" onClick={() => onPick('device')}><b>This device{s.size ? ` (${MODELS[s.size].name})` : ''}</b><span>{device}</span></Button>
-    <Button type="button" aria-haspopup="dialog" onClick={() => setChoosing(true)}><b>Choose a model</b><span>Pick the cloud model yourself</span></Button>
+    <Button type="button" aria-haspopup="dialog" onClick={() => setChoosing(true)}><b>Choose a model</b><span>Pick the cloud model yourself, or use your own chatbot</span></Button>
     <a href="#/settings">Always use the same one</a>
     {choosing && <Dialog title="Choose a model" onClose={() => setChoosing(false)}><PickModel verb="Use this model" kind={kind} note="Only for this one task." onPick={how => { setChoosing(false); onPick(how.by, how.model) }} /></Dialog>}
   </div>
@@ -34,7 +35,8 @@ export function PickModel({ verb, note, busy, kind = 'checks', device, cloudOnly
     {cloud && <option value="">{use ? `As in the settings: ${nameOfOwn(use)}` : 'Automatic: the first free one that answers'}</option>}
     {cloud && list.map(m => <option key={m.id} value={m.id}>{plain(m.id)}{m.until ? ', busy now' : ''}</option>)}
     {owned.length > 0 && <optgroup label="Your own">{owned.map(m => <option key={m.id} value={`own:${m.id}`}>{nameOfOwn(m.id)}</option>)}</optgroup>}
+    <option value={PASTE}>My own chatbot (copy and paste)</option>
     {s.size && !cloudOnly && <option value="device">This device: {MODELS[s.size].name}</option>}</select></label>
     <Button type="button" variant="primary" disabled={busy} onClick={() => onPick(pick === 'device' ? { by: 'device' } : { by: 'cloud', ...(pick ? { model: pick } : {}) })}>{busy ? 'Writing' : verb}</Button>
-    <p className="fine">{rests ? `This model is busy or used up until about ${new Date(rests).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` : ''}{pick === 'device' ? 'Works offline, and makes mistakes more often. ' : pick.startsWith('own:') ? 'Uses none of your requests here. ' : <Left kind={kind} before="Requests: " after=". " />}{note}</p></div>
+    <p className="fine">{rests ? `This model is busy or used up until about ${new Date(rests).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` : ''}{pick === 'device' ? 'Works offline, and makes mistakes more often. ' : pick === PASTE ? 'You copy the prompt into Gemini, ChatGPT or any other chatbot, and paste its answer back. Every request is one round of that, and uses none of yours here. ' : pick.startsWith('own:') ? 'Uses none of your requests here. ' : <Left kind={kind} before="Requests: " after=". " />}{note}</p></div>
 }

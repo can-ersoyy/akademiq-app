@@ -3,6 +3,7 @@ import { backend } from '../lib/backend'
 import { AI_ERRORS } from '../lib/check'
 import { OLLAMA, ollamaModels, ollamaUrl } from '../lib/ollama'
 import { modelsOf, onOwn, own, PROVIDERS, setOwn, type Job, type Own, type Provider } from '../lib/own'
+import { ChatbotSwitch } from './PasteAsk'
 import { Button, Notice, Row, Stack } from './kit'
 
 export const useOwn = (): Own => useSyncExternalStore(onOwn, own)
@@ -54,6 +55,7 @@ export function OwnAi() {
   const o = useOwn(), models = modelsOf(o), cloud = backend.signedIn()
   const group = (id: string) => (id.startsWith('ollama:') ? 'Ollama' : PROVIDERS[id.slice(0, id.indexOf(':')) as Provider].name), groups = [...new Set(models.map(m => group(m.id)))]
   return <Stack><p>Use your own account with an AI provider, or models on your own computer, instead of the free ones. Then akademiq’s daily limits do not apply.</p>
+    <div><ChatbotSwitch>Explain and fix passages with my own chatbot, by copy and paste</ChatbotSwitch><p className="fine">No key needed. For topics, quizzes and exercises, choose “My own chatbot” or “Use my own chatbot” there. Remembered on this device.</p></div>
     {cloud ? (Object.keys(PROVIDERS) as Provider[]).map(id => <Key key={id} id={id} />) : <p>Sign in to add API keys.</p>}
     <Ollama />
     {models.length > 0 && <fieldset className="own-use"><legend>What they are used for</legend>{(Object.keys(JOBS) as Job[]).map(j => { const m = models.find(m => m.id === o.use[j]); return <label key={j}>{JOBS[j][0]}<select value={o.use[j] ?? ''} onChange={e => setOwn(o => ({ ...o, use: { ...o.use, [j]: e.target.value || undefined } }))}>

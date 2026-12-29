@@ -1,0 +1,48 @@
+.paste-steps {
+  display: grid;
+  gap: 1.2rem;
+  margin: 0;
+  padding-left: 1.3rem;
+}
+.paste-steps li {
+  min-width: 0;
+}
+.paste-steps li > * + * {
+  margin-top: 0.7rem;
+}
+.paste-steps li::marker {
+  font-weight: 700;
+}
+.paste h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+.paste p.fine {
+  margin-bottom: 0;
+}
+.paste textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+}
+.paste-preview {
+  max-height: 40vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.paste-preview pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chatbot-switch {
+  font-size: 0.92rem;
+}
+.explain-text + .chatbot-switch {
+  padding: 0.2rem 0.9rem;
+  flex: none;
+}

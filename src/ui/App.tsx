@@ -18,6 +18,7 @@ import { Landing, setStarted, started } from './Landing'
 import { BookCourse, LinkCourse, TopicCourse } from './Create'
 import { Lab } from './Lab'
 import { LoopAsk } from './LoopAsk'
+import { PasteAsk } from './PasteAsk'
 import { NewCourse } from './NewCourse'
 import { Receive } from './Receive'
 import { PageRefs } from './PageRefs'
@@ -117,7 +118,7 @@ export function App() {
     else if (b === 'sheet') { page = <FormulaSheet key={key + id} courseId={id} />; pageKey = `c/${id}/sheet` }
     else { page = <Course key={key + id} courseId={id} tab={b ?? ''} />; pageKey = `c/${id}` }
   }
-  return <><PageRefs route={route}><div key={key + ':' + pageKey} className="page-enter">{page}</div>{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><Update /><StorageNote /><TooltipHost /></>
+  return <><PageRefs route={route}><div key={key + ':' + pageKey} className="page-enter">{page}</div>{studying && <Aka key={key} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><PasteAsk /><Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {

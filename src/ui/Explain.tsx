@@ -12,6 +12,8 @@ import { Citing, Rich } from './bits'
 import { useLive } from './hooks'
 import { Content } from './Reader'
 import { AkaMark } from './AkaMark'
+import { PASTE } from '../lib/paste'
+import { ChatbotSwitch, useChatbot } from './PasteAsk'
 import { Rework } from './Rework'
 import { WebSearch } from './WebSearch'
 import { seen } from '../lib/passage'
@@ -22,7 +24,7 @@ import { Button, DIALOG, Icon, IconButton, Row } from './kit'
 import { Resizable } from './Resizable'
 
 type Box = { left: number; right: number; top: number; bottom: number }
-type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string; /** The device failed: the cloud can still do it. */ retry?: Picked; simpler?: boolean } | { ask: Picked; term: string; simpler?: boolean }
+type Open = { id: string; term: string } | { busy: true; term: string } | { error: string; term: string; /** What was asked, to try it again. */ was: Picked; /** The device failed: the cloud can still do it. */ retry?: Picked; simpler?: boolean } | { ask: Picked; term: string; simpler?: boolean }
 
 /** Wraps some characters of rendered text. A formula is one unit and is wrapped as a whole. */
 function mark(root: HTMLElement, start: number, length: number, id: string) {
@@ -123,27 +125,27 @@ export function Explain({ place, where, edit, children }: { place: string; where
     return () => { removeEventListener('scroll', moved, true); removeEventListener('resize', moved); removeEventListener('pointerdown', away); removeEventListener('keydown', esc) }
   }, [open, pick, anchor])
 
-  const live = useRef(true)
+  const live = useRef(true), bot = useChatbot()
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
   async function run(p: Picked, again?: TermRec, by?: By, model?: string) {
     // A term that this course already explained needs no AI, so there is nothing to ask.
-    const who = by ?? (!again && await knownTerm(where.courseId, p.term, p.place) ? 'cloud' : route('explain'))
+    const who = by ?? (!again && await knownTerm(where.courseId, p.term, p.place) ? 'cloud' : bot ? 'cloud' : route('explain')), own = bot && (!by || !!again)
     if (who === 'ask') { setOpen({ ask: p, term: p.term }); return }
     const mine: Open = { busy: true, term: p.term }
     setOpen(mine)
     // Closed or moved on in the meantime: the underline is enough then.
     const still = (next: Open) => { if (live.current) setOpen(now => (now === mine ? next : now)) }
-    try { const r = await explain(p, where, who, again, model); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have terms explained.' : aiError(e), term: p.term, ...(who === 'device' && backend.signedIn() ? { retry: p } : {}) }) }
+    try { const r = await explain(p, where, who, again, own ? PASTE : model); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have terms explained.' : aiError(e), term: p.term, was: p, ...(who === 'device' && backend.signedIn() ? { retry: p } : {}) }) }
   }
   const asPicked = (t: TermRec): Picked => ({ place: t.place, start: t.start, quote: t.quote, term: t.term, around: t.around })
   async function runSimpl(p: Picked, again?: TermRec, by?: By, model?: string) {
     // A wording that this course already has needs no AI, so there is nothing to ask.
-    const who = by ?? (!again && await knownSimpler(where.courseId, p) ? 'cloud' : route('simplify'))
+    const who = by ?? (!again && await knownSimpler(where.courseId, p) ? 'cloud' : bot ? 'cloud' : route('simplify')), own = bot && (!by || !!again)
     if (who === 'ask') { setOpen({ ask: p, term: p.term, simpler: true }); return }
     const mine: Open = { busy: true, term: p.term }
     setOpen(mine)
     const still = (next: Open) => { if (live.current) setOpen(now => (now === mine ? next : now)) }
-    try { const r = await simplify(p, where, who, again, model); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have passages rewritten.' : aiError(e), term: p.term, simpler: true, ...(who === 'device' && backend.signedIn() ? { retry: p } : {}) }) }
+    try { const r = await simplify(p, where, who, again, own ? PASTE : model); still({ id: r.id, term: r.term }) } catch (e) { still({ error: (e as Error).message === 'signin' ? 'Sign in to have passages rewritten.' : aiError(e), term: p.term, was: p, simpler: true, ...(who === 'device' && backend.signedIn() ? { retry: p } : {}) }) }
   }
   // Counts what was opened, so that a card that was resized starts anew at the next term.
   const [turn, setTurn] = useState(0)
@@ -182,8 +184,9 @@ export function Explain({ place, where, edit, children }: { place: string; where
     {web && <WebSearch query={web.query} lang={web.lang} style={beside(web.box, 460, 560)} onClose={() => setWeb(null)} />}
     {open && box && <Resizable ref={card} min={{ width: 260, height: 140 }} place={turn} className={'explain-card' + (tall ? ' drawn' : '')} role="dialog" aria-label={`Explanation of ${open.term}`} style={beside(box, tall ? 460 : 360, tall ? 480 : 300)} onClick={e => e.stopPropagation()}>
       <header><b><Rich inline text={open.term.length > 90 ? open.term.slice(0, 88) + '…' : open.term} /></b><IconButton label="Close" icon="close" size={18} onClick={() => setOpen(null)} /></header>
-      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'ask' in open ? <Which device="Works offline. Knows less." onPick={(by, model) => void (open.simpler ? runSimpl(open.ask, undefined, by, model) : run(open.ask, undefined, by, model))} /> : 'error' in open ? <><p className="bad">{open.error}</p>{open.retry && <Button onClick={() => void (open.simpler ? runSimpl(open.retry!, undefined, 'cloud') : run(open.retry!, undefined, 'cloud'))}>Ask the cloud AI</Button>}</> : shown && <><Content text={shown.text} images={[]} />{!shown.simpler && (mineDraw && <div className="draw">{mineDraw.busy ? <p><Looking what="Drawing it" /></p> : mineDraw.error ? <><p className="bad">{mineDraw.error}</p><Row><Button onClick={() => setDraw({ id: shown.id })}>Try again</Button>{mineDraw.by === 'device' && backend.signedIn() && <Button onClick={() => void sketch(shown, mineDraw.kind!, 'cloud')}>Ask the cloud AI</Button>}</Row></> : mineDraw.kind ? <Which device="Works offline. Often wrong." onPick={(by, model) => void sketch(shown, mineDraw.kind!, by, model)} /> : <Row><Button onClick={() => void sketch(shown, 'plot')}>Plot of a function</Button><Button onClick={() => void sketch(shown, 'diagram')}>Diagram</Button></Row>}</div>)}</>}</div>
-      {shown && (shown.simpler ? <footer><Button variant="text" disabled={!backend.signedIn()} onClick={() => void runSimpl(asPicked(shown), shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Say it simpler again'}</Button><Button variant="text" onClick={() => { const t = shown.term; setOpen(null); openChat(t) }}>Ask aka</Button><Button variant="text" onClick={() => { setOpen(null); void forgetSimpler(shown.id) }}>Remove</Button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer> : <footer><Button variant="text" disabled={!backend.signedIn()} onClick={() => void run(shown, shown, 'cloud')}>{shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Explain differently'}</Button><Button variant="text" onClick={() => { const t = shown.term; setOpen(null); openChat(t) }}>Ask aka</Button>{!where.problem && !mineDraw && <Button variant="text" onClick={() => setDraw({ id: shown.id })}>{drawing ? 'Draw it again' : 'Draw it'}</Button>}<Button variant="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</Button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer>)}
+      <div className="explain-text" aria-live="polite">{'busy' in open ? <p><Looking /></p> : 'ask' in open ? <Which device="Works offline. Knows less." onPick={(by, model) => void (open.simpler ? runSimpl(open.ask, undefined, by, model) : run(open.ask, undefined, by, model))} /> : 'error' in open ? <><p className="bad">{open.error}</p><Button onClick={() => void (open.simpler ? runSimpl(open.was) : run(open.was))}>Try again</Button>{open.retry && <Button onClick={() => void (open.simpler ? runSimpl(open.retry!, undefined, 'cloud') : run(open.retry!, undefined, 'cloud'))}>Ask the cloud AI</Button>}</> : shown && <><Content text={shown.text} images={[]} />{!shown.simpler && (mineDraw && <div className="draw">{mineDraw.busy ? <p><Looking what="Drawing it" /></p> : mineDraw.error ? <><p className="bad">{mineDraw.error}</p><Row><Button onClick={() => setDraw({ id: shown.id })}>Try again</Button>{mineDraw.by === 'device' && backend.signedIn() && <Button onClick={() => void sketch(shown, mineDraw.kind!, 'cloud')}>Ask the cloud AI</Button>}</Row></> : mineDraw.kind ? <Which device="Works offline. Often wrong." onPick={(by, model) => void sketch(shown, mineDraw.kind!, by, model)} /> : <Row><Button onClick={() => void sketch(shown, 'plot')}>Plot of a function</Button><Button onClick={() => void sketch(shown, 'diagram')}>Diagram</Button></Row>}</div>)}</>}</div>
+      {(shown || 'error' in open) && <ChatbotSwitch />}
+      {shown && (shown.simpler ? <footer><Button variant="text" disabled={!bot && !backend.signedIn()} onClick={() => void runSimpl(asPicked(shown), shown, 'cloud')}>{!bot && shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Say it simpler again'}</Button><Button variant="text" onClick={() => { const t = shown.term; setOpen(null); openChat(t) }}>Ask aka</Button><Button variant="text" onClick={() => { setOpen(null); void forgetSimpler(shown.id) }}>Remove</Button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer> : <footer><Button variant="text" disabled={!bot && !backend.signedIn()} onClick={() => void run(shown, shown, 'cloud')}>{!bot && shown.model.startsWith('device:') ? 'Ask the cloud AI' : 'Explain differently'}</Button><Button variant="text" onClick={() => { const t = shown.term; setOpen(null); openChat(t) }}>Ask aka</Button>{!where.problem && !mineDraw && <Button variant="text" onClick={() => setDraw({ id: shown.id })}>{drawing ? 'Draw it again' : 'Draw it'}</Button>}<Button variant="text" onClick={() => { setOpen(null); void forget(shown.id) }}>Remove</Button><span className="fine">{shown.model.startsWith('device:') ? 'From an AI on a device, can be wrong' : 'AI can be wrong'}</span></footer>)}
     </Resizable>}
   </div>
 }

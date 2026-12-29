@@ -1,0 +1,55 @@
+import { useMemo, useState, useSyncExternalStore } from 'react'
+import { AGAIN, canSkipPictures, chatbotOn, forEyes, goOn, joinPasted, onChatbot, onPasteJob, pasteJob, pastePrompt, readPasted, setChatbot, taskName, type Job } from '../lib/paste'
+import { picturesPdf } from '../lib/picpdf'
+import { useWriter } from './Generate'
+import { Content } from './Reader'
+import { Button, Check, Dialog, Notice, Row, Stack } from './kit'
+import './paste.css'
+
+const BOTS = [['Gemini', 'https://gemini.google.com/app'], ['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claude.ai/new']]
+/** Many chat boxes refuse a text that is longer, or turn it into a file themselves. */
+const LONG = 30_000
+function save(blob: Blob, name: string) { const a = document.createElement('a'), url = URL.createObjectURL(blob); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000) }
+
+/** Copies the task for a chatbot, and takes its answer back. Belongs once at the root of the app, because every task can end up here. */
+export function PasteAsk() { const job = useSyncExternalStore(onPasteJob, pasteJob); return job ? <Window key={job.id} job={job} /> : null }
+
+export const useChatbot = () => useSyncExternalStore(onChatbot, chatbotOn)
+/** The switch for everything that is done with a selected passage. */
+export function ChatbotSwitch({ children = 'Use my own chatbot' }: { children?: string }) { return <Check className="chatbot-switch" checked={useChatbot()} onChange={e => setChatbot(e.target.checked)}><span>{children}</span></Check> }
+
+function Window({ job }: { job: Job }) {
+  const { ask, images } = job, writer = useWriter(), [pics, setPics] = useState(images.length > 0), [copied, setCopied] = useState(''), [text, setText] = useState(''), [had, setHad] = useState(''), [error, setError] = useState(''), [leaving, setLeaving] = useState(false)
+  const count = pics ? images.length : 0, words = useMemo(() => pastePrompt(ask, count), [ask, count])
+  const got = useMemo(() => (text.trim() ? readPasted(ask, count, joinPasted(ask, count, had, text)) : null), [ask, count, text, had])
+  const ok = got && 'text' in got ? got : null
+  const copy = async (what: string, which: string) => { setError(''); try { await navigator.clipboard.writeText(what); setCopied(which) } catch { setError('This browser did not allow copying. Use “Save as a file” instead, and attach that file in the chatbot.') } }
+  const paste = async () => { setError(''); try { const t = await navigator.clipboard.readText(); if (t.trim()) setText(t); else setError('There is nothing to paste yet. Copy the answer in the chatbot first.') } catch { setError('This browser did not allow reading what you copied. Tap into the field below and paste it there.') } }
+  const rest = () => { const all = joinPasted(ask, count, had, text); void copy(goOn(all), 'rest'); setHad(all); setText('') }
+  const close = () => { if (text || had || copied) setLeaving(true); else job.stop() }
+  return <Dialog title="Use your own chatbot" wide onClose={close}>
+    <Stack className="paste">
+      <p><b>{ask.mode === 'lesson' && writer.label ? writer.label : taskName(ask)}</b></p>
+      {leaving && <Notice role="alert"><span>Stop this task? What you pasted is not saved.</span><Row><Button variant="danger" onClick={job.stop}>Stop it</Button><Button onClick={() => setLeaving(false)}>Go on</Button></Row></Notice>}
+      <ol className="paste-steps">
+        {images.length > 0 && <li><h3>Take the pages along</h3>
+          {canSkipPictures(ask) && <Check checked={pics} disabled={!!had} onChange={e => { setPics(e.target.checked); setCopied('') }}><span>Send the pages as pictures too. Without them the chatbot only gets their text, and no figures.</span></Check>}
+          {pics && <><Row><Button onClick={() => { try { save(picturesPdf(images), 'akademiq-pages.pdf') } catch { setError('The pages could not be put into a file.') } }}>Save {images.length === 1 ? 'the page' : `${images.length} pages`} as PDF</Button></Row><p className="fine">Attach this file in the chatbot, together with the prompt.</p></>}</li>}
+        <li><h3>Copy the prompt into a chatbot</h3>
+          <Row><Button variant="primary" onClick={() => void copy(words, 'prompt')}>{copied === 'prompt' ? 'Copied' : 'Copy prompt'}</Button><Button variant="text" onClick={() => save(new Blob([words], { type: 'text/plain' }), 'akademiq-prompt.txt')}>Save as a file</Button></Row>
+          <p className="fine">Open {BOTS.map(([name, url], i) => <span key={name}>{i ? ', ' : ''}<a href={url} target="_blank" rel="noopener noreferrer">{name}</a></span>)}, or any other one. Start a new chat there.{words.length > LONG && ' This prompt is long. If the chatbot does not take it, save it as a file, attach that, and write “Do what the file says”.'}</p></li>
+        <li><h3>Paste the answer here</h3>
+          {had && <Notice as="p" role="status">The first part is kept. {copied === 'rest' ? 'The request for the rest is copied: send it in the same chat, then paste what comes back.' : 'Paste the rest here.'}</Notice>}
+          <Row><Button onClick={() => void paste()}>Paste</Button></Row>
+          <label>Answer of the chatbot<textarea rows={4} value={text} spellCheck={false} placeholder="Copy the code block of the answer, or the whole answer" onChange={e => { setText(e.target.value); setError('') }} /></label>
+          <p className="fine">If akademiq was closed meanwhile, start the same task again and paste the answer you already have.</p></li>
+      </ol>
+      {error && <p className="bad" role="alert">{error}</p>}
+      {got && !ok && <Notice error role="alert"><span>{got.is === 'other' ? 'This is the answer to another task, or parts of it are missing.' : had ? 'This does not fit to the first part.' : 'There is no answer in this that akademiq can read.'} You can ask the chatbot to give it again.</span><Row><Button onClick={() => void copy(AGAIN, 'again')}>{copied === 'again' ? 'Copied, send it in the same chat' : 'Copy the request'}</Button>{had && <Button variant="text" onClick={() => { setHad(''); setText('') }}>Start over</Button>}</Row></Notice>}
+      {ok?.is === 'cut' && <Notice role="alert"><span>The answer stops before its end. Ask for the rest, and it is put together here.</span><Row><Button onClick={rest}>Copy the request for the rest</Button></Row></Notice>}
+      {ok && <><h3>{ok.is === 'whole' ? 'This is what came back' : 'What is there so far'}</h3>
+        <div className="paste-preview" tabIndex={0} role="region" aria-label="Preview">{/^[A-Z]+ \|/m.test(ok.text) || ask.mode === 'check' ? <pre>{ok.text}</pre> : <Content text={forEyes(ok.text, ask.mode)} images={[]} />}</div>
+        <Row><Button variant={ok.is === 'whole' ? 'primary' : 'plain'} onClick={() => job.done(ok)}>{ok.is === 'whole' ? 'Use this answer' : 'Use only this much'}</Button></Row><p className="fine">{ask.mode === 'quiz' || ask.mode === 'steps' ? 'The right answers are there, and hidden here so that you can take it. ' : ask.mode === 'practice' ? 'The solution is there, and hidden here so that you can solve it. ' : ''}AI can make mistakes.</p></>}
+    </Stack>
+  </Dialog>
+}

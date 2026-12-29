@@ -40,6 +40,7 @@ export const AI_ERRORS: Record<string, string> = {
   unusable: 'The AI gave no usable answer for this passage, so nothing was changed. Try again, or select less text.',
   'no variant': 'The AI did not manage a new version of this exercise, so nothing was saved. Try again, or choose another model.',
   'no steps': 'The AI made no usable lesson from this part. Try again, or choose another model.',
+  pasteclosed: 'You stopped before an answer was pasted, so nothing was changed.',
   size: 'These pages are too large to send together.',
 }
 export const aiError = (e: unknown) => {

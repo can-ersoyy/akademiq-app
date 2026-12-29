@@ -143,9 +143,13 @@ export async function writeNow(p: Problem) { first = { courseId: p.file.courseId
 /** Typesets one sheet, or writes one topic, before anything else. */
 export async function writeSheet(f: FileRec) { first = { courseId: f.courseId, sheet: f.id }; await writeParts(f.courseId, { [kindOf(f)]: [f.id] }) }
 /** With `more`, this topic gets its own length, and the text goes into what the person wished for. */
-export async function writeTopic(courseId: string, topicId: string, more?: { depth?: Depth; wish?: string }) {
+export async function writeTopic(courseId: string, topicId: string, more?: { depth?: Depth; wish?: string; /** One that the person picked for the first text of this topic. */ model?: string }) {
+  await setPicked(courseId, topicId, more?.model)
   if (more) await db.update('plan', courseId, p => ({ ...p!, topics: p!.topics.map(t => { if (t.id !== topicId) return t; const { depth: _d, wish: _w, ...rest } = t; return { ...rest, ...(more.depth ? { depth: more.depth } : {}), ...(more.wish ? { wish: more.wish } : {}) } }), at: Date.now() }))
   first = { courseId, topic: topicId }; await writeParts(courseId, { topics: [topicId] }) }
+/** Models that were picked for topics without a text yet. The choice ends with the text, or when the topic is started without one. */
+const pickedOf = async (courseId: string) => (await db.meta<Record<string, string>>(`picked:${courseId}`)) ?? {}
+async function setPicked(courseId: string, topicId: string, model?: string) { const { [topicId]: was, ...rest } = await pickedOf(courseId); if (was || model) await db.setMeta(`picked:${courseId}`, model ? { ...rest, [topicId]: model } : rest) }
 /** True while the text of this problem is still to come. */
 export async function onItsWay(p: Problem): Promise<boolean> {
   const f = p.file
@@ -373,7 +377,11 @@ async function nextUnit(course: CourseRec, blocked: (id: string) => boolean = ()
   const s = await shelf(course.id), fails = await failsOf(course.id), again = await againOf(course.id), scope = await scopeOf(course.id), plan = await db.get('plan', course.id)
   const left = (id: string) => (fails[id] ?? 0) < 3, ok = (id: string) => left(id) && !blocked(id), has = (kind: PartKind, id: string) => inScope(scope, kind, id)
   const lessons = new Map((await db.list('lesson', course.id)).map(l => [l.id, l])), fresh = (t: Topic) => isFresh(t, lessons.get(`${course.id}/${t.id}`))
-  const lessonOf = (t: Topic): Unit => ({ id: `${course.id}/${t.id}`, label: `Writing “${t.title}”`, run: () => writeLesson(course, t, s.files) })
+  const picked = await pickedOf(course.id)
+  const lessonOf = (t: Topic): Unit => ({ id: `${course.id}/${t.id}`, label: `Writing “${t.title}”`, ...(picked[t.id] ? { chosen: true } : {}), run: async () => {
+    await writeLesson(course, t, s.files, false, picked[t.id] ? { by: 'cloud', model: picked[t.id] } : undefined)
+    if (picked[t.id] && isFresh(t, await db.get('lesson', `${course.id}/${t.id}`))) await setPicked(course.id, t.id)
+  } })
   const wish = first?.courseId === course.id ? first : null
   if (wish?.topic) {
     const t = plan?.topics.find(t => t.id === wish.topic && has('topics', t.id) && !fresh(t) && ok(`${course.id}/${t.id}`))

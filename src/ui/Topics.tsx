@@ -17,6 +17,7 @@ import { HEADINGS, isRtl } from '../lib/languages'
 import { LanguageButton } from './Languages'
 import { HomeButton } from './Main'
 import { Rich } from './bits'
+import { PASTE } from '../lib/paste'
 import { modelName, Which } from './Which'
 import { DepthTag, FirstLength, Longer } from './Length'
 import { localState, onLocal } from '../lib/local'
@@ -146,7 +147,7 @@ function MorePractice({ course, topic, first }: { course: CourseRec; topic: Plan
     <div className="quiz-make"><label>Type<select value={kind} disabled={busy} onChange={e => setKind(e.target.value as QuizKind | 'written')}><option value="written">Written problems</option>{Object.entries(QUIZZES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></label>
       <label>Difficulty<select value={how} disabled={busy} onChange={e => setHow(e.target.value as Hardness)}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="hard">Hard</option></select></label>
       {kind !== 'written' && <label>Questions<select value={count} disabled={busy} onChange={e => setCount(Number(e.target.value))}>{[5, 10, 15, 20].map(n => <option key={n}>{n}</option>)}</select></label>}</div>
-    <Row><Button disabled={busy} onClick={() => void make()}>{busy ? kind === 'written' ? 'Making problems' : 'Making the quiz' : kind === 'written' ? 'Make problems' : 'Make quiz'}</Button></Row>{error && <p className="bad" role="alert">{error}</p>}</section>
+    <Row><Button disabled={busy} onClick={() => void make()}>{busy ? kind === 'written' ? 'Making problems' : 'Making the quiz' : kind === 'written' ? 'Make problems' : 'Make quiz'}</Button><Button disabled={busy} onClick={() => void make('cloud', PASTE)}>Use my own chatbot</Button></Row>{error && <p className="bad" role="alert">{error}</p>}</section>
 }
 /** For topics from before there were tips and visuals. */
 function Extras({ course, topic }: { course: CourseRec; topic: PlanRec['topics'][number] }) {

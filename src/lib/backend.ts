@@ -1,6 +1,7 @@
 import { stayAwake } from './awake'
 import { askOllama } from './ollama'
 import { ownFor, keyOf } from './own'
+import { askPaste, PASTE } from './paste'
 import type { Ask } from '../../worker/prompts'
 import type { Kind } from './types'
 import { hearQuota, setQuota, setProviders, type Quota } from './quota'
@@ -114,7 +115,9 @@ export const backend = {
   },
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
-    const { model, ...rest } = ask as Ask, own = ownFor(rest.mode, model)
+    const { model, ...rest } = ask as Ask
+    if (model === PASTE) return askPaste(rest as Ask, images)
+    const own = ownFor(rest.mode, model)
     if (own?.startsWith('ollama:')) { const done = stayAwake(); try { return await askOllama(own.slice(7), rest as Ask, images) } finally { done() } }
     if (!token) throw new ApiError('signin', 401)
     const line = watched(), done = stayAwake()

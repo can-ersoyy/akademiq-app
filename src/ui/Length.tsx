@@ -7,6 +7,7 @@ import { address } from '../lib/links'
 import { MAX_SITES, readSite, type Site } from '../lib/web'
 import { useLive } from './hooks'
 import { useWriter } from './Generate'
+import { PASTE } from '../lib/paste'
 import { PickModel } from './Which'
 import { writeAgain, writeAllAgain, writeTopic } from '../lib/writer'
 import { Badge, Button, Check, Dialog, Icon, IconButton, Row, Stack } from './kit'
@@ -67,7 +68,9 @@ export function Longer({ course, topicId, now, onDone }: { course: CourseRec; to
 /** Length and focus of a topic that is not written yet. */
 export function FirstLength({ course, topicId, onDone }: { course: CourseRec; topicId: string; onDone: () => void }) {
   const [depth, setDepth] = useState<Depth>(course.depth ?? USUAL), [wish, setWish] = useState('')
-  return <Stack className="detail"><PickDepth label="Length" value={depth} onChange={setDepth} /><Wish value={wish} onChange={setWish} /><Button variant="primary" onClick={() => { onDone(); void writeTopic(course.id, topicId, { depth, wish: wish.trim() }) }}>Write this topic</Button></Stack>
+  return <Stack className="detail"><PickDepth label="Length" value={depth} onChange={setDepth} /><Wish value={wish} onChange={setWish} /><Row><Button variant="primary" onClick={() => { onDone(); void writeTopic(course.id, topicId, { depth, wish: wish.trim() }) }}>Write this topic</Button>
+    <Button onClick={() => { onDone(); void writeTopic(course.id, topicId, { depth, wish: wish.trim(), model: PASTE }) }}>Use my own chatbot</Button></Row>
+    <p className="fine">With your own chatbot, you copy a prompt into it and paste its answer back, {DEPTHS[depth].requests === 1 ? 'once' : `about ${DEPTHS[depth].requests} times`} for this length.</p></Stack>
 }
 
 /** For courses from before topics had a length: all their texts are short. */
