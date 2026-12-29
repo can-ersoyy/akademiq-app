@@ -1,4 +1,5 @@
 import { joinPlans } from './assign'
+import { joinCrops } from './joinCrops'
 import { mergeDaily } from './mergeDaily'
 import { addedOnly, joinCells } from './notebook'
 import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, Marker, NotebookRec, QuizRec, StepsRec } from './types'
@@ -80,6 +81,7 @@ export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: an
     const a = mine as InboxRec, b = theirs as InboxRec, [older, newer] = a.at >= b.at ? [b, a] : [a, b], noted = (a.noteAt ?? 0) >= (b.noteAt ?? 0) ? a : b, removedAt = Math.max(a.removedAt ?? 0, b.removedAt ?? 0)
     return { data: { ...older, ...newer, title: newer.title || older.title, ...(noted.noteAt ? { note: noted.note, noteAt: noted.noteAt } : {}), ...(removedAt ? { removedAt } : {}) }, dirty: true }
   }
+  if (kind === 'crop') return { data: { ...theirs, figures: joinCrops(theirs.figures, mine.figures) }, dirty: true }
   if (kind === 'time') return { data: mine.seconds >= theirs.seconds ? mine : theirs, dirty: mine.seconds > theirs.seconds }
   if (kind === 'log') {
     // Only one device writes this record, so the two differ only if an answer of the server got lost on the way.

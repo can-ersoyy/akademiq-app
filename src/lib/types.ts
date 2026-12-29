@@ -363,6 +363,11 @@ export interface InboxRec { id: string; url: string; /** Empty until it is known
   /** When it was saved, and when it was deleted. The later one counts, so a deleted link can be saved again. */
   at: number; removedAt?: number }
 
+/** How the person changed a figure from the slides. Without `box` and `w` it was set back to how it came. */
+export interface Crop { /** Top, left, bottom, right, from 0 to 1000 of the page. */ box?: [number, number, number, number]; /** Its width in percent of the text. */ w?: number; at: number }
+/** The changed figures of a course, by their names, see crops.ts. The id is that of the course. */
+export interface CropRec { id: string; courseId: string; figures: Record<string, Crop> }
+
 export interface Kinds {
   plan: PlanRec
   lesson: LessonRec
@@ -389,5 +394,6 @@ export interface Kinds {
   quiz: QuizRec
   steps: StepsRec
   inbox: InboxRec
+  crop: CropRec
 }
 export type Kind = keyof Kinds

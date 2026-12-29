@@ -191,6 +191,7 @@
 /* Ink, PDF pages and the colours of the pens are shown through the same filter, so that a pen looks like what it writes. */
 .surface-layer,
 .fig canvas,
+.crop-page canvas,
 .split-page canvas,
 .dot::before {
   filter: var(--page);

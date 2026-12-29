@@ -59,7 +59,7 @@ function Lesson({ course, topic, lesson, parts, part, rec, onAccount }: { course
       {busy && <Notice as="p" role="status">{making.at === 'write' ? 'AI is making this lesson from your text.' : 'AI solves all questions again to find mistakes.'} {rec ? 'You can go on with the old one meanwhile.' : 'This takes a minute or two. You can leave this page, it goes on.'}</Notice>}
       {making && 'error' in making && <Notice error role="alert">{aiError(making.error)}</Notice>}
       {old && !busy && <Notice as="p"><span>The text of this topic has changed since this lesson was made.</span>{canMake() && !course.archived && <Button onClick={() => make()}>Make it anew</Button>}</Notice>}
-      {rec ? <Run key={rec.at} rec={rec} last={part.n === parts.length - 1} onNear={() => { const next = parts[part.n + 1]; if (next && !course.archived) prepare(course, topic, lesson, next) }} next={parts[part.n + 1] && linkOf(course.id, topic.id, part.n + 1)} home={list} topic={topic} />
+      {rec ? <Run key={rec.at} rec={rec} last={part.n === parts.length - 1} onNear={() => { const next = parts[part.n + 1]; if (next && !course.archived) prepare(course, topic, lesson, next) }} next={parts[part.n + 1] && linkOf(course.id, topic.id, part.n + 1)} home={list} topic={topic} edit={!course.archived} />
         : !busy && (canMake() ? <Row><Button variant="primary" onClick={() => make()}>{making ? 'Try again' : 'Make this lesson'}</Button><Button onClick={() => setPick(true)}>Choose a model</Button></Row> : <><p>Sign in to let AI make this lesson.</p><Row><Button variant="primary" onClick={onAccount}>Sign in</Button></Row></>)}
       {rec && <p className="fine">Made by AI from your text ({modelName(rec.model)}){rec.checked ? ', which solved every question a second time' : ', not checked a second time'}. It can still contain mistakes.{canMake() && !course.archived && !busy && <> <Button variant="text" onClick={() => setPick(true)}>Make a new version</Button></>}</p>}
     </div>
@@ -67,14 +67,14 @@ function Lesson({ course, topic, lesson, parts, part, rec, onAccount }: { course
   </main>
 }
 
-function Run({ rec, last, onNear, next, home, topic }: { rec: StepsRec; last: boolean; /** The end is near: the next lesson can be prepared. */ onNear: () => void; next?: string; home: string; topic: Topic }) {
+function Run({ rec, last, onNear, next, home, topic, edit }: { rec: StepsRec; edit: boolean; last: boolean; /** The end is near: the next lesson can be prepared. */ onNear: () => void; next?: string; home: string; topic: Topic }) {
   const [place, setPlace] = useState(rec.place ?? { ...NOWHERE, at: 0 }), box = useRef<HTMLDivElement>(null), moved = useRef(false)
   const list = screensOf(rec, place.missed), i = Math.min(place.i, list.length), at = list[i]
   const move = (i: number, missed = place.missed) => { const p = { i, missed, ...(place.done ? { done: place.done } : i >= screensOf(rec, missed).length ? { done: Date.now() } : {}) }; moved.current = true; setPlace({ ...p, at: Date.now() }); void savePlace(rec.id, rec.at, p) }
   useEffect(() => { if (moved.current) { box.current?.focus({ preventScroll: true }); scrollTo(0, 0) } }, [i])
   const near = i * 2 >= list.length
   useEffect(() => { if (near) onNear() /* eslint-disable-next-line */ }, [near])
-  const step = at && rec.steps[at.s], text = (s: number) => <Explain place={`${rec.id}/step${s}`} where={{ courseId: rec.courseId, title: topic.title }}><Content text={rec.steps[s].text} images={rec.images} /></Explain>
+  const step = at && rec.steps[at.s], text = (s: number) => <Explain place={`${rec.id}/step${s}`} where={{ courseId: rec.courseId, title: topic.title }}><Content text={rec.steps[s].text} images={rec.images} course={rec.courseId} edit={edit} /></Explain>
   return <><div className="quiz-top"><IconButton label="Back one screen" icon="back" disabled={i < 1} onClick={() => move(i - 1)} /><Meter percent={(100 * i) / list.length} /><span className="pos">{at ? `${i + 1} / ${list.length}` : 'Finished'}</span></div>
     <div ref={box} tabIndex={-1} className="learn-box">
       {!at ? <><h2>To remember</h2><p className="learn-end"><Rich text={rec.takeaway || topic.summary} inline /></p><Row>{next && <ButtonLink className="main-link" href={'#' + next}>Next lesson</ButtonLink>}{last && <ButtonLink className="main-link" href={'#' + home}>All lessons</ButtonLink>}<Button onClick={() => move(0, [])}>Start again</Button></Row></>

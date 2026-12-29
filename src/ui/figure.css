@@ -1,0 +1,143 @@
+/* Figures from the slides, and the frame that changes what is cut out. */
+.fig {
+  position: relative;
+}
+.fig-crop.icon,
+.fig-size {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.fig-crop.icon {
+  top: 4px;
+  right: 4px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+}
+.fig-size {
+  right: -12px;
+  bottom: -12px;
+  width: 28px;
+  height: 28px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.fig-size::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  background: var(--blue);
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+}
+.fig:hover > :is(.fig-crop, .fig-size),
+.fig > :is(.fig-crop, .fig-size):focus-visible {
+  opacity: 1;
+}
+/* Nothing hovers on a touch screen: the button stands below the picture, where it hides nothing. */
+@media (hover: none) {
+  .fig-crop.icon,
+  .fig-size {
+    opacity: 1;
+  }
+  .fig:has(> .fig-crop) {
+    padding-bottom: 40px;
+  }
+  .fig-crop.icon {
+    top: auto;
+    right: auto;
+    bottom: 0;
+    left: 0;
+    border-color: transparent;
+    background: none;
+  }
+  .fig-size {
+    right: -8px;
+    bottom: 24px;
+    width: 36px;
+    height: 36px;
+  }
+  .fig-size::after {
+    inset: 11px;
+  }
+}
+@media print {
+  .fig > :is(.fig-crop, .fig-size) {
+    display: none;
+  }
+}
+.dialog:has(.crop-page) {
+  width: min(1080px, 100%);
+}
+.crop-page {
+  position: relative;
+  /* The whole page is in sight, so that nothing has to scroll while the frame is dragged. */
+  width: min(100% - 24px, (100dvh - 17rem) * var(--ratio));
+  aspect-ratio: var(--ratio);
+  margin: 12px auto;
+  outline: 1px solid var(--edge);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.crop-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.crop-shade {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.crop-shade i {
+  position: absolute;
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.45);
+}
+.crop-box {
+  position: absolute;
+  outline: 2px solid var(--blue);
+  cursor: move;
+  touch-action: none;
+}
+.crop-box:focus-visible {
+  outline-width: 4px;
+}
+.crop-edge {
+  position: absolute;
+  touch-action: none;
+}
+.crop-edge:is(.n, .s) {
+  left: 14px;
+  right: 14px;
+  height: 24px;
+  cursor: ns-resize;
+}
+.crop-edge:is(.e, .w) {
+  top: 14px;
+  bottom: 14px;
+  width: 24px;
+  cursor: ew-resize;
+}
+.crop-edge.n { top: -16px; }
+.crop-edge.s { bottom: -16px; }
+.crop-edge.w { left: -16px; }
+.crop-edge.e { right: -16px; }
+.crop-edge:is(.nw, .ne, .sw, .se) {
+  width: 36px;
+  height: 36px;
+}
+.crop-edge:is(.nw, .se) { cursor: nwse-resize; }
+.crop-edge:is(.ne, .sw) { cursor: nesw-resize; }
+.crop-edge:is(.nw, .ne) { top: -18px; }
+.crop-edge:is(.sw, .se) { bottom: -18px; }
+.crop-edge:is(.nw, .sw) { left: -18px; }
+.crop-edge:is(.ne, .se) { right: -18px; }
+.crop-edge:is(.nw, .ne, .sw, .se)::after {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  background: var(--blue);
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+}

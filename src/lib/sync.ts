@@ -131,7 +131,7 @@ async function send(me: string, batch: db.Row[], held: Map<string, Held>, seen: 
 }
 
 const plain = (f?: FileRec) => (f?.name ?? '').replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_+/g, ' ').trim()
-const THINGS: Record<string, string> = { file: 'The entry of a file', plan: 'The table of contents', lesson: 'The text of a topic', typeset: 'The text of a problem', aisolution: 'A solution written by AI', translation: 'A translation', chat: 'A conversation with aka', attempt: 'An exam', typed: 'A typed answer', check: 'A check', hint: 'A hint', inbox: 'A link in your inbox' }
+const THINGS: Record<string, string> = { file: 'The entry of a file', plan: 'The table of contents', lesson: 'The text of a topic', typeset: 'The text of a problem', aisolution: 'A solution written by AI', translation: 'A translation', chat: 'A conversation with aka', attempt: 'An exam', typed: 'A typed answer', check: 'A check', hint: 'A hint', inbox: 'A link in your inbox', crop: 'The changed figures' }
 /** What a record is, in the words of the person who made it. */
 async function nameOf(r: db.Row): Promise<string> {
   const title = r.courseId && (await db.get('course', r.courseId))?.title, end = title ? ` in “${title}”` : ''
