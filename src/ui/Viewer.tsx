@@ -11,6 +11,7 @@ import { back } from './nav'
 import { Board } from './Study'
 import { Toolbar } from './Toolbar'
 import { isVideoNotes } from '../lib/video'
+import { MediaPlayer } from './MediaPlayer'
 import { VideoFile } from './Video'
 import { isNotebook, isOwnNotebook, titleOf } from '../lib/notebooks'
 import { Button, ButtonLink, IconButton, Notice } from './kit'
@@ -71,8 +72,8 @@ function OpenFile({ file }: { file: FileRec }) {
   if (state.error) return <div className="read"><p className="bad">{state.error}</p></div>
   if (!state.url) return <div className="read"><p>Opening</p></div>
   const save = <p><ButtonLink href={state.url} download={file.name}>Save file</ButtonLink></p>
-  if (isVideo(file)) return <div className="read">{mediaError ? <Notice as="p">Your browser cannot play this video format directly. Save the file to open it in a media player.</Notice> : <video controls playsInline preload="metadata" src={state.url} onError={() => setMediaError(true)} style={{ width: '100%', maxHeight: '75vh', borderRadius: 8, background: '#000' }} />}{save}</div>
-  if (isAudio(file)) return <div className="read">{mediaError ? <Notice as="p">Your browser cannot play this audio format directly. Save the file to open it in a media player.</Notice> : <audio controls preload="metadata" src={state.url} onError={() => setMediaError(true)} style={{ width: '100%' }} />}{save}</div>
+  if (isVideo(file)) return <div className="read">{mediaError ? <Notice as="p">Your browser cannot play this video format directly. Save the file to open it in a media player.</Notice> : <MediaPlayer src={state.url} kind="video" title={pretty(file.name)} persistKey={file.sha} onError={() => setMediaError(true)} />}{save}</div>
+  if (isAudio(file)) return <div className="read">{mediaError ? <Notice as="p">Your browser cannot play this audio format directly. Save the file to open it in a media player.</Notice> : <MediaPlayer src={state.url} kind="audio" title={pretty(file.name)} persistKey={file.sha} onError={() => setMediaError(true)} />}{save}</div>
   if (file.mime.startsWith('image/')) return <div className="read"><img src={state.url} alt={file.name} />{save}</div>
   if (file.mime === 'text/html' && state.text) return <MoodlePage html={state.text} courseId={file.courseId} />
   if (file.mime.includes('ipynb') && state.text) return <Suspense fallback={<div className="read"><p>Opening</p></div>}><Notebook key={file.id + file.sha} file={file} text={state.text} /></Suspense>
