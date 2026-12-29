@@ -3,7 +3,7 @@ import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
 import * as db from '../lib/db'
 import { isRight, type Pick } from '../lib/quiz'
-import { makeSteps, makingOf, makingVersion, NOWHERE, onMaking, openPart, partsOf, prepare, savePlace, screensOf, stepsId, type Making, type Part } from '../lib/steps'
+import { makeAllSteps, makeSteps, makingAllOf, makingOf, makingVersion, NOWHERE, onMaking, openPart, partsOf, prepare, savePlace, screensOf, stepsId, stopAllSteps, type Making, type Part } from '../lib/steps'
 import type { CourseRec, LessonRec, StepQuestion, StepsRec, Topic } from '../lib/types'
 import { ownFor } from '../lib/own'
 import { Rich } from './bits'
@@ -19,6 +19,7 @@ import './quiz.css'
 import { Button, ButtonLink, Dialog, Icon, IconButton, Meter, Missing, Notice, Row } from './kit'
 
 const useMaking = (id: string): Making | undefined => { useSyncExternalStore(onMaking, makingVersion); return makingOf(id) }
+const useMakingAll = (courseId: string, topicId: string) => { useSyncExternalStore(onMaking, makingVersion); return makingAllOf(courseId, topicId) }
 const canMake = () => backend.signedIn() || !!ownFor('steps')?.startsWith('ollama:')
 const linkOf = (courseId: string, topicId: string, n?: number) => `/c/${courseId}/learn/${encodeURIComponent(topicId)}${n === undefined ? '' : `/${n + 1}`}`
 
@@ -31,6 +32,7 @@ export function LearnCard({ course, topic }: { course: CourseRec; topic: Topic }
 }
 
 export function Learn({ courseId, topicId, part, onAccount }: { courseId: string; topicId: string; /** Counts from 1. Missing: the list of lessons. */ part?: string; onAccount: () => void }) {
+  const [pickAll, setPickAll] = useState(false), batch = useMakingAll(courseId, topicId)
   const d = useLive(async () => {
     const [course, plan, lesson, all] = await Promise.all([db.get('course', courseId), db.get('plan', courseId), db.get('lesson', `${courseId}/${topicId}`), db.list('steps', courseId)])
     return { course, topic: plan?.topics.find(t => t.id === topicId), lesson, made: new Map(all.filter(s => s.topicId === topicId).map(s => [s.id, s])) }
@@ -40,11 +42,16 @@ export function Learn({ courseId, topicId, part, onAccount }: { courseId: string
   if (!course || !topic || !lesson) return <Missing title="There is no text for this topic yet."><Button onClick={() => go(topic ? home : `/c/${courseId}`)}>Back</Button></Missing>
   const parts = partsOf(lesson, topic), at = part ? parts[Number(part) - 1] : undefined
   if (at) return <Lesson key={at.n} course={course} topic={topic} lesson={lesson} parts={parts} part={at} rec={made.get(stepsId(courseId, topicId, at.n))} onAccount={onAccount} />
+  const missing = parts.filter(p => { const r = made.get(stepsId(courseId, topicId, p.n)); return !r || r.sig !== p.sig })
+  const allLabel = missing.length === parts.length ? 'Create all lessons' : `Create remaining ${missing.length === 1 ? 'lesson' : `${missing.length} lessons`}`
+  const startAll = (model?: string) => { setPickAll(false); if (!canMake() && !model) onAccount(); else void makeAllSteps(course, topic, lesson, missing, model) }
   return <main className="course"><header className="bar"><HomeButton /><IconButton label="Back to the topic" icon="back" onClick={() => back(home)} /><span className="grow" /></header>
     <div className="lesson"><h1>{topic.title}</h1><p className="lead">Learn this topic in short lessons. Each one explains a little and then asks about it.</p>
-      <ol className="learn-list">{parts.map(p => { const r = made.get(stepsId(courseId, topicId, p.n)), n = r ? screensOf(r, []).length : 0, pl = r?.place; return <li key={p.n}><a href={'#' + linkOf(courseId, topicId, p.n)}><span className={'learn-dot' + (pl?.done ? ' done' : '')}>{pl?.done ? <Icon name="check" size={18} /> : p.n + 1}</span><span><b><Rich text={p.title} inline /></b><span className="fine">{pl?.done ? 'Finished' : pl?.i ? `Continue at ${Math.min(pl.i + 1, n)} of ${n}` : r ? `${n} short screens` : 'Is made when you open it'}</span></span></a></li> })}</ol>
+      {batch && <Notice as="p" role="status"><span>Creating lessons: {batch.done + 1} of {batch.total}. You can leave this page, it goes on.</span><Button onClick={() => stopAllSteps(courseId, topicId)}>Stop</Button></Notice>}
+      <ol className="learn-list">{parts.map(p => { const id = stepsId(courseId, topicId, p.n), r = made.get(id), m = makingOf(id), n = r ? screensOf(r, []).length : 0, pl = r?.place; const status = m && 'at' in m ? (m.at === 'write' ? 'Being made…' : 'Checking questions…') : m && 'error' in m ? 'Could not be made' : pl?.done ? 'Finished' : pl?.i ? `Continue at ${Math.min(pl.i + 1, n)} of ${n}` : r ? `${n} short screens` : 'Is made when you open it'; return <li key={p.n}><a href={'#' + linkOf(courseId, topicId, p.n)}><span className={'learn-dot' + (pl?.done ? ' done' : '')}>{pl?.done ? <Icon name="check" size={18} /> : p.n + 1}</span><span><b><Rich text={p.title} inline /></b><span className="fine">{status}</span></span></a></li> })}</ol>
       <p className="fine">AI makes each lesson once from the text of the topic, with two requests<Left kind="writes" before=", " />. The answers are checked on this device, without AI.</p>
-      <Row><ButtonLink href={'#' + home}>Read the whole text instead</ButtonLink></Row></div></main>
+      <Row>{canMake() && !course.archived && missing.length > 0 && !batch && <Button variant="primary" onClick={() => setPickAll(true)}>{allLabel}</Button>}<ButtonLink href={'#' + home}>Read the whole text instead</ButtonLink></Row></div>
+    {pickAll && <Dialog title={allLabel} onClose={() => setPickAll(false)}><PickModel verb={allLabel} kind="writes" cloudOnly note={`Creates ${missing.length} ${missing.length === 1 ? 'lesson' : 'lessons'} one after another with this model. Uses two requests per lesson for cloud models, or one copy-and-paste round per lesson for your own chatbot.`} onPick={how => startAll(how.model)} /></Dialog>}</main>
 }
 
 function Lesson({ course, topic, lesson, parts, part, rec, onAccount }: { course: CourseRec; topic: Topic; lesson: LessonRec; parts: Part[]; part: Part; rec?: StepsRec; onAccount: () => void }) {

@@ -78,11 +78,39 @@ const usable = (s: Step[]) => s.length > 0 && s.reduce((n, x) => n + x.questions
 
 export type Making = { at: 'write' | 'check' } | { error: unknown }
 const now = new Map<string, Making>(), jobs = new Map<string, Promise<void>>(), subs = new Set<() => void>()
+const batchStops = new Map<string, () => void>(), batches = new Map<string, { done: number; total: number }>()
 let version = 0
 const tell = (id: string, m: Making | null) => { if (m) now.set(id, m); else now.delete(id); version++; subs.forEach(f => f()) }
+const tellBatch = (key: string, b: { done: number; total: number } | null) => { if (b) batches.set(key, b); else batches.delete(key); version++; subs.forEach(f => f()) }
 export const onMaking = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 export const makingVersion = () => version
 export const makingOf = (id: string) => now.get(`${db.account()} ${id}`)
+const batchKey = (courseId: string, topicId: string) => `${db.account()} ${courseId}/${topicId}`
+export const makingAllOf = (courseId: string, topicId: string) => batches.get(batchKey(courseId, topicId))
+/** Stops creating the remaining lessons in a batch after the current one finishes. */
+export function stopAllSteps(courseId: string, topicId: string) { batchStops.get(batchKey(courseId, topicId))?.() }
+
+/** Creates all given parts one after another with the chosen model. Stops if cancelled or if the user closes their own chatbot window. */
+export async function makeAllSteps(course: CourseRec, topic: Topic, lesson: LessonRec, parts: Part[], model?: string): Promise<void> {
+  const key = batchKey(course.id, topic.id)
+  if (!parts.length || batches.has(key)) return
+  let stopped = false
+  batchStops.set(key, () => { stopped = true })
+  tellBatch(key, { done: 0, total: parts.length })
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      if (stopped) break
+      const p = parts[i], id = stepsId(course.id, topic.id, p.n)
+      tellBatch(key, { done: i, total: parts.length })
+      await makeSteps(course, topic, lesson, p, model)
+      const m = makingOf(id)
+      if (m && 'error' in m && (m.error as { message?: string })?.message === 'pasteclosed') break
+    }
+  } finally {
+    batchStops.delete(key)
+    tellBatch(key, null)
+  }
+}
 
 /** Makes the lesson of one part, and has AI solve and correct it once more. Goes on when the page is left. Uses two requests. */
 export function makeSteps(course: CourseRec, topic: Topic, lesson: LessonRec, part: Part, model?: string): Promise<void> {

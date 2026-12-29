@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as db from '../src/lib/db'
 import { backend } from '../src/lib/backend'
 import { merge } from '../src/lib/merge'
-import { makeSteps, makingOf, openPart, partsOf, readSteps, savePlace, screensOf, stepsId } from '../src/lib/steps'
+import { makeAllSteps, makeSteps, makingAllOf, makingOf, openPart, partsOf, readSteps, savePlace, screensOf, stepsId, stopAllSteps } from '../src/lib/steps'
 import { deleteTopic } from '../src/lib/topics'
 import type { CourseRec, LessonRec, PlanRec, StepsRec, Topic } from '../src/lib/types'
 import { piecesOf, type Ask } from '../worker/prompts'
@@ -74,5 +74,14 @@ describe('making and learning', () => {
     const r = (at: number, i: number, t: number) => ({ id, at, place: { i, missed: [], at: t } }) as unknown as StepsRec
     expect(merge('steps', r(1, 2, 5), r(1, 4, 9)).data.place.i).toBe(4); expect(merge('steps', r(1, 2, 9), r(1, 4, 5)).data.place.i).toBe(2); expect(merge('steps', r(2, 0, 1), r(1, 4, 9)).data).toMatchObject({ at: 2, place: { i: 0 } })
     expect(merge('steps', r(1, 2, 9), { ...r(1, 4, 5), gone: true }).data.gone).toBe(true)
+  })
+  it('makeAllSteps runs parts sequentially with the chosen model and can be stopped', async () => {
+    const all = partsOf(lesson, topic), seen: string[] = []
+    vi.spyOn(backend, 'ai').mockImplementation(async (a: any) => { seen.push(`${a.model}:${a.stage ?? 'write'}`); if (seen.length === 2) stopAllSteps('c', 't'); return { text: text('B'), model: 'm' } })
+    await makeAllSteps(course, topic, lesson, all, 'gemini:x')
+    expect(seen).toEqual(['gemini:x:write', 'gemini:x:check'])
+    expect(await db.get('steps', stepsId('c', 't', 0))).toBeDefined()
+    expect(await db.get('steps', stepsId('c', 't', 1))).toBeUndefined()
+    expect(makingAllOf('c', 't')).toBeUndefined()
   })
 })
