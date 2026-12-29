@@ -411,7 +411,7 @@ async function nextUnit(course: CourseRec, blocked: (id: string) => boolean = ()
   // First things first: a sheet whose problems were not recognised would be typeset as one.
   const raws = s.files.filter(f => unsplit(f) && f.splitTried !== f.sha && (wants(f.category === 'solution' ? s.files.find(x => x.id === f.forId) : f) || (!plan && planned)))
   const raw = raws.find(f => f.id === wish?.sheet && ok(`split:${f.id}`)) ?? raws.find(f => ok(`split:${f.id}`))
-  if (raw) return { id: `split:${raw.id}`, label: `Finding the problems in ${pretty(raw.name)}`, run: async () => { await separate(raw.id, true) } }
+  if (raw) return { id: `split:${raw.id}`, label: `Finding the problems in ${pretty(raw.name)}`, run: async () => { await separate(raw.id, true, await writeModelOf(course.id)) } }
   const typeset = new Map((await db.list('typeset', course.id)).map(t => [t.id, t]))
   // The newest exams come first: their names or order usually say how new they are.
   const year = (f: FileRec) => Number(/(?:20)?(\d{2})(?!.*\d{2})/.exec(f.name)?.[1] ?? 0)
@@ -440,7 +440,7 @@ async function nextUnit(course: CourseRec, blocked: (id: string) => boolean = ()
     const have = new Set((await db.list('file', course.id)).map(f => f.id))
     // Practice problems are made from the topic. If its text is not wanted, the summary has to do.
     const t = plan.topics.find(t => has('practice', t.id) && (fresh(t) || (!!scope && !has('topics', t.id))) && !have.has(firstSet(t, course.id)) && ok(`practice:${course.id}/${t.id}`))
-    if (t) return { id: `practice:${course.id}/${t.id}`, label: `Making practice problems for “${t.title}”`, run: () => writePractice(course, t) }
+    if (t) return { id: `practice:${course.id}/${t.id}`, label: `Making practice problems for “${t.title}”`, run: async () => { await writePractice(course, t, undefined, undefined, await writeModelOf(course.id)) } }
   }
   if ((scope ? some(scope.extras) : course.extras) && plan) {
     const t = plan.topics.find(t => has('extras', t.id) && fresh(t) && !lessons.get(`${course.id}/${t.id}`)!.extras && ok(`extras:${course.id}/${t.id}`))
