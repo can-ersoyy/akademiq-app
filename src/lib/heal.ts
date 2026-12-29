@@ -110,6 +110,7 @@ type Checked = { summary?: unknown; good?: unknown; wrong?: unknown }
 /** Asks the cloud like `backend.ai`, and repairs the formulas of the answer. For everything whose answer is shown as text. */
 export async function askHealed(ask: object, images: string[]): Promise<any> {
   const a = ask as Ask, r = await backend.ai(ask, images)
+  if (a.model === PASTE || ownFor(a.mode, a.model) === PASTE) return r
   if (typeof r?.text === 'string') {
     // The end of an answer that broke off is half a formula by nature. Whoever reads it deals with that.
     const end = r.cut ? Math.max(0, r.text.lastIndexOf('\n\n')) : r.text.length

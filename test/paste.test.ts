@@ -4,7 +4,7 @@ import { backend } from '../src/lib/backend'
 import { boxed } from '../src/lib/boxes'
 import { askHealed } from '../src/lib/heal'
 import { forgetOwn, ownFor, PASTE, setOwn } from '../src/lib/own'
-import { forEyes, goOn, joinPasted, pasteJob, pastePrompt, readPasted } from '../src/lib/paste'
+import { chatbotOn, forEyes, goOn, joinPasted, pasteJob, pastePrompt, pasteQueueCount, readPasted, setChatbot } from '../src/lib/paste'
 import { BlobReader, BlobWriter, TextWriter, ZipReader } from '@zip.js/zip.js'
 import { taskFiles, taskZip } from '../src/lib/pastezip'
 import { picturesPdf, sizeOf } from '../src/lib/picpdf'
@@ -98,13 +98,55 @@ describe('the own chatbot', () => {
     expect((await new ZipReader(new BlobReader(await taskZip(quiz, []))).getEntries()).map(f => f.filename)).toEqual(['START-HERE.txt'])
   })
   it('travels as a text file and a PDF, which every chatbot reads by itself', async () => {
-    const jpeg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 20, 1, 0, 3, 1, 17, 0, 0xff, 0xd9)), a = { mode: 'solve', lang: 'en', title: 'P', labels: ['PROBLEM STATEMENT'] } as Ask, f = taskFiles(a, [jpeg], new Date(2026, 1, 1, 9, 5))
-    expect(f.map(x => [x.name, x.type])).toEqual([['START-HERE 0905.txt', 'text/plain'], ['pages 0905.pdf', 'application/pdf']])
+    const jpeg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 20, 1, 0, 3, 1, 17, 0, 0xff, 0xd9)), a = { mode: 'solve', lang: 'en', title: 'P', labels: ['PROBLEM STATEMENT'] } as Ask, f = taskFiles(a, [jpeg], new Date(2026, 1, 1, 9, 5, 7))
+    expect(f.map(x => [x.name, x.type])).toEqual([['START-HERE 090507.txt', 'text/plain'], ['pages 090507.pdf', 'application/pdf']])
+    const f2 = taskFiles(a, [jpeg], new Date(2026, 1, 1, 9, 5, 42))
+    expect(f2.map(x => x.name)).toEqual(['START-HERE 090542.txt', 'pages 090542.pdf'])
     const s = await f[0].text(); expect(s).toMatch(/^This text is my message to you/); expect(s).toContain('the PDF that I uploaded together with this file'); expect(s).not.toMatch(/ZIP/)
     expect(taskFiles(quiz, [])).toHaveLength(1)
   })
   it('puts pictures into one PDF', async () => {
     const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 20, 1, 0, 3, 1, 17, 0, 0xff, 0xd9]); expect(sizeOf(jpeg)).toEqual({ width: 256, height: 20, gray: false })
     const s = await picturesPdf([btoa(String.fromCharCode(...jpeg)), btoa(String.fromCharCode(...jpeg))]).text(); expect(s).toContain('/Count 2'); expect(s).toContain('/Width 256 /Height 20')
+  })
+  it('accepts out-of-order partial JSON when another required field is present', () => {
+    const lesson = { mode: 'lesson', stage: 'whole', depth: 'full', lang: 'en', title: 'T', labels: [] } as Ask
+    const cut = '```json\n{"cards": [{"q": "Q?", "a": "A."}]'
+    const r = readPasted(lesson, 0, cut)
+    expect(r.is).toBe('cut')
+  })
+  it('strips long commentary after a closing fence when stitching continuations', () => {
+    const at = 90
+    const had = '```json\n' + json.slice(0, at) + '\n```\n' + 'This answer was cut short. '.repeat(20)
+    const rest = '```json\n' + json.slice(at) + '\n```'
+    expect(text(read(joinPasted(quiz, 0, had, rest)))).toBe(text(read(json)))
+  })
+  it('reports queue count as tasks are added and removed', async () => {
+    expect(pasteQueueCount()).toBe(0)
+    const a = backend.ai({ ...quiz, title: 'A', model: 'paste' }, [])
+    const b = backend.ai({ ...quiz, title: 'B', model: 'paste' }, [])
+    expect(pasteQueueCount()).toBe(2)
+    pasteJob()!.stop(); await expect(a).rejects.toThrow()
+    expect(pasteQueueCount()).toBe(1)
+    pasteJob()!.stop(); await expect(b).rejects.toThrow()
+    expect(pasteQueueCount()).toBe(0)
+  })
+  it('scopes chatbotOn and setChatbot per user', () => {
+    const mem = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k) })
+    try {
+      mem.set('akademiq-user', JSON.stringify({ id: 'u1' }))
+      expect(chatbotOn()).toBe(false)
+      setChatbot(true)
+      expect(chatbotOn()).toBe(true)
+      mem.set('akademiq-user', JSON.stringify({ id: 'u2' }))
+      expect(chatbotOn()).toBe(false)
+      mem.set('akademiq-user', JSON.stringify({ id: 'u1' }))
+      expect(chatbotOn()).toBe(true)
+      setChatbot(false)
+      expect(chatbotOn()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

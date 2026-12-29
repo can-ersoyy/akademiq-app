@@ -60,7 +60,8 @@ export function boxed(text: string): string {
       while (end < lines.length && !/^#{1,6}[ \t]/.test(lines[end]) && !/^[ \t]*(?:`{3,}|~{3,}|:{3,})/.test(lines[end])) end++
       if (lines.slice(i + 1, end).some(x => x.trim())) { put(h.kind, h.title, lines.slice(i + 1, end)); i = end - 1; continue }
     }
-    const p = !lines[i - 1]?.trim() && /^\*\*([^*]+?)\*\*[ \t]*:?[ \t]*(.*)$/.exec(l), k = p && named(p[1])
+    const standalone = !lines[i - 1]?.trim() && !/^[ \t]/.test(l) && !/^[ \t]*(?:[-*+]|\d+[.)])[ \t]/.test(l)
+    const p = standalone && /^\*\*([^*]+?)\*\*[ \t]*:?[ \t]*(.*)$/.exec(l), k = p && named(p[1])
     if (k) {
       let end = i + 1
       while (end < lines.length && lines[end].trim()) end++

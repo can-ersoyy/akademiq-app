@@ -18,7 +18,7 @@ import { LanguageButton } from './Languages'
 import { HomeButton } from './Main'
 import { Rich } from './bits'
 import { PASTE } from '../lib/paste'
-import { modelName, Which } from './Which'
+import { howOfPick, modelName, ModelSelect, PickModel, Which } from './Which'
 import { DepthTag, FirstLength, Longer } from './Length'
 import { localState, onLocal } from '../lib/local'
 import { Explain } from './Explain'
@@ -134,19 +134,21 @@ function FromSheet({ courseId, topic, files, name }: { courseId: string; topic: 
   return <details className="from-sheet"><summary>Add problems from a sheet of the course</summary><ul className="sheets">{left.map(({ f, ps }) => <li key={f.id}><span className="sheet-name"><b>{name(f)}</b><span>{ps.length === 1 ? 'One piece' : `${ps.length} problems`}</span></span><Row as="span"><Button onClick={() => add(f, ps.map(p => p.marker.id))}>Add all</Button>{f.mime === 'application/pdf' && <ButtonLink href={`#/c/${courseId}/split/${f.id}`}>Choose parts</ButtonLink>}</Row></li>)}</ul></details>
 }
 function MorePractice({ course, topic, first }: { course: CourseRec; topic: PlanRec['topics'][number]; first: boolean }) {
-  const [kind, setKind] = useState<QuizKind | 'written'>('written'), [count, setCount] = useState(10), [how, setHow] = useState<Hardness>('mixed'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
-  const make = async (by?: By, model?: string) => {
-    const who = by ?? route('practice')
+  const [kind, setKind] = useState<QuizKind | 'written'>('written'), [count, setCount] = useState(10), [how, setHow] = useState<Hardness>('mixed'), [model, setModel] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
+  const make = async (by?: By, picked?: string) => {
+    const chosen = by || picked ? { by: by ?? route('practice'), model: picked } : model ? howOfPick(model) : { by: route('practice') }
+    const who = chosen.by
     if (who === 'ask') { setAsk(true); return }
     setAsk(false); setBusy(true); setError('')
-    try { if (kind === 'written') await (who === 'device' ? writePracticeLocal(course, topic, how) : writePractice(course, topic, how, undefined, model)); else { const here = location.hash, quiz = await makeQuiz(course, topic, kind, how, who === 'device' ? 4 : count, who, model); if (location.hash === here) go(`/c/${course.id}/quiz/${quiz.id}`) } } catch (e) { setError(aiError(e)) }
+    try { if (kind === 'written') await (who === 'device' ? writePracticeLocal(course, topic, how) : writePractice(course, topic, how, undefined, chosen.model)); else { const here = location.hash, quiz = await makeQuiz(course, topic, kind, how, who === 'device' ? 4 : count, who, chosen.model); if (location.hash === here) go(`/c/${course.id}/quiz/${quiz.id}`) } } catch (e) { setError(aiError(e)) }
     setBusy(false)
   }
   return <section className="part more-practice"><h2>{first ? 'Practice' : 'More practice'}</h2><p className="fine">{kind === 'written' ? 'AI makes 5 new problems for this topic, to solve by hand, with solutions.' : 'AI makes a quiz for this topic. You can take it at your own pace or against the clock, as often as you like.'} They can contain mistakes. Uses one AI request.</p>
-    {ask && <Which device="Makes a few without the internet. They are shorter and simpler." kind="writes" onPick={(by, model) => void make(by, model)} />}
+    {ask && <Which device="Makes a few without the internet. They are shorter and simpler." kind="writes" onPick={(by, picked) => void make(by, picked)} />}
     <div className="quiz-make"><label>Type<select value={kind} disabled={busy} onChange={e => setKind(e.target.value as QuizKind | 'written')}><option value="written">Written problems</option>{Object.entries(QUIZZES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></label>
       <label>Difficulty<select value={how} disabled={busy} onChange={e => setHow(e.target.value as Hardness)}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="hard">Hard</option></select></label>
       {kind !== 'written' && <label>Questions<select value={count} disabled={busy} onChange={e => setCount(Number(e.target.value))}>{[5, 10, 15, 20].map(n => <option key={n}>{n}</option>)}</select></label>}</div>
+    <ModelSelect value={model} onChange={setModel} kind="writes" showNote={false} />
     <Row><Button disabled={busy} onClick={() => void make()}>{busy ? kind === 'written' ? 'Making problems' : 'Making the quiz' : kind === 'written' ? 'Make problems' : 'Make quiz'}</Button><Button disabled={busy} onClick={() => void make('cloud', PASTE)}>Use my own chatbot</Button></Row>{error && <p className="bad" role="alert">{error}</p>}</section>
 }
 /** For topics from before there were tips and visuals. */
@@ -175,10 +177,10 @@ export function WriteAgain({ course, topicId }: { course: CourseRec; topicId: st
 }
 /** Says what happens with the text of a topic that is written again, that broke off, or that an earlier version hid. */
 export function Rewriting({ course, topicId }: { course: CourseRec; topicId: string }) {
-  const courseId = course.id, w = useWriter(), s = useLive(() => topicState(courseId, topicId), ['lesson'], [courseId, topicId, w])
+  const courseId = course.id, w = useWriter(), s = useLive(() => topicState(courseId, topicId), ['lesson'], [courseId, topicId, w]), [choosing, setChoosing] = useState(false)
   if (!s) return null
   if (s.hidden) return <Notice as="p"><span>The earlier text of this topic is still saved.</span><Button onClick={() => void bringBack(courseId, topicId)}>Bring back the earlier text</Button></Notice>
-  if (s.again === 'failed') return <Notice as="p" error role="alert"><span>AI could not write this topic again, so you see the text you had before. The model may be busy: try again, or choose another one.</span><Button onClick={() => void writeAgain(courseId, topicId)}>Try again</Button><Button onClick={() => void keepText(courseId, topicId)}>Keep this text</Button></Notice>
+  if (s.again === 'failed') return <><Notice as="p" error role="alert"><span>AI could not write this topic again, so you see the text you had before. The model may be busy: try again, or choose another one.</span><Button onClick={() => void writeAgain(courseId, topicId)}>Try again</Button><Button aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>Choose model</Button><Button onClick={() => void keepText(courseId, topicId)}>Keep this text</Button></Notice>{choosing && <PickModel verb="Try again" kind="writes" onPick={how => { setChoosing(false); void writeAgain(courseId, topicId, how) }} />}</>
   // The panel says why nothing is being written, and has the button to go on.
   if (s.again) return <><Notice as="p" role="status"><span>{s.now ? 'AI is writing this topic again.' : 'This topic waits to be written again.'}{s.steps && ` ${s.steps[0]} of ${s.steps[1]} steps are done.`} The text below stays until the new one is saved.</span><Button onClick={() => void keepText(courseId, topicId)}>Keep this text</Button></Notice>{!s.on && <WriterPanel course={course} />}</>
   if (s.cut && s.steps && !s.gaveUp) return <><Notice as="p" role="status"><span>{s.on ? 'More of this topic is on its way' : 'This topic is not finished yet'}: {s.steps[0]} of {s.steps[1]} steps are done. You can already read what is here.</span></Notice>{!s.on && <WriterPanel course={course} />}</>

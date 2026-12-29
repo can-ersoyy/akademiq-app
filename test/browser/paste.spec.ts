@@ -69,7 +69,7 @@ test('a similar exercise takes its page along', async ({ page }) => {
   await page.getByRole('button', { name: 'Similar', exact: true }).click()
   const s = page.getByRole('dialog', { name: 'Similar exercise' }); await s.getByLabel('AI model').selectOption('paste'); await s.getByRole('button', { name: 'Make exercise' }).click()
   const d = box(page), got: string[] = []; page.on('download', f => { got.push(f.suggestedFilename()) })
-  await d.getByRole('button', { name: 'Save 2 files' }).click(); await expect(d.getByText('Attach both files')).toBeVisible(); await expect.poll(() => got.length).toBe(2); expect(got[0]).toMatch(/^START-HERE \d{4}\.txt$/); expect(got[1]).toMatch(/^pages \d{4}\.pdf$/); expect(await heard(page)).toContain('START-HERE')
+  await d.getByRole('button', { name: 'Save 2 files' }).click(); await expect(d.getByText('Attach both files')).toBeVisible(); await expect.poll(() => got.length).toBe(2); expect(got[0]).toMatch(/^START-HERE \d{6}\.txt$/); expect(got[1]).toMatch(/^pages \d{6}\.pdf$/); expect(await heard(page)).toContain('START-HERE')
   await page.waitForTimeout(400); await shot(page, 'files'); const file = page.waitForEvent('download'); await d.getByText('Other ways').click(); await d.getByRole('button', { name: 'Save as zip' }).click(); const zip = readFileSync((await (await file).path())!); expect(zip.subarray(0, 2).toString()).toBe('PK')
   await page.waitForTimeout(400); await shot(page, 'similar')
   await d.getByLabel('Answer of the chatbot').fill(block({ problems: [{ title: 'New', points: 4, problem: 'Compute $7 \\cdot 3$ by hand.', solution: '$21$' }] }))
@@ -109,7 +109,7 @@ for (const phone of [false, true]) test(`the window closes${phone ? ', on a phon
   // With something pasted it asks once, and the second time is an answer.
   for (const last of ['Stop it', 'Close']) { await start(); await d.getByLabel('Answer of the chatbot').fill('something'); await x.click(); await page.getByRole('dialog', { name: 'Stop this task?' }).getByRole('button', { name: last, exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0) }
   // A topic that is written in rounds does not open the window again by itself.
-  await page.goto('/#/c/c/t/t2'); await page.getByRole('button', { name: 'Length and focus' }).click(); await start(); await x.click(); await expect(page.getByRole('dialog')).toHaveCount(0); await page.waitForTimeout(1500); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page.getByText('You can try again')).toBeVisible()
+  await page.goto('/#/c/c/t/t2'); await page.getByRole('button', { name: 'Length and focus' }).click(); await page.locator('.detail').getByLabel('AI model').selectOption('paste'); await page.locator('.detail').getByRole('button', { name: 'Write this topic' }).click(); await d.getByRole('button', { name: 'Copy prompt' }).click(); await expect(d.getByRole('button', { name: 'Copied' })).toBeVisible(); await x.click(); await expect(page.getByRole('dialog')).toHaveCount(0); await page.waitForTimeout(1500); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page.getByText('You can try again')).toBeVisible()
 })
 
 test('as the usual model, it does everything that an API model would', async ({ page }) => {
@@ -129,5 +129,5 @@ test('on a tablet, everything can be shared with another app', async ({ browser 
   const page = await (await browser.newContext({ baseURL: 'http://127.0.0.1:4173', hasTouch: true, isMobile: true, viewport: { width: 820, height: 1100 } })).newPage()
   await page.addInitScript(() => { const shared: string[] = []; (window as any).shared = shared; Object.defineProperty(navigator, 'canShare', { value: () => true }); Object.defineProperty(navigator, 'share', { value: async (d: any) => { shared.push(...d.files.map((f: File) => f.name)) } }) })
   await open(page, '/#/c/c/t/t1'); await page.getByRole('button', { name: 'Use my own chatbot' }).click(); const d = box(page)
-  await d.getByRole('button', { name: 'Share' }).click(); await expect(d.getByText('Attach the file')).toBeVisible(); expect(await page.evaluate(() => (window as any).shared.join())).toMatch(/^START-HERE \d{4}\.txt$/); await page.context().close()
+  await d.getByRole('button', { name: 'Share' }).click(); await expect(d.getByText('Attach the file')).toBeVisible(); expect(await page.evaluate(() => (window as any).shared.join())).toMatch(/^START-HERE \d{6}\.txt$/); await page.context().close()
 })

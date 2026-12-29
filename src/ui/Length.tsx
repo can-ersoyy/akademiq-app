@@ -8,7 +8,7 @@ import { MAX_SITES, readSite, type Site } from '../lib/web'
 import { useLive } from './hooks'
 import { useWriter } from './Generate'
 import { PASTE } from '../lib/paste'
-import { PickModel } from './Which'
+import { howOfPick, ModelSelect, PickModel } from './Which'
 import { writeAgain, writeAllAgain, writeTopic } from '../lib/writer'
 import { Badge, Button, Check, Dialog, Icon, IconButton, Row, Stack } from './kit'
 
@@ -68,22 +68,22 @@ export function Longer({ course, topicId, now, onDone }: { course: CourseRec; to
 /** Length and focus of a topic that is not written yet. */
 export function FirstLength({ course, topicId, onDone }: { course: CourseRec; topicId: string; onDone: () => void }) {
   const [depth, setDepth] = useState<Depth>(course.depth ?? USUAL), [wish, setWish] = useState('')
-  return <Stack className="detail"><PickDepth label="Length" value={depth} onChange={setDepth} /><Wish value={wish} onChange={setWish} /><Row><Button variant="primary" onClick={() => { onDone(); void writeTopic(course.id, topicId, { depth, wish: wish.trim() }) }}>Write this topic</Button>
-    <Button onClick={() => { onDone(); void writeTopic(course.id, topicId, { depth, wish: wish.trim(), model: PASTE }) }}>Use my own chatbot</Button></Row>
-    <p className="fine">With your own chatbot, you copy a prompt into it and paste its answer back, once for the whole topic. If a long answer stops in the middle, you ask it to go on.</p></Stack>
+  return <Stack className="detail"><PickDepth label="Length" value={depth} onChange={setDepth} /><Wish value={wish} onChange={setWish} />
+    <PickModel verb="Write this topic" kind="writes" note="For this topic only." onPick={how => { onDone(); void writeTopic(course.id, topicId, { depth, wish: wish.trim(), ...(how.model ? { model: how.model } : {}) }) }} /></Stack>
 }
 
 /** For courses from before topics had a length: all their texts are short. */
 export function AllLonger({ course }: { course: CourseRec }) {
-  const w = useWriter(), [open, setOpen] = useState(false), [d, setD] = useState<Detail | null>(null)
+  const w = useWriter(), [open, setOpen] = useState(false), [d, setD] = useState<Detail | null>(null), [model, setModel] = useState('')
   const ids = useLive(async () => {
     const [plan, lessons, again] = await Promise.all([db.get('plan', course.id), db.list('lesson', course.id), db.meta<Record<string, { at: number; failed?: boolean }>>(`again:${course.id}`)])
     return plan?.topics.filter(t => { const l = lessons.find(l => l.id === `${course.id}/${t.id}`); return l && !l.depth && !l.missing?.length && again?.[t.id]?.at !== l.at }).map(t => t.id) ?? []
   }, ['lesson', 'plan'], [course.id, w])
   if (!ids?.length || course.depth === 'short' || course.by === 'device' || !backend.signedIn()) return null
-  const v = d ?? detailOf(course), n = ids.length * DEPTHS[v.depth].requests
+  const v = d ?? detailOf(course), n = ids.length * DEPTHS[v.depth].requests, own = model === PASTE || model.startsWith('own:') || model === 'device'
   return <><p className="extras"><Button onClick={() => setOpen(true)}><Icon name="plus" size={18} />Make {ids.length === 1 ? '1 short topic' : `${ids.length} short topics`} longer</Button><span className="fine">These were written in the short version.</span></p>
     {open && <Dialog title="Longer topics" onClose={() => setOpen(false)}><PickDetail value={v} onChange={setD} />
+      <ModelSelect value={model} onChange={setModel} kind="writes" />
       <p>AI writes {ids.length === 1 ? 'this topic' : `these ${ids.length} topics`} again, one after the other. Each old text stays until the new one is ready, and you can switch back on its page. Underlined explanations belong to the old text.</p>
-      <Button variant="primary" disabled={v.depth === 'short'} onClick={() => { setOpen(false); void saveDetail(course.id, v).then(() => writeAllAgain(course.id, ids, { by: 'cloud', depth: v.depth })) }}>Write them again</Button><p className="fine">Uses about {n} AI requests. If today’s free ones run out, it goes on when there are new ones.</p></Dialog>}</>
+      <Button variant="primary" disabled={v.depth === 'short'} onClick={() => { setOpen(false); void saveDetail(course.id, v).then(() => writeAllAgain(course.id, ids, { ...howOfPick(model), depth: v.depth })) }}>Write them again</Button>{!own && <p className="fine">Uses about {n} AI requests. If today’s free ones run out, it goes on when there are new ones.</p>}</Dialog>}</>
 }

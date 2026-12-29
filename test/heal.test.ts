@@ -64,6 +64,11 @@ describe('repairing', () => {
     own.id = 'ollama:m'; answers.push(BAD, `=== 1 ===\n${GOOD}`); await askHealed(ask, []); expect(asked[1].model).toBe('own:ollama:m')
     asked.length = 0; answers.push(BAD, GOOD); expect((await askLocalHealed('s', 'u')).text).toBe(GOOD); expect(asked[1].user).toContain(BAD)
   })
+  it('does not call cloud repair when ownFor returns PASTE', async () => {
+    own.id = 'paste'; answers.push(BAD)
+    expect((await askHealed(ask, [])).text).toBe(BAD)
+    expect(asked).toHaveLength(1)
+  })
   it('reads numbered answers', () => { expect(readRepairs('=== 2 ===\nb\n=== 1 ===\na\n=== END ===', 2, false)).toEqual(['a', 'b']); expect(readRepairs('=== 1 ===\na\n=== 2 ===\nhal', 2, true)).toEqual(['a', undefined]); expect(readRepairs('a', 1, false)).toEqual(['a']) })
   it('is a task that the server knows', () => { expect(MODES).toContain('repair'); expect(WRITING.has('repair')).toBe(true); expect(prompt({ mode: 'repair', lang: 'en', title: 'T', labels: [] })).toContain('KaTeX') })
 })

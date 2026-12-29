@@ -54,8 +54,8 @@ export function readPasted(ask: Ask, pictures: number, pasted: string): Reading 
   const got = at < 0 ? undefined : readLoose(inner(pasted.replace(/\u00a0/g, ' ')))
   if (!got?.value || typeof got.value !== 'object' || Array.isArray(got.value)) return { is: 'none' }
   const value = got.value as Record<string, unknown>, fields = shape.schema.required ?? []
-  // The first field tells one task from another. Later ones can be missing if the answer broke off.
-  if (got.whole ? fields.some(f => !(f in value)) : !(fields[0] in value)) return { is: 'other' }
+  // Require the first field or at least one expected field so truncated out-of-order answers are still recognised.
+  if (got.whole ? fields.some(f => !(f in value)) : fields.length > 0 && !fields.some(f => f in value)) return { is: 'other' }
   const raw = shape.write(value, got.whole).trim(), text = BOXED.has(ask.mode) ? bySection(raw) : raw
   if (!text.replace(/^=== END ===$/m, '').trim()) return { is: got.whole ? 'other' : 'none' }
   return { is: got.whole ? 'whole' : 'cut', text, value }
@@ -63,11 +63,11 @@ export function readPasted(ask: Ask, pictures: number, pasted: string): Reading 
 /** Puts the rest behind an answer that broke off. Chatbots like to repeat the last words, or begin again. */
 export function joinPasted(ask: Ask, pictures: number, had: string, rest: string): string {
   if (!had || readPasted(ask, pictures, rest).is === 'whole') return rest
-  const a = inner(had).replace(/\r?\n```[\s\S]{0,200}$/, ''), block = /```(?:json)?[ \t]*\r?\n([\s\S]*?)(?:\n?```|$)/.exec(rest), b = block ? block[1] : rest.replace(/^[\r\n]+/, '')
+  const a = inner(had).replace(/\r?\n```[\s\S]*$/, ''), block = /```(?:json)?[ \t]*\r?\n([\s\S]*?)(?:\n?```|$)/.exec(rest), b = block ? block[1] : rest.replace(/^[\r\n]+/, '')
   for (let n = Math.min(600, a.length, b.length); n >= 6; n--) if (a.endsWith(b.slice(0, n))) return a + b.slice(n)
   return a + b
 }
-export const goOn = (had: string) => `Your answer stopped before its end. Go on at exactly the character where it stopped, in one code block, without repeating anything and without a comment. Its last characters were:\n${inner(had).replace(/\r?\n```[\s\S]{0,200}$/, '').slice(-120)}`
+export const goOn = (had: string) => `Your answer stopped before its end. Go on at exactly the character where it stopped, in one code block, without repeating anything and without a comment. Its last characters were:\n${inner(had).replace(/\r?\n```[\s\S]*$/, '').slice(-120)}`
 export const AGAIN = 'The app could not read your last answer. Give the complete answer once more: one JSON object in the schema from the task, in one code block that begins with ```json, and nothing else.'
 
 /** The answer as something that a person can look over before it is saved. Whatever would give away how to answer a question stays hidden. */
@@ -83,11 +83,38 @@ export const taskName = (a: Ask) => `${a.base === 'variant' ? 'Similar exercise'
  * moment to choose a model. It is remembered on this device.
  */
 const PLACE = 'akademiq-chatbot'
-let always: boolean | undefined
+const place = () => {
+  let id = 'local'
+  try { id = (JSON.parse(localStorage.getItem('akademiq-user') ?? 'null') as { id?: string } | null)?.id ?? id } catch { /* not signed in */ }
+  return { id, key: `${PLACE}:${id}` }
+}
+let at = '', always: boolean | undefined
 const heard = new Set<() => void>()
-export const chatbotOn = () => (always ??= (() => { try { return localStorage.getItem(PLACE) === '1' } catch { return false } })())
+export const chatbotOn = () => {
+  if (typeof localStorage === 'undefined') return false
+  const { id, key } = place()
+  if (key !== at || always === undefined) {
+    at = key
+    try {
+      const v = localStorage.getItem(key)
+      always = v !== null ? v === '1' : id === 'local' ? localStorage.getItem(PLACE) === '1' : false
+    } catch { always = false }
+  }
+  return always
+}
 export const onChatbot = (f: () => void) => { heard.add(f); return () => { heard.delete(f) } }
-export function setChatbot(on: boolean) { always = on; try { if (on) localStorage.setItem(PLACE, '1'); else localStorage.removeItem(PLACE) } catch { /* it then lasts until the app is closed */ } heard.forEach(f => f()) }
+export function setChatbot(on: boolean) {
+  const { id, key } = place()
+  at = key; always = on
+  try {
+    if (on) localStorage.setItem(key, '1')
+    else { localStorage.removeItem(key); if (id === 'local') localStorage.removeItem(PLACE) }
+  } catch { /* it then lasts until the app is closed */ }
+  heard.forEach(f => f())
+}
+
+/** A single-round topic with many page images can exceed chatbot upload or context limits. */
+export const isLargeWholeLesson = (a: Ask, pics: number) => a.mode === 'lesson' && a.stage === 'whole' && pics > 20
 
 // The window ------------------------------------------------------------------------
 
@@ -96,11 +123,16 @@ let jobs: Job[] = [], last = 0
 /** What an answer was just used for. A long topic asks for the next one right after it. */
 let used = ''
 const nameFor = (a: Ask) => `${a.mode}/${a.title}`
+const hadKey = (a: Ask) => `akademiq-paste-had:${nameFor(a)}`
+export const savedHad = (a: Ask) => { try { return sessionStorage.getItem(hadKey(a)) ?? '' } catch { return '' } }
+export const saveHad = (a: Ask, had: string) => { try { if (had) sessionStorage.setItem(hadKey(a), had); else sessionStorage.removeItem(hadKey(a)) } catch { /* private mode or full */ } }
+export const clearHad = (a: Ask) => { try { sessionStorage.removeItem(hadKey(a)) } catch { /* private mode */ } }
 export const follows = (j: Job) => used === nameFor(j.ask)
 const subs = new Set<() => void>()
 const set = (next: Job[]) => { jobs = next; subs.forEach(f => f()) }
 /** The one that the person works on. The others wait behind it. */
 export const pasteJob = () => jobs[0]
+export const pasteQueueCount = () => jobs.length
 export const onPasteJob = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 
 /** Waits until the person brings the answer. */
@@ -109,8 +141,8 @@ export function askPaste(ask: Ask, images: string[]): Promise<Record<string, unk
   if (ask.mode === 'watch') return Promise.reject(new ApiError('refused', 400))
   return new Promise((yes, no) => {
     const id = ++last, end = () => set(jobs.filter(j => j.id !== id))
-    set([...jobs, { id, ask, images, stop: () => { used = ''; end(); no(new ApiError('pasteclosed', 500)) }, done: r => {
-      used = nameFor(ask); end()
+    set([...jobs, { id, ask, images, stop: () => { clearHad(ask); used = ''; end(); no(new ApiError('pasteclosed', 500)) }, done: r => {
+      clearHad(ask); used = nameFor(ask); end()
       setTimeout(() => { if (used === nameFor(ask)) used = '' }, 60_000)
       const cut = r.is === 'cut'
       try { yes(ask.mode === 'check' ? { ...clean(JSON.stringify(r.value), ask.exam ? Number(ask.points) : 5, ask.labels), model: PASTE_NAME } : { text: r.text, model: PASTE_NAME, cut, ...(cut ? { why: 'MAX_TOKENS' } : {}) }) } catch { no(new ApiError('unusable', 502)) }

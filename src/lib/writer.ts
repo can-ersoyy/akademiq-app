@@ -75,8 +75,20 @@ export function joinScopes(a: Scope, b: Scope): Scope {
   for (const k of PARTS) { const x = a[k], y = b[k]; if (x === true || y === true) out[k] = true; else if (some(x) || some(y)) out[k] = [...new Set([...(x ?? []), ...(y ?? [])])] }
   return out
 }
+export const writeModelOf = async (courseId: string): Promise<string | undefined> => (await db.meta<string | null>(`model:${courseId}`)) ?? undefined
+async function applyHow(courseId: string, how?: Pick<How, 'by' | 'model'>) {
+  if (!how) return
+  if (how.by === 'device') {
+    await db.update('course', courseId, c => ({ ...c!, by: 'device' }))
+    await db.setMeta(`model:${courseId}`, null)
+  } else {
+    await db.update('course', courseId, c => { if (!c || c.by !== 'device') return c!; const { by: _, ...rest } = c; return rest })
+    await db.setMeta(`model:${courseId}`, how.model || null)
+  }
+}
 /** Writes only these parts. While the course is being written they join what is already in line, and come first. */
-export async function writeParts(courseId: string, parts: Scope, replace = false) {
+export async function writeParts(courseId: string, parts: Scope, replace = false, how?: Pick<How, 'by' | 'model'>) {
+  await applyHow(courseId, how)
   const now = await scopeOf(courseId), on = await isOn(courseId)
   await begin(courseId, replace || !on ? parts : now && joinScopes(now, parts))
 }
@@ -90,7 +102,10 @@ export async function autoStart(courseId: string) {
   await startWriting(courseId)
 }
 /** Writes everything that is missing. */
-export const startWriting = (courseId: string) => begin(courseId, null)
+export async function startWriting(courseId: string, how?: Pick<How, 'by' | 'model'>) {
+  await applyHow(courseId, how)
+  await begin(courseId, null)
+}
 /** Goes on after a pause, with the same parts as before. */
 export const resumeWriting = async (courseId: string) => begin(courseId, await scopeOf(courseId))
 async function begin(courseId: string, scope: Scope | null) {
@@ -245,7 +260,7 @@ async function failed(e: unknown, courseId: string, unit: { id: string; last?: b
   const api = e instanceof ApiError ? e : null, why = api?.message ?? ''
   if (['nokey', 'blocked', 'signin', 'ownkey', 'owncredit', 'ollama', 'novision'].includes(why) || (why === 'model' && !unit.chosen)) { await giveUp(); set({ note: why }); return false }
   // Whoever closes the window of the own chatbot pauses the course. Otherwise it would open again a minute later.
-  if (why === 'pasteclosed' && !unit.chosen) { await giveUp(); set({ note: why }); return false }
+  if (why === 'pasteclosed') { await giveUp(); set({ note: why }); return false }
   if (why === 'daily') { await pause(Math.max(15_000, (api!.retryAt || Date.now() + MIN) - Date.now()), 'Today’s limit is reached'); return true }
   // Waiting would not help: the person hears at once that this model does not work now, and can pick another.
   if (unit.chosen && api && (api.status >= 500 || why === 'model')) { await count(courseId, unit.id, true); return true }
@@ -560,8 +575,9 @@ async function makePlan(course: CourseRec, lectures: FileRec[], sheets: FileRec[
   lines.push('', 'PROBLEMS:')
   let sheet = ''
   problems.forEach((p, i) => { if (p.file.id !== sheet) { sheet = p.file.id; lines.push(`From "${pretty(p.file.name)}" (${p.file.folder}):`) } lines.push(`P${i + 1}: ${p.marker.label} ${p.marker.title}`) })
+  const model = await writeModelOf(course.id)
   await still(course.id)
-  const r = await backend.ai({ mode: 'plan', lang: course.lang, title: course.title, context: lines.join('\n'), labels: [] }, [])
+  const r = await backend.ai({ mode: 'plan', lang: course.lang, title: course.title, context: lines.join('\n'), labels: [], ...(model ? { model } : {}) }, [])
   const topics = readPlan(r.text, files, problems.map(p => p.key), old?.topics, await topicIds(course.id))
   if (!topics.length || (old && !/^[\s*>#`-]*TOPIC[\s*]*\|/im.test(r.text))) throw new Error('no topics')
   // Files and problems at the end would be left out for good. If it never gets to the end, some topics are better than none.
@@ -591,9 +607,10 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
   const near = (how?.by ?? course.by) === 'device' ? await lessonHere(course, topic, label => set({ label })).catch(e => { if (e instanceof UseCloud) return null; throw e }) : null
   if (near) return save({ ...near, images: [], extras: true, from: pagesKey(topic) })
   const depth = how?.depth ?? topic.depth ?? course.depth ?? USUAL, wish = how?.wish ?? topic.wish ?? ''
+  const useModel = how?.model || (await writeModelOf(course.id))
   // Small models write long topics part by part. A large chatbot that somebody carries the task to gets all of it at once.
-  const whole = depth !== 'short' && ownFor('lesson', how?.model) === PASTE
-  if (depth !== 'short' && !whole) return writeLong(course, topic, files, depth, wish, again, old, save, how?.model)
+  const whole = depth !== 'short' && ownFor('lesson', useModel) === PASTE
+  if (depth !== 'short' && !whole) return writeLong(course, topic, files, depth, wish, again, old, save, useModel)
   const pages: Source[] = [], text: string[] = [], room = whole ? Math.min(7000, Math.floor(140_000 / Math.max(1, topic.sources.reduce((n, s) => n + s.to - s.from + 1, 0)))) : 1800
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)
@@ -617,7 +634,7 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
     const done = chapter, finished = done?.sections.filter(s => !done.missing.includes(s.kind)) ?? [], only = done && finished.length ? done.missing.map(p => p.toUpperCase()) : undefined
     const more = only ? `\n\nALREADY WRITTEN:\n${finished.map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n').replace(/ \[\d+(?:, \d+)*\]/g, web.length ? '' : '$&').slice(0, whole ? 100_000 : 40_000)}` : ''
     // What the first request brought is kept, also if the second one does not get through.
-    const r = await still(course.id).then(() => askHealed({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only, model: how?.model, ...(whole ? { stage: 'whole', depth, pages: text.length || undefined, web: web.length > 0 && base !== 'web' } : {}) }, shots)).catch(async e => { if (!again) await keep(); throw e })
+    const r = await still(course.id).then(() => askHealed({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only, ...(useModel ? { model: useModel } : {}), ...(whole ? { stage: 'whole', depth, pages: text.length || undefined, web: web.length > 0 && base !== 'web' } : {}) }, shots)).catch(async e => { if (!again) await keep(); throw e })
     const next = joinLesson(done && { ...done }, r.text, !!r.cut)
     if (!next) { if (done) break; throw new Error('unreadable lesson') }
     // Only what is new has citations that still need their numbers.
@@ -664,7 +681,7 @@ async function writeLong(course: CourseRec, topic: Topic, files: FileRec[], dept
   }
   const images = pages.flatMap(p => p.src ?? []), base = baseOf(course, topic, pages.length > 0, images.length > 0)
   const head = [topic.summary, ...(wish ? [`WISH OF THE STUDENT: ${wish}`] : []), ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : [])]
-  const ask = { mode: 'lesson', base, lang: course.lang, title: topic.title, depth, model }
+  const ask = { mode: 'lesson', base, lang: course.lang, title: topic.title, depth, ...(model ? { model } : {}) }
   /** Draws some pages, evenly spread if there are too many. Returns their numbers too. */
   const draw = async (all: number[], most: number, width: number) => {
     const some = all.filter(n => pages[n - 1]?.src), on = some.length <= most ? some : Array.from({ length: most }, (_, i) => some[Math.floor((i * some.length) / most)]), shots: string[] = []
@@ -742,7 +759,8 @@ export async function addExtras(course: CourseRec, topic: Topic): Promise<number
   if (!old) return 0
   let n = 0
   const context = old.sections.map(s => `SECTION ${s.kind.toUpperCase()}\n${paragraphs(s.text).map(p => `[${++n}] ${p}`).join('\n\n')}`).join('\n\n')
-  const r = await askHealed({ mode: 'extras', lang: course.lang, title: topic.title, context, labels: [] }, [])
+  const model = await writeModelOf(course.id)
+  const r = await askHealed({ mode: 'extras', lang: course.lang, title: topic.title, context, labels: [], ...(model ? { model } : {}) }, [])
   let added = 0
   await db.update('lesson', id, l => { if (!l || l.at !== old.at) return l!; const x = insertAfter(l.sections, r.text); added = x.added; return { ...l, sections: x.sections, extras: true } })
   syncSoon()
@@ -810,8 +828,9 @@ async function typesetChunk(course: CourseRec, file: FileRec, solution: FileRec 
   for (const i of images) shots.push(await shoot(i, 1300, 0.72))
   const next = (p: Problem) => file.markers[p.index + 1], head = (m: { label: string; title: string }) => `"${`${m.label} ${m.title}`.trim()}"`
   const context = problems.map((p, i) => `PROBLEM ${CODE + i} is ${p.index < 0 ? 'the whole sheet' : `only the one that is printed as ${head(p.marker)}`}, on sheet page ${regionPages(file, p.index).join(', ')}${p.index >= 0 && next(p) && !next(p).skip ? `. It ends where ${head(next(p))} begins` : ''}.`).join('\n')
+  const model = await writeModelOf(course.id)
   await still(course.id)
-  const r = await askHealed({ mode: 'typeset', lang: course.lang, title: pretty(file.name), context, hasSolution: images.length > inSheet, labels }, shots)
+  const r = await askHealed({ mode: 'typeset', lang: course.lang, title: pretty(file.name), context, hasSolution: images.length > inSheet, labels, ...(model ? { model } : {}) }, shots)
   const done = readTypeset(r.text, r.cut)
   if (!done.size) throw new Error('nothing transcribed')
   const doc = await textOf(file.sha, file.part?.from, file.part?.to)
