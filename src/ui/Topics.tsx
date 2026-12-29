@@ -132,15 +132,15 @@ function FromSheet({ courseId, topic, files, name }: { courseId: string; topic: 
 }
 function MorePractice({ course, topic, first }: { course: CourseRec; topic: PlanRec['topics'][number]; first: boolean }) {
   const [kind, setKind] = useState<QuizKind | 'written'>('written'), [count, setCount] = useState(10), [how, setHow] = useState<Hardness>('mixed'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
-  const make = async (by?: By) => {
+  const make = async (by?: By, model?: string) => {
     const who = by ?? route('practice')
     if (who === 'ask') { setAsk(true); return }
     setAsk(false); setBusy(true); setError('')
-    try { if (kind === 'written') await (who === 'device' ? writePracticeLocal : writePractice)(course, topic, how); else { const here = location.hash, quiz = await makeQuiz(course, topic, kind, how, who === 'device' ? 4 : count, who); if (location.hash === here) go(`/c/${course.id}/quiz/${quiz.id}`) } } catch (e) { setError(aiError(e)) }
+    try { if (kind === 'written') await (who === 'device' ? writePracticeLocal(course, topic, how) : writePractice(course, topic, how, undefined, model)); else { const here = location.hash, quiz = await makeQuiz(course, topic, kind, how, who === 'device' ? 4 : count, who, model); if (location.hash === here) go(`/c/${course.id}/quiz/${quiz.id}`) } } catch (e) { setError(aiError(e)) }
     setBusy(false)
   }
   return <section className="part more-practice"><h2>{first ? 'Practice' : 'More practice'}</h2><p className="fine">{kind === 'written' ? 'AI makes 5 new problems for this topic, to solve by hand, with solutions.' : 'AI makes a quiz for this topic. You can take it at your own pace or against the clock, as often as you like.'} They can contain mistakes. Uses one AI request.</p>
-    {ask && <Which device="Makes a few without the internet. They are shorter and simpler." onPick={by => void make(by)} />}
+    {ask && <Which device="Makes a few without the internet. They are shorter and simpler." kind="writes" onPick={(by, model) => void make(by, model)} />}
     <div className="quiz-make"><label>Type<select value={kind} disabled={busy} onChange={e => setKind(e.target.value as QuizKind | 'written')}><option value="written">Written problems</option>{Object.entries(QUIZZES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></label>
       <label>Difficulty<select value={how} disabled={busy} onChange={e => setHow(e.target.value as Hardness)}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="hard">Hard</option></select></label>
       {kind !== 'written' && <label>Questions<select value={count} disabled={busy} onChange={e => setCount(Number(e.target.value))}>{[5, 10, 15, 20].map(n => <option key={n}>{n}</option>)}</select></label>}</div>

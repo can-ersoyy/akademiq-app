@@ -19,7 +19,7 @@ export const firstSet = (topic: Topic, courseId: string) => `q${courseId}-${topi
 
 /** Saves a set of practice problems as a file with texts. Both writers use it. */
 async function keep(course: CourseRec, topic: Topic, made: PracticeProblem[], model: string): Promise<void> {
-  const now = await db.list('file', course.id), first = firstSet(topic, course.id), id = now.some(f => f.id === first) ? `q${newId()}` : first, sha = `practice-${id}`, n = now.filter(f => f.topicId === topic.id && isPractice(f)).length + 1
+  const now = await db.list('file', course.id), first = firstSet(topic, course.id), id = now.some(f => f.id === first) ? `q${newId()}` : first, sha = `practice-${id}`, n = now.filter(f => f.topicId === topic.id && isPractice(f) && !f.variantOf).length + 1
   const file: FileRec = {
     id, courseId: course.id, path: `practice/${id}`, name: `${topic.title}${n > 1 ? ` (${n})` : ''}`, folder: course.lang === 'de' ? 'Übungen von AI' : 'AI practice', order: 1e6 + now.length, sha, size: 0, mime: PRACTICE,
     category: 'exercise', forId: null, sortedByHand: true, topicId: topic.id, bands: [],
@@ -31,14 +31,14 @@ async function keep(course: CourseRec, topic: Topic, made: PracticeProblem[], mo
 }
 
 /** Lets the AI write practice problems with solutions for one topic. Uses one request. */
-export async function writePractice(course: CourseRec, topic: Topic, how: Hardness = 'mixed', count = 5): Promise<void> {
+export async function writePractice(course: CourseRec, topic: Topic, how: Hardness = 'mixed', count = 5, model?: string): Promise<void> {
   const [lesson, files, typeset] = await Promise.all([db.get('lesson', `${course.id}/${topic.id}`), db.list('file', course.id), db.list('typeset', course.id)])
   const texts = new Map(typeset.map(t => [t.id, t.text])), own = files.filter(f => f.topicId === topic.id && isPractice(f))
   const old = [...topic.problems, ...own.filter(f => !f.deleted).flatMap(f => problemsOf(f).map(p => p.key))].flatMap(k => texts.get(k)?.replace(/\s+/g, ' ').slice(0, 350) ?? []).slice(0, 30)
   const context = [`Number of problems: ${count}`, `Difficulty: ${HOW[how]}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, '',
     ...(lesson ? ['THE CHAPTER:', onlyWords(lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '')).slice(0, 90_000)] : []),
     ...(old.length ? ['', 'PROBLEMS THAT ALREADY EXIST:', ...old.map(t => `- ${t}`)] : [])].join('\n')
-  const r = await askHealed({ mode: 'practice', lang: course.lang, title: topic.title, context, labels: [] }, [])
+  const r = await askHealed({ mode: 'practice', model, lang: course.lang, title: topic.title, context, labels: [] }, [])
   const made = readPractice(r.text, r.cut)
   if (!made.length) throw new Error('no problems')
   await keep(course, topic, made, String(r.model))

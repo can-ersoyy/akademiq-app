@@ -18,8 +18,8 @@ export async function knownSimpler(courseId: string, p: Picked): Promise<TermRec
 }
 
 /** Rewrites a passage in easier words and keeps it with the passage, underlined like a term. */
-export const simplify = (p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> => orCloud(by, by => simplifyBy(p, w, by, again))
-async function simplifyBy(p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> {
+export const simplify = (p: Picked, w: Where, by: By, again?: TermRec, model?: string): Promise<TermRec> => orCloud(by, by => simplifyBy(p, w, by, again, model))
+async function simplifyBy(p: Picked, w: Where, by: By, again?: TermRec, picked?: string): Promise<TermRec> {
   const course = await db.get('course', w.courseId), known = again ? undefined : await knownSimpler(w.courseId, p)
   let text = known?.text ?? '', model = known?.model ?? ''
   const lang = answerLang(course)
@@ -28,7 +28,7 @@ async function simplifyBy(p: Picked, w: Where, by: By, again?: TermRec): Promise
     `Passage: ${p.term}`, 700, undefined, 20, { whole: true })
   if (near) ({ text, model } = near)
   if (!known && !near) {
-    const r = await askHealed({ mode: 'simplify', lang, title: w.title.slice(0, 300), problem: w.problem || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `${w.problem ? 'PROBLEM' : 'CHAPTER'}: ${w.title}`, `PASSAGE: ${p.term}`].join('\n') }, [])
+    const r = await askHealed({ mode: 'simplify', model: picked, lang, title: w.title.slice(0, 300), problem: w.problem || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `${w.problem ? 'PROBLEM' : 'CHAPTER'}: ${w.title}`, `PASSAGE: ${p.term}`].join('\n') }, [])
     text = String(r.text).trim(); model = String(r.model)
   }
   const rec: TermRec = { id: again?.id ?? newId(), courseId: w.courseId, place: p.place, start: p.start, quote: p.quote, term: p.term, around: p.around, text, model, at: Date.now(), simpler: true }

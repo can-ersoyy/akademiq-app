@@ -49,7 +49,7 @@
   white-space: nowrap;
 }
 /* Where the header has little room, only the sign is shown while all is well. */
-@media (max-width: 900px), (max-height: 480px) and (pointer: coarse) {
+@media (max-width: 1100px), (max-height: 480px) and (pointer: coarse) {
   .where:has(> .saved) > span:not(.saved-alert) {
     padding-right: 1.4rem;
   }

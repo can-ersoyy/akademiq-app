@@ -1,7 +1,7 @@
 import { joinPlans } from './assign'
 import { mergeDaily } from './mergeDaily'
 import { addedOnly, joinCells } from './notebook'
-import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, NotebookRec, QuizRec } from './types'
+import type { AttemptRec, ChatRec, HintRec, LogEntry, LogRec, NotesRec, InkRec, InboxRec, Kind, Marker, NotebookRec, QuizRec } from './types'
 
 /** Two devices wrote on the same page: keep every stroke that neither of them erased. */
 export function mergeInk(a: InkRec, b: InkRec): InkRec {
@@ -81,6 +81,11 @@ export function merge(kind: Kind, mine: any, theirs: any, was?: any): { data: an
     const a = mine as LogRec, b = theirs as LogRec, list = new Map<string, LogEntry>()
     for (const n of [...b.list, ...a.list]) { const k = `${n.t}|${n.k}|${n.e}`, old = list.get(k); list.set(k, old && (old.v ?? 0) > (n.v ?? 0) ? old : n) }
     return { data: { ...b, ...a, list: [...list.values()].sort((x, y) => x.t - y.t) }, dirty: true }
+  }
+  if (kind === 'file' && mine.variantOf && theirs.variantOf) {
+    // Both devices may have added a variant. None of them gets lost.
+    const markers = [...theirs.markers, ...mine.markers.filter((m: Marker) => !theirs.markers.some((x: Marker) => x.id === m.id))].map((m: Marker, i) => ({ ...m, label: `${i + 1}` }))
+    return { data: { ...(was ? mergeFields(mine, theirs, was) : { ...theirs, ...mine }), markers, deleted: mine.deleted || theirs.deleted }, dirty: true }
   }
   if (kind === 'course' || kind === 'file') return { data: { ...(was ? mergeFields(mine, theirs, was) : { ...theirs, ...mine }), deleted: mine.deleted || theirs.deleted }, dirty: true }
   return { data: mine, dirty: true }

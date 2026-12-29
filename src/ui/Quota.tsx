@@ -5,7 +5,7 @@ import { Dialog, Icon, Meter } from './kit'
 
 export const useQuota = () => useSyncExternalStore(onQuota, quota)
 /** "32 left today", for use inside a sentence or button. */
-export function Left({ kind = 'checks', before = '' }: { kind?: Kind; before?: string }) { const q = useQuota(), mine = useSyncExternalStore(onOwn, own).use[kind]; return mine ? <>{before}not counted, with your {mine.startsWith('ollama:') ? 'Ollama' : 'own key'}</> : q ? <>{before}{quotaText(q[kind])}</> : null }
+export function Left({ kind = 'checks', before = '', after = '' }: { kind?: Kind; before?: string; after?: string }) { const q = useQuota(), mine = useSyncExternalStore(onOwn, own).use[kind]; return mine ? <>{before}not counted, with your {mine.startsWith('ollama:') ? 'Ollama' : 'own key'}{after}</> : q ? <>{before}{quotaText(q[kind])}{after}</> : null }
 
 const shareOf = (c: Count) => (c.limit === null ? 1 : c.limit > 0 ? Math.min(1, leftOf(c)! / c.limit) : 0)
 /** What is left, as a ring that empties. Without a limit it only frames what is inside. */

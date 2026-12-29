@@ -77,12 +77,12 @@ export function isRight(q: QuizQuestion, a: Pick | undefined): boolean | null {
 }
 
 /** Lets the AI write a quiz for a topic. Uses one request, and none while it is taken. */
-export async function makeQuiz(course: CourseRec, topic: Topic, kind: QuizKind, how: Hardness, count: number, by: 'cloud' | 'device'): Promise<QuizRec> {
+export async function makeQuiz(course: CourseRec, topic: Topic, kind: QuizKind, how: Hardness, count: number, by: 'cloud' | 'device', model?: string): Promise<QuizRec> {
   const [lesson, all] = await Promise.all([db.get('lesson', `${course.id}/${topic.id}`), db.list('quiz', course.id)])
   const old = all.filter(q => q.topicId === topic.id && !q.deleted), chapter = lesson ? onlyWords(lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '')) : ''
   const asked = old.flatMap(q => q.questions.map(x => `- ${x.q.replace(/\s+/g, ' ').slice(0, 200)}`)).slice(-50)
   const material = (room: number) => [`Number of questions: ${count}`, `Types: ${KINDS[kind]}`, `Difficulty: ${HOW[how]}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, ...(chapter ? ['', 'THE CHAPTER:', chapter.slice(0, room)] : []), ...(asked.length ? ['', 'QUESTIONS THAT ALREADY EXIST:', ...asked] : [])].join('\n')
-  const r = await orCloud(by, async by => by === 'device' ? { ...await askLocalForm(quizText, LOCAL(languageName(answerLang(course))), `Topic: ${topic.title}\n${material(8000)}`, 1400, quizForm(kind, count)), cut: false } : await askHealed({ mode: 'quiz', lang: course.lang, title: topic.title, context: material(90_000), labels: [] }, []))
+  const r = await orCloud(by, async by => by === 'device' ? { ...await askLocalForm(quizText, LOCAL(languageName(answerLang(course))), `Topic: ${topic.title}\n${material(8000)}`, 1400, quizForm(kind, count)), cut: false } : await askHealed({ mode: 'quiz', model, lang: course.lang, title: topic.title, context: material(90_000), labels: [] }, []))
   const questions = readQuiz(r.text, r.cut).slice(0, 30)
   if (!questions.length) throw new Error('no questions')
   const n = old.length + 1, rec: QuizRec = { id: `z${newId()}`, courseId: course.id, topicId: topic.id, title: `${QUIZZES[kind]}${n > 1 ? ` (${n})` : ''}`, questions, tries: [], model: String(r.model), at: Date.now() }

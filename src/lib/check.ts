@@ -38,6 +38,7 @@ export const AI_ERRORS: Record<string, string> = {
   moved: 'This passage could not be found in the saved text. It may have changed in the meantime, so select it again.',
   oneparagraph: 'In a translation, only one paragraph can be changed at a time. Select less text.',
   unusable: 'The AI gave no usable answer for this passage, so nothing was changed. Try again, or select less text.',
+  'no variant': 'The AI did not manage a new version of this exercise, so nothing was saved. Try again, or choose another model.',
   size: 'These pages are too large to send together.',
 }
 export const aiError = (e: unknown) => {
@@ -60,7 +61,7 @@ export async function writtenPages(p: Problem, work: PageSpec[]): Promise<{ page
 }
 
 /** Practice problems and Markdown exercises have no pages, so the AI gets their text. So does a solution that is a text file. */
-async function asText(p: Problem, solution: FileRec | null = null) {
+export async function asText(p: Problem, solution: FileRec | null = null) {
   if (!isPractice(p.file)) {
     const read = async (f: FileRec, most: number) => (await (await openFile(f.sha)).text()).trim().slice(0, most)
     const official = solution && isText(solution) ? await read(solution, 7000) : '', textual = isText(p.file)
@@ -126,8 +127,8 @@ export async function checkWork(course: CourseRec, p: Problem, work: PageSpec[],
 }
 
 /** Asks for the next small step. Works with an empty page too: then the hint is about how to begin. */
-export const askHint = (course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By = 'cloud'): Promise<void> => orCloud(by, by => hintBy(course, p, work, solution, by))
-async function hintBy(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By): Promise<void> {
+export const askHint = (course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By = 'cloud', model?: string): Promise<void> => orCloud(by, by => hintBy(course, p, work, solution, by, model))
+async function hintBy(course: CourseRec, p: Problem, work: PageSpec[], solution: FileRec | null, by: By, model?: string): Promise<void> {
   const keep = async (text: string, model: string) => { await db.update('hint', p.key, old => ({ id: p.key, courseId: course.id, list: [...(old?.list ?? []), { id: newId(), at: Date.now(), text: text.trim(), model }] })); syncSoon() }
   if (by === 'device') {
     const had = (await db.get('hint', p.key))?.list.slice(-2).map(h => `- ${h.text.slice(0, 250)}`) ?? [], typed = await typedText(p.key), code = await codeAnswer(p.key)
@@ -139,7 +140,7 @@ async function hintBy(course: CourseRec, p: Problem, work: PageSpec[], solution:
   const pages: string[] = []
   for (const m of mine.slice(-8)) pages.push(await snapshot(m.page, m.strokes))
   const r = await askHealed({
-    mode: 'hint', lang: answerLang(course), title: nameOf(p), points: p.marker.points, typed: typed || undefined, ...(await codeOf(p)), context: p.file.category === 'exercise' ? p.file.intro : undefined,
+    mode: 'hint', model, lang: answerLang(course), title: nameOf(p), points: p.marker.points, typed: typed || undefined, ...(await codeOf(p)), context: p.file.category === 'exercise' ? p.file.intro : undefined,
     hasSolution: !!solved.images.length, ...(await asText(p, solution)), earlier: (await db.get('hint', p.key))?.list.slice(-6).map(h => h.text) ?? [],
     labels: [...problem.map(() => 'PROBLEM STATEMENT'), ...solved.labels, ...pages.map(() => "STUDENT'S WORK so far")],
   }, [...problem, ...solved.images, ...pages])

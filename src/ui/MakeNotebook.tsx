@@ -31,13 +31,13 @@ export function MakeNotebook({ course, plan, shown }: { course: CourseRec; plan:
   if (!backend.signedIn() && !here.size && !own?.startsWith('ollama:')) return <p className="fine">Sign in to let AI write a notebook.</p>
   const titles = new Map(shown.plan(course, plan).topics.map(t => [t.id, t.title])), now = d?.key === key ? d : undefined
   const pick = (ids: string[]) => { setPicked(ids); setPart('') }
-  const make = async (by?: By) => {
+  const make = async (by?: By, model?: string) => {
     const who = by ?? route('notebook')
     if (who === 'ask') { setAsk(true); return }
     setAsk(false); setBusy(true); setError('')
     const at = location.hash
     // The person may have gone somewhere else meanwhile. The notebook is then in the list.
-    try { const f = await makeNotebook(course, chosen, { part: part && chosen.length === 1 ? Number(part) : undefined, wish, colab, whole }, who); if (location.hash === at) go(`/c/${course.id}/f/${f.id}`) } catch (e) { console.warn('akademiq notebook', e); setError(aiError(e)) }
+    try { const f = await makeNotebook(course, chosen, { part: part && chosen.length === 1 ? Number(part) : undefined, wish, colab, whole }, who, model); if (location.hash === at) go(`/c/${course.id}/f/${f.id}`) } catch (e) { console.warn('akademiq notebook', e); setError(aiError(e)) }
     setBusy(false)
   }
   return <form className="nb-make" onSubmit={e => { e.preventDefault(); void make() }}>
@@ -47,7 +47,7 @@ export function MakeNotebook({ course, plan, shown }: { course: CourseRec; plan:
     {!!now?.parts.length && <label>Part<select value={part} disabled={busy} onChange={e => setPart(e.target.value)}><option value="">The whole topic</option>{now.parts.map((p, i) => <option key={i} value={i}>{words(now.names[i] ?? p)}</option>)}</select></label>}
     <label>Runs in<select value={colab ? 'colab' : ''} disabled={busy} onChange={e => setColab(!!e.target.value)}><option value="">This page</option><option value="colab">Google Colab, with PyTorch, TensorFlow and more</option></select></label>
     <label>What should it go into?<input value={wish} maxLength={400} disabled={busy} onChange={e => setWish(e.target.value)} placeholder="Optional: more plots, real numbers, only numpy" /></label>
-    {ask && <Which device="Works without the internet. The notebook is shorter, and its code fails more often." onPick={by => void make(by)} />}
+    {ask && <Which device="Works without the internet. The notebook is shorter, and its code fails more often." kind="writes" onPick={(by, model) => void make(by, model)} />}
     <Row><Button variant="primary" disabled={busy || !now || !chosen.length}>{busy ? 'Writing the notebook' : 'Write notebook'}</Button><span className="fine" role="status">{busy ? 'This can take a few minutes. You can study meanwhile.' : own ? '' : <Left kind="writes" before="Requests: " />}</span></Row>
     {error && <p className="bad" role="alert">{error}</p>}
     <p className="fine">{!!now?.missing && (chosen.length === 1 ? 'This topic is not written yet, so AI only knows its title and summary. ' : `${now.missing === chosen.length ? 'These topics are' : `${now.missing} of these topics ${now.missing === 1 ? 'is' : 'are'}`} not written yet, so AI only knows ${now.missing === 1 ? 'its title and summary' : 'their titles and summaries'}. `)}{chosen.length > 3 && 'All topics go into one notebook, so the more you choose, the less there is about each. '}{colab ? 'AI writes explanations and Python code. You read and change it here, and run it in Colab with a Google account. It can contain mistakes. Uses one AI request.' : 'AI writes explanations and Python code that runs right here, with libraries such as numpy, sympy, matplotlib and scikit-learn. It can contain mistakes. Uses one AI request, or two if the first try needs packages that do not run here.'}</p>

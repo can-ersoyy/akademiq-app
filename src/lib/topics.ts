@@ -35,11 +35,11 @@ export function materialForMore(course: Pick<CourseRec, 'info'>, topics: Topic[]
 }
 
 /** Lets an AI suggest topics that the course does not have yet. Nothing is saved. Uses one request. */
-export const suggestMore = (course: CourseRec, wish: Wish, by: By): Promise<DraftTopic[]> => orCloud(by, by => suggestBy(course, wish, by))
-async function suggestBy(course: CourseRec, wish: Wish, by: By): Promise<DraftTopic[]> {
+export const suggestMore = (course: CourseRec, wish: Wish, by: By, model?: string): Promise<DraftTopic[]> => orCloud(by, by => suggestBy(course, wish, by, model))
+async function suggestBy(course: CourseRec, wish: Wish, by: By, model?: string): Promise<DraftTopic[]> {
   const [plan, files] = await Promise.all([db.get('plan', course.id), db.list('file', course.id)]), have = plan?.topics ?? []
   const context = materialForMore(course, have, files, wish, by === 'device' ? 3000 : undefined)
-  const found = by === 'device' ? await moreHere(course.title, context, wish.count, course.lang) : readOutline((await backend.ai({ mode: 'outline', base: 'more', lang: course.lang, title: course.title, context, labels: [] }, [])).text).topics
+  const found = by === 'device' ? await moreHere(course.title, context, wish.count, course.lang) : readOutline((await backend.ai({ mode: 'outline', base: 'more', model, lang: course.lang, title: course.title, context, labels: [] }, [])).text).topics
   const fresh = found.filter((t, i) => !isThere(t.title, have) && !isThere(t.title, found.slice(0, i)))
   if (!fresh.length) throw new Error('no topics')
   return fresh

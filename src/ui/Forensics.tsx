@@ -67,18 +67,18 @@ function Print({ course, files, report }: { course: CourseRec; files: FileRec[];
   const own = ownFor('fingerprint'), canAsk = backend.signedIn() || !!localState().size || !!own?.startsWith('ollama:')
   const print = course.fingerprint, fresh = print?.sig === sigOf(files), titles = new Map(report.topics.map(t => [t.id, t.title])), likely = radar(report, print)
   const named = (l: TopicRef[]) => l.map(t => (t.id ? { id: titles.has(t.id) ? t.id : undefined, title: titles.get(t.id) ?? t.title } : t))
-  const run = async (what: 'read' | 'boss', by?: By) => {
+  const run = async (what: 'read' | 'boss', by?: By, model?: string) => {
     const who = by ?? route('forensics')
     if (who === 'ask') { setAsk(what); return }
     setAsk(''); setBusy(what); setError(''); setStep(''); setMade('')
-    try { if (what === 'read') await analyse(course, who); else setMade(await makeBoss(course, who, setStep)) } catch (e) { console.warn('akademiq forensics', e); setError(say(e)) }
+    try { if (what === 'read') await analyse(course, who, model); else setMade(await makeBoss(course, who, setStep, model)) } catch (e) { console.warn('akademiq forensics', e); setError(say(e)) }
     setBusy('')
   }
   const combos = [...(print?.combos ?? []).map(c => ({ topics: named(c.topics), text: c.text })), ...report.pairs.filter(p => !print?.combos.some(c => [p.a, p.b].every(id => c.topics.some(t => t.id === id)))).map(p => ({ topics: named([{ id: p.a, title: '' }, { id: p.b, title: '' }]), text: p.problems ? `Together in ${some(p.problems, 'problem')}.` : `Both in ${p.exams} of ${report.exams.length} exams, in separate problems.` }))]
   return <>
     <section className="part"><h2>Boss exam</h2><p className="fine">AI writes a new exam with solutions, with the usual number of problems and points, the weight of the topics, the style and the traps of the past exams. It can contain mistakes.</p>
       {course.archived ? <p className="fine">Bring the course back from the archive to use this.</p> : !canAsk ? <p>Sign in to let AI write it. The numbers on this page work without an account.</p> : <>
-        {ask === 'boss' && <Which device="Works without the internet. Writes up to 4 simpler problems." onPick={by => void run('boss', by)} />}
+        {ask === 'boss' && <Which device="Works without the internet. Writes up to 4 simpler problems." kind="writes" onPick={(by, model) => void run('boss', by, model)} />}
         <div className="row"><button className="main" disabled={!!busy} onClick={() => void run('boss')}><Icon name="spark" size={18} />{busy === 'boss' ? step || 'Getting ready' : 'Write a boss exam'}</button></div>
         <p className="fine" role="status">{busy === 'boss' ? 'This can take a few minutes. Stay on this page.' : <>Uses {fresh ? 'one AI request' : 'two AI requests, because the past exams are read first'}{!own && <Left kind="writes" before=", " />}.</>}</p></>}
       {made && <p className="note" role="status"><span>The boss exam is ready.</span><a href={`#/c/${course.id}/p/${made}/1`}>Open it</a></p>}
@@ -100,7 +100,7 @@ function Print({ course, files, report }: { course: CourseRec; files: FileRec[];
         <p className="fine">Written by AI ({modelName(print.model)}) from {some(print.exams, 'exam')} on {new Date(print.at).toLocaleDateString()}. It can contain mistakes.</p>
       </> : <p className="fine">AI can read the problems and describe how they are built, which traps come back and which wordings to know.</p>}
       {!course.archived && canAsk && <>
-        {ask === 'read' && <Which device="Works without the internet. Reads less of the exams and says less." onPick={by => void run('read', by)} />}
+        {ask === 'read' && <Which device="Works without the internet. Reads less of the exams and says less." kind="writes" onPick={(by, model) => void run('read', by, model)} />}
         <div className="row"><button disabled={!!busy} onClick={() => void run('read')}>{busy === 'read' ? 'Reading the exams' : print ? 'Read the exams again' : 'Let AI read the exams'}</button></div>
         <p className="fine" role="status">{busy === 'read' ? 'This can take a minute or two.' : <>Uses one AI request{!own && <Left kind="writes" before=", " />}. The result is kept.</>}</p></>}
       {!canAsk && !print && <p>Sign in to let AI read them.</p>}

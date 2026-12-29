@@ -260,12 +260,12 @@ async function look(courseId: string) {
 }
 
 /** Lets an AI describe how the professor sets exams, and keeps it in the course. Uses one request. */
-export const analyse = (course: CourseRec, by: By): Promise<Fingerprint> => orCloud(by, by => describe(course, by))
-async function describe(course: CourseRec, by: By): Promise<Fingerprint> {
+export const analyse = (course: CourseRec, by: By, model?: string): Promise<Fingerprint> => orCloud(by, by => describe(course, by, model))
+async function describe(course: CourseRec, by: By, model?: string): Promise<Fingerprint> {
   const { files, topics, report } = await look(course.id)
   if (!report.exams.length) throw new Error('no exams')
   const asked = await askedOf(report, topics), lang = answerLang(course)
-  const r = by === 'device' ? { ...await askLocalForm(printText, LOCAL_PRINT(languageName(lang)), `Course: ${course.title}\n${materialForPrint(course, report, topics, asked, 6000)}`, 700, printForm(topics.length)), cut: false } : await askHealed({ mode: 'fingerprint', lang, title: course.title, context: materialForPrint(course, report, topics, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
+  const r = by === 'device' ? { ...await askLocalForm(printText, LOCAL_PRINT(languageName(lang)), `Course: ${course.title}\n${materialForPrint(course, report, topics, asked, 6000)}`, 700, printForm(topics.length)), cut: false } : await askHealed({ mode: 'fingerprint', model, lang, title: course.title, context: materialForPrint(course, report, topics, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
   const read = readFingerprint(r.text, !!r.cut, topics)
   if (!read) throw new Error('no fingerprint')
   const print: Fingerprint = { ...read, sig: sigOf(files), exams: report.exams.length, model: String(r.model), at: Date.now() }
@@ -275,15 +275,15 @@ async function describe(course: CourseRec, by: By): Promise<Fingerprint> {
 }
 
 /** Writes an exam in the style of the professor and puts it into the course. Reads the past exams first if that was not done yet. Returns the id of its file. */
-export const makeBoss = (course: CourseRec, by: By, step: (label: string) => void = () => {}): Promise<string> => orCloud(by, by => writeBoss(course, by, step))
-async function writeBoss(course: CourseRec, by: By, step: (label: string) => void): Promise<string> {
+export const makeBoss = (course: CourseRec, by: By, step: (label: string) => void = () => {}, model?: string): Promise<string> => orCloud(by, by => writeBoss(course, by, step, model))
+async function writeBoss(course: CourseRec, by: By, step: (label: string) => void, model?: string): Promise<string> {
   const { files, topics, report } = await look(course.id)
   if (!report.exams.length) throw new Error('no exams')
   let print = (await db.get('course', course.id))?.fingerprint
   if (print?.sig !== sigOf(files)) {
     step('Reading the past exams')
     // An answer that says nothing is no reason to stop: the numbers alone are a plan too.
-    print = await analyse(course, by).catch(e => { if ((e as Error).message === 'no fingerprint') return undefined; throw e })
+    print = await analyse(course, by, model).catch(e => { if ((e as Error).message === 'no fingerprint') return undefined; throw e })
   }
   step('Writing the exam')
   const asked = await askedOf(report, topics), slots = blueprint(report, print, by === 'device' ? 4 : 10), parts: MockPart[] = []
@@ -300,7 +300,7 @@ async function writeBoss(course: CourseRec, by: By, step: (label: string) => voi
     if (failed && parts.length * 2 < slots.length) throw failed
   } else {
     const lessons = new Map((await Promise.all(topics.map(t => db.get('lesson', `${course.id}/${t.id}`)))).flatMap((l, i) => (l ? [[topics[i].id, l] as const] : [])))
-    const r = await askHealed({ mode: 'practice', base: 'exam', lang: course.lang, title: course.title, context: materialForBoss(course, slots, print, topics, lessons, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
+    const r = await askHealed({ mode: 'practice', base: 'exam', model, lang: course.lang, title: course.title, context: materialForBoss(course, slots, print, topics, lessons, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
     add(readPractice(r.text, r.cut).slice(0, slots.length), String(r.model))
   }
   // Half an exam would only look like one.

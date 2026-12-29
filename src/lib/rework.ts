@@ -56,8 +56,8 @@ export async function locatePassage(t: Target, selected: string, before: number)
 }
 
 /** Asks for a new version of the passage. Nothing is saved yet. */
-export const reworkPassage = (t: Target, p: Passage, fix: Fix, wish: string, by: By, /** A version that the person did not like. */ last?: string): Promise<Draft> => orCloud(by, by => reworkBy(t, p, fix, wish, by, last))
-async function reworkBy(t: Target, p: Passage, fix: Fix, wish: string, by: By, last?: string): Promise<Draft> {
+export const reworkPassage = (t: Target, p: Passage, fix: Fix, wish: string, by: By, /** A version that the person did not like. */ last?: string, model?: string): Promise<Draft> => orCloud(by, by => reworkBy(t, p, fix, wish, by, last, model))
+async function reworkBy(t: Target, p: Passage, fix: Fix, wish: string, by: By, last?: string, picked?: string): Promise<Draft> {
   const course = await db.get('course', t.courseId), source = await sourceOf(t)
   if (!source.startsWith(p.text, p.start)) throw gone()
   const lang = t.lang || course?.lang || 'en', wrong = brokenMaths(p.text)
@@ -68,7 +68,7 @@ async function reworkBy(t: Target, p: Passage, fix: Fix, wish: string, by: By, l
     const r = await askLocalHealed(`You rewrite one passage of a university course. ${HOW[fix]} Write formulas in LaTeX between $ signs. Keep the language of the passage. Answer only with the new passage, without a comment.${t.exact ? ' It is part of a problem: never change the task, numbers or results.' : ''}`, `${aroundPassage(source, p, 500, 200)}${errors}`, Math.min(1200, Math.round(p.text.length / 2) + 300), undefined, 0, { whole: true })
     ;({ text: answer, model } = r)
   } else {
-    const r = await askHealed({ mode: 'rework', fix, lang, title: t.title.slice(0, 300), exact: t.exact || undefined, question: wish.trim().slice(0, 1000) || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, '', aroundPassage(source, p)].join('\n') + errors + (last ? `\n\nEARLIER ATTEMPT, which did not help:\n${last.slice(0, 4000)}` : '') }, [])
+    const r = await askHealed({ mode: 'rework', model: picked, fix, lang, title: t.title.slice(0, 300), exact: t.exact || undefined, question: wish.trim().slice(0, 1000) || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, '', aroundPassage(source, p)].join('\n') + errors + (last ? `\n\nEARLIER ATTEMPT, which did not help:\n${last.slice(0, 4000)}` : '') }, [])
     // Half a passage would lose the other half.
     if (r.cut) throw new ApiError('unusable', 502)
     answer = String(r.text); model = String(r.model)

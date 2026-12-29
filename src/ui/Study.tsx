@@ -26,6 +26,8 @@ import { checkResultWork } from '../lib/practice'
 import { pagesOf, printPages } from '../lib/export'
 import { Content } from './Reader'
 import { Lecture } from './Lecture'
+import { Similar, type Made } from './Similar'
+import { canVary } from '../lib/variant'
 import { shownOf, zipTexts, type Shown } from '../lib/translate'
 import { isRtl } from '../lib/languages'
 import { SavedMark } from './Saved'
@@ -229,12 +231,14 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     } catch (e) { setError('The pages could not be prepared: ' + (e as Error).message) }
     setMaking(false)
   }
+  // Another exercise of the same type. It is written on while this dialog is closed.
+  const [similar, setSimilar] = useState(false), [variant, setVariant] = useState<Made>({ state: 'idle' }), vary = canVary(problem) && !course.archived
   const [asking, setAsking] = useState<'' | 'hint' | 'solve'>('')
-  async function hint(by?: By) {
+  async function hint(by?: By, model?: string) {
     const who = by ?? route('hint')
     if (who === 'ask') { setTip(true); setAsking('hint'); return }
     setAsking(''); setBusy('hint'); setError(''); setTip(true)
-    try { await askHint(course, problem, work, solution, who) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount(); if (!given?.list.length) setTip(false) }
+    try { await askHint(course, problem, work, solution, who, model) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount(); if (!given?.list.length) setTip(false) }
     setBusy('')
   }
   async function solve(by?: By, model?: string) {
@@ -292,7 +296,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const solved = tab === 'solution' && (practice ? !!written : !!solution || !!ai)
   useEffect(() => { if (solved) evidence(course.id, problem.key, 'see') }, [solved, course.id, problem.key])
   useEffect(() => countUse(s => evidence(course.id, problem.key, 'sec', s)), [course.id, problem.key])
-  const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => { setTip(false); setAsking('') }} ask={asking === 'hint' && <Which device={inked ? 'Works offline. Cannot see your handwriting.' : 'Works offline. Knows less.'} onPick={by => void hint(by)} />} />
+  const tips = tip && <Tips list={given?.list ?? []} busy={busy === 'hint'} blocked={!!busy} onAsk={() => void hint()} onClose={() => { setTip(false); setAsking('') }} ask={asking === 'hint' && <Which device={inked ? 'Works offline. Cannot see your handwriting.' : 'Works offline. Knows less.'} onPick={(by, model) => void hint(by, model)} />} />
   return <main className={'study' + (phone ? ' phone' : '')}>
     <header className="bar">
       <HomeButton alone />
@@ -304,7 +308,8 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       {next ?? <IconButton label="Next problem" icon="next" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])} />}
       {!narrow && <><button className={'done' + (done ? ' on' : '')} aria-pressed={done} onClick={markDone}><Icon name="check" size={18} />{done ? 'Done' : 'Mark done'}</button>
       <ThemeButton /><QuotaPill /></>}
-      <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button></>}
+      <button className="hint-button" aria-pressed={tip} disabled={!!busy} title="Only the next small step, never the solution" onClick={toggleHint}><Icon name="bulb" size={18} /><span>Hint</span></button>
+      {vary && !narrow && <Button className="similar-button" aria-label="Similar" aria-haspopup="dialog" title="The same type of exercise with other numbers, to solve on your own" onClick={() => setSimilar(true)}><Icon name="shuffle" size={18} /><span>Similar</span></Button>}</>}
       {!phone && !practice && !isText(file) && <IconButton label={making ? 'Preparing the PDF' : 'Export as PDF'} hint={making ? undefined : 'Export with your work as PDF'} icon="pdf" aria-busy={making} disabled={making} onClick={() => void exportPdf()} />}
       <RecordingNow />
       <AkaButton courseId={course.id} />
@@ -313,6 +318,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     </header>
     {!phone && <Toolbar {...undoing} onFit={() => { left?.fit(); right?.fit() }} extra={adding()} />}
     <div role="status">{error ? <Notice error>{error}<Button variant="text" onClick={() => setError('')}>Close</Button></Notice> : busy ? <span className="unseen">{busy === 'check' ? 'Checking your work' : busy === 'hint' ? 'Thinking of a hint' : 'Writing the solution'}</span> : said && <span className="unseen">{said}</span>}</div>
+    {!similar && variant.state !== 'idle' && <div role="status"><Notice error={variant.state === 'failed'}>{variant.state === 'busy' ? 'AI is writing a similar exercise. You can go on here.' : variant.state === 'failed' ? variant.error : 'Your similar exercise is ready.'}{variant.state === 'ready' && <Button variant="primary" onClick={() => go(link(variant.problem))}>Open it</Button>}{variant.state !== 'busy' && <Button variant="text" onClick={() => setVariant({ state: 'idle' })}>Close</Button>}</Notice></div>}
     <div className="panes" ref={box}>
       <section className={'pane' + (phone && view === 'work' ? ' off' : '')} style={{ flexBasis: `${part}%` }}>
         <nav className="pane-tabs" aria-label="What to show next to the paper">{tabs.map(([k, name]) => <Button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{name}</Button>)}</nav>
@@ -328,7 +334,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
         {tab === 'notes' && <NotesPane course={course} problem={problem.key} title={title} />}
         {tab === 'lecture' && plan && <Lecture course={course} plan={plan} shown={shown} topic={lecture} size={size} onTopic={setChosen} tools={!phone && <>{easier}{sizes}<LanguageButton course={course} /></>} />}
         {tab === 'check' && <Explain place={`${problem.key}/check`} where={{ courseId: course.id, title: `${marker.label} ${marker.title}` }}><Checks list={checks ?? []} points={marker.points} marker={marker.id} exams={exams ?? []} /></Explain>}
-        {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAgain={how => void solve(how.by, how.model)} onAsk={() => void solve()} ask={asking === 'solve' && <Which device="Works offline. Often makes mistakes in longer problems." onPick={by => void solve(by)} />} />}
+        {!reading && !practice && tab === 'solution' && !solution && <NoSolution ai={ai} busy={busy === 'solve'} blocked={!!busy} onAgain={how => void solve(how.by, how.model)} onAsk={() => void solve()} ask={asking === 'solve' && <Which device="Works offline. Often makes mistakes in longer problems." onPick={(by, model) => void solve(by, model)} />} />}
         {extra && extra.mime !== 'application/pdf' && <OtherFile file={extra} />}
         {!phone && tips}
       </section>
@@ -344,9 +350,11 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
       <IconButton className="hint-icon" label="Hint" icon="bulb" aria-pressed={tip} disabled={!!busy} onClick={toggleHint} />
       <Button variant="primary" disabled={!!busy || !ready} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</Button></PhoneBottom>}
     {snipping && <Snipper onClose={() => setSnipping(false)} onPaper={b => void put(b)} />}
+    {similar && <Similar course={course} problem={problem} files={files} solution={solution} finished={finished} name={nameOf} made={variant} onMade={setVariant} onAccount={onAccount} onClose={() => setSimilar(false)} />}
     {menu && <Dialog title={title} onClose={() => setMenu(false)}>
       {phone && <div className="menu-step"><Button aria-label="Previous problem" disabled={at < 1} onClick={() => step(problems[at - 1])}><Icon name="back" size={18} />Previous</Button><span className="pos">{at + 1} of {problems.length}</span>{next ?? <Button aria-label="Next problem" disabled={at >= problems.length - 1} onClick={() => step(problems[at + 1])}>Next<Icon name="next" size={18} /></Button>}</div>}
       <Button onClick={() => { markDone(); setMenu(false) }}><Icon name="check" size={18} />{done ? 'Not done yet' : 'Mark done'}</Button>
+      {vary && <Button onClick={() => { setMenu(false); setSimilar(true) }}><Icon name="shuffle" size={18} />Similar exercise</Button>}
       {written && !practice && <Button onClick={() => { setOriginal(reading); setView('problem'); setMenu(false) }}>{reading ? 'Show the original page' : 'Show as text'}</Button>}
       {!practice && !isText(file) && <Button onClick={() => { setMenu(false); void exportPdf() }}><Icon name="pdf" size={18} />Export with your work as PDF</Button>}
       {phone && adding(true)}

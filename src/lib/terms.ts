@@ -41,14 +41,14 @@ export function locate(text: string, t: { start: number; quote: string }): numbe
 const langOf = (place: string) => /@([a-z]{2})#\d+$/.exec(place)?.[1] ?? ''
 export const knownTerm = async (courseId: string, term: string, place: string) => (await db.list('term', courseId)).find(t => !t.simpler && plain(t.term) === plain(term) && langOf(t.place) === langOf(place))
 /** Explains a term and keeps the explanation. A term that this course already explained costs no request. */
-export const explain = (p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> => orCloud(by, by => explainBy(p, w, by, again))
-async function explainBy(p: Picked, w: Where, by: By, again?: TermRec): Promise<TermRec> {
+export const explain = (p: Picked, w: Where, by: By, again?: TermRec, model?: string): Promise<TermRec> => orCloud(by, by => explainBy(p, w, by, again, model))
+async function explainBy(p: Picked, w: Where, by: By, again?: TermRec, picked?: string): Promise<TermRec> {
   const course = await db.get('course', w.courseId), known = again ? undefined : await knownTerm(w.courseId, p.term, p.place)
   let text = known?.text ?? '', model = known?.model ?? ''
   const near = known || by === 'cloud' ? null : await askLocalHealed(`You explain terms to a university student. Answer in ${languageName(answerLang(course))} with 2 to 4 short sentences in simple words: what it is, and why it matters here. Write formulas in LaTeX between $ signs. No heading, no introduction.${w.problem ? ' The text is a problem that the student must solve alone: explain only the words, never how to solve it.' : ''}`, `Course: ${course?.title ?? ''}\n${w.problem ? 'Problem' : 'Chapter'}: ${w.title}\nText: ${p.around.slice(0, 1200)}\n\nExplain: ${p.term}`)
   if (near) ({ text, model } = near)
   if (!known && !near) {
-    const r = await askHealed({ mode: 'explain', lang: answerLang(course), title: p.term.slice(0, 300), problem: w.problem || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `${w.problem ? 'PROBLEM' : 'CHAPTER'}: ${w.title}`, `SELECTED: ${p.term}`, `TEXT AROUND IT: ${p.around}`, ...(again ? ['', `EARLIER EXPLANATION, which did not help enough: ${again.text.replace(BLOCK, '').trim()}`] : [])].join('\n') }, [])
+    const r = await askHealed({ mode: 'explain', model: picked, lang: answerLang(course), title: p.term.slice(0, 300), problem: w.problem || undefined, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `${w.problem ? 'PROBLEM' : 'CHAPTER'}: ${w.title}`, `SELECTED: ${p.term}`, `TEXT AROUND IT: ${p.around}`, ...(again ? ['', `EARLIER EXPLANATION, which did not help enough: ${again.text.replace(BLOCK, '').trim()}`] : [])].join('\n') }, [])
     text = [String(r.text).trim(), ...(again?.text.match(BLOCK) ?? [])].join('\n\n'); model = String(r.model)
   }
   const rec: TermRec = { id: again?.id ?? newId(), courseId: w.courseId, place: p.place, start: p.start, quote: p.quote, term: p.term, around: p.around, text, model, at: Date.now() }
@@ -57,15 +57,15 @@ async function explainBy(p: Picked, w: Where, by: By, again?: TermRec): Promise<
   return rec
 }
 /** Adds a drawing to an explained term, in place of an earlier one. */
-export const drawTerm = (t: TermRec, w: Where, kind: Kind, by: By): Promise<void> => orCloud(by, by => drawBy(t, w, kind, by))
-async function drawBy(t: TermRec, w: Where, kind: Kind, by: By): Promise<void> {
+export const drawTerm = (t: TermRec, w: Where, kind: Kind, by: By, model?: string): Promise<void> => orCloud(by, by => drawBy(t, w, kind, by, model))
+async function drawBy(t: TermRec, w: Where, kind: Kind, by: By, model?: string): Promise<void> {
   const course = await db.get('course', t.courseId), words = t.text.replace(BLOCK, '').trim(), lang = answerLang(course)
   let drawn: string | null
   if (by === 'device') {
     const r = await askLocal(`${HOW[kind]}${lang === 'en' ? '' : `\nWrite title and labels in ${languageName(lang)}.`}`, `Task: ${kind === 'plot' ? 'A plot of' : 'A diagram of'} "${t.term}". ${words.slice(0, 700)}`, 450, FORMS[kind])
     drawn = block(kind, r.text)
   } else {
-    const r = await backend.ai({ mode: 'draw', lang, title: t.term.slice(0, 300), kind, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `CHAPTER: ${w.title}`, `SELECTED: ${t.term}`, `EXPLANATION: ${words}`, `TEXT AROUND IT: ${t.around}`].join('\n') }, [])
+    const r = await backend.ai({ mode: 'draw', model, lang, title: t.term.slice(0, 300), kind, labels: [], context: [`COURSE: ${course?.title ?? ''}`, `CHAPTER: ${w.title}`, `SELECTED: ${t.term}`, `EXPLANATION: ${words}`, `TEXT AROUND IT: ${t.around}`].join('\n') }, [])
     drawn = [...cleanVisuals(String(r.text)).matchAll(BLOCK)].find(m => !isBox(m[1]))?.[0].trim() ?? null
   }
   if (!drawn) throw new Error('nodrawing')

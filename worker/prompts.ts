@@ -11,7 +11,9 @@ export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'ty
 export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
   /** What a chapter or outline is made from. */
-  base?: 'lecture' | 'web' | 'book' | 'paper' | 'video' | /** Outline only: new topics for a course that exists. */ 'more' | /** Practice only: a whole exam in the style of the past ones. */ 'exam';
+  base?: 'lecture' | 'web' | 'book' | 'paper' | 'video' | /** Outline only: new topics for a course that exists. */ 'more' | /** Practice only: a whole exam in the style of the past ones. */ 'exam' | /** Practice only: one exercise once more, a little different. */ 'variant';
+  /** With the base `variant`: what changes. numbers: only the values. setup: the situation a little too. */
+  twist?: 'numbers' | 'setup';
   /** A public YouTube video, and the seconds of it to watch. */
   video?: { id: string; from: number; to: number };
   /** The problem and an AI-written solution are in the material as text instead of images. */
@@ -590,6 +592,29 @@ text of the problem
 text of the solution
 === PROBLEM 2 ===
 ...
+=== END ===`
+
+  if (a.mode === 'practice' && a.base === 'variant') return `You write a new version of one exercise from a university course. The student has seen the solution of the original and now wants to solve the same type of problem alone. ${SAFE} ${ONE}
+The original and, if there is one, its solution are in the ${a.labels.length ? 'images and the material' : 'material'}. A solution written by AI can be wrong.
+
+Rules:
+- The new version is solved with the same method, the same kind of steps and about the same amount of work, and has the same parts. A student who has understood the original can solve it, and one who only copied its solution cannot.
+- ${a.twist === 'setup' ? 'Change the setup slightly: another situation, other given and wanted quantities, a condition turned around, or another function, matrix or data set of the same kind. Use other numbers too. Do not add a method that the original does not need.' : 'Keep the situation, the wording and the questions as they are. Change the numbers, functions, matrices or data, so that every result is different. If a part has no numbers, such as a proof or a question about understanding, ask about a closely related statement of the same kind.'}
+- Choose values that work out well by hand and that make sense in the situation. Check that every condition the method needs still holds, such as an invertible matrix or a convergent series.
+- Give all data that the problem needs. The student does not see the original, so never refer to it, to its figures or to other files. If the original has a figure, describe what matters about it in words or in a table.
+- Different from the versions that already exist, if the material lists any.
+- Say nothing in the problem that hints at the method, unless the original does too.
+- Work out the solution completely and check it a second time by another way, for example by inserting the result. If the problem turns out to be flawed, replace it.
+- The solution shows all steps that a grader would want, and ends with the result of each part.
+- Write in ${language}, in Markdown. Start each part as its own paragraph: **a)** text. ${MATHS}
+
+Answer in exactly this form, with one problem only:
+=== PROBLEM 1 ===
+TITLE: 2 to 6 words
+POINTS: ${a.points ? 'as in the original' : 'number between 2 and 15, by the amount of work'}
+text of the problem
+=== SOLUTION 1 ===
+text of the solution
 === END ===`
 
   if (a.mode === 'practice') return `You write practice problems for one topic of a self-study course for a university student: "${a.title}". ${SAFE}

@@ -33,11 +33,11 @@ function AddDialog({ course, plan, onClose }: { course: CourseRec; plan: PlanRec
   const chosen: Pick<DraftTopic, 'title' | 'summary' | 'look'>[] = ai ? found?.filter(t => t.on) ?? [] : title.trim() ? [{ title, summary: about }] : []
   const requests = chosen.length * DEPTHS[course.depth ?? USUAL].requests
 
-  const suggest = async (by?: By) => {
+  const suggest = async (by?: By, model?: string) => {
     const who = by ?? route('topics')
     if (who === 'ask') { setAsk(true); return }
     setAsk(false); setBusy('ask'); setError('')
-    try { setFound((await suggestMore(course, { focus, count }, who)).map(t => ({ ...t, on: true }))) } catch (e) { console.warn('akademiq topics', e); setError(e instanceof Error && e.message === 'no topics' ? 'AI found no topics that the course does not have yet. Try again, or describe what you want.' : aiError(e)) }
+    try { setFound((await suggestMore(course, { focus, count }, who, model)).map(t => ({ ...t, on: true }))) } catch (e) { console.warn('akademiq topics', e); setError(e instanceof Error && e.message === 'no topics' ? 'AI found no topics that the course does not have yet. Try again, or describe what you want.' : aiError(e)) }
     setBusy('')
   }
   const add = async () => {
@@ -61,7 +61,7 @@ function AddDialog({ course, plan, onClose }: { course: CourseRec; plan: PlanRec
       : !found ? <Stack as="form" onSubmit={e => { e.preventDefault(); void suggest() }}>
         <label>What should they be about?<textarea rows={3} maxLength={2000} value={focus} disabled={!!busy} onChange={e => setFocus(e.target.value)} placeholder="Optional: applications, what the exam covers, what came before" /><small>If you leave this empty, AI looks for what the course still lacks.</small></label>
         <label>Number of topics<select value={count} disabled={!!busy} onChange={e => setCount(Number(e.target.value))}>{[1, 3, 5, 8].map(n => <option key={n} value={n}>{n === 1 ? '1' : `About ${n}`}</option>)}</select></label>
-        {ask && <Which device="Works without the internet. The suggestions are simpler." onPick={by => void suggest(by)} />}
+        {ask && <Which device="Works without the internet. The suggestions are simpler." kind="writes" onPick={(by, model) => void suggest(by, model)} />}
         <Button variant="primary" disabled={!!busy}>{busy ? 'AI is looking for topics' : 'Suggest topics'}</Button>
         <p className="fine" role="status">{busy ? 'This can take a minute.' : <>AI sees the topics of the course, the names of its files and problems, and what you wrote about it. You choose before anything is added. Uses one AI request{!own && <Left kind="writes" before=", " />}.</>}</p>
       </Stack>

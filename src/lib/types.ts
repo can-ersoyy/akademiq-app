@@ -111,6 +111,8 @@ export interface FileRec {
   part?: { from: number; to: number }
   /** Written by AI for this topic: practice problems, with their text in the typeset records, or a notebook. */
   topicId?: string
+  /** Practice problems that are variants of one exercise: the key of that exercise. */
+  variantOf?: string
   /** All topics of a notebook that is about more than one. `topicId` is then the first of them. Empty: written by AI, for topics that were deleted. */
   topicIds?: string[]
   /** A voice note, and the key of the problem it belongs to. */

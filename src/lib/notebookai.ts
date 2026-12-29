@@ -72,15 +72,15 @@ export function materialFor(course: Pick<CourseRec, 'info'>, chapters: Chapter[]
 }
 
 /** Lets an AI write one notebook about a topic, about several together, or about the whole course. Uses one request, and a second one only if the first notebook could not run here. */
-export const makeNotebook = (course: CourseRec, topics: Topic[], wanted: Wanted, by: 'cloud' | 'device'): Promise<FileRec> => orCloud(by, by => make(course, topics, wanted, by))
-async function make(course: CourseRec, topics: Topic[], wanted: Wanted, by: 'cloud' | 'device'): Promise<FileRec> {
+export const makeNotebook = (course: CourseRec, topics: Topic[], wanted: Wanted, by: 'cloud' | 'device', model?: string): Promise<FileRec> => orCloud(by, by => make(course, topics, wanted, by, model))
+async function make(course: CourseRec, topics: Topic[], wanted: Wanted, by: 'cloud' | 'device', model?: string): Promise<FileRec> {
   if (!topics.length) throw new Error('no topics')
   const [lessons, files] = await Promise.all([Promise.all(topics.map(t => db.get('lesson', `${course.id}/${t.id}`))), db.list('file', course.id)]), lang = answerLang(course), several = topics.length > 1
   const title = !several ? topics[0].title : wanted.whole ? course.title : topics.map(t => t.title).join(', ').slice(0, 300)
   const colab = !!wanted.colab, material = materialFor(course, topics.map((topic, i) => ({ topic, lesson: lessons[i] })), files, wanted, by === 'device' ? 5000 : 90_000)
   for (let wrong: string[] = []; ;) {
     const context = (wrong.length ? `A FIRST TRY FAILED, because these modules do not exist here: ${wrong.join(', ')}. Write the notebook without them.\n\n` : '') + material
-    const r = by === 'device' ? { ...await askLocalHealed(LOCAL(languageName(lang), colab, several), `${!several ? 'Topic' : wanted.whole ? 'Course' : 'Topics'}: ${title}\n${context}`, 1800), cut: false } : await askHealed({ mode: 'notebook', lang, title, context, labels: [], ...(colab ? { colab } : {}), ...(several ? { several } : {}) }, []) as { text: string; model: string; cut: boolean }
+    const r = by === 'device' ? { ...await askLocalHealed(LOCAL(languageName(lang), colab, several), `${!several ? 'Topic' : wanted.whole ? 'Course' : 'Topics'}: ${title}\n${context}`, 1800), cut: false } : await askHealed({ mode: 'notebook', model, lang, title, context, labels: [], ...(colab ? { colab } : {}), ...(several ? { several } : {}) }, []) as { text: string; model: string; cut: boolean }
     const made = readMade(r.text, r.cut, colab)
     if (!made) throw new Error('no notebook')
     const bad = colab ? [] : unsupported(made.cells.filter(c => c.code).map(c => c.text))

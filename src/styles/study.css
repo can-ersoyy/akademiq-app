@@ -462,6 +462,17 @@
   background: var(--hint);
   border-color: var(--gold);
 }
+/* The bar of a tablet has no room for the word. */
+@media (max-width: 1240px) {
+  .similar-button {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .similar-button span {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .study > .bar > .icon:nth-child(-n + 2),
   .study > .bar > .where {

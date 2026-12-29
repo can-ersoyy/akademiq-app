@@ -251,6 +251,7 @@ label.tick {
   font-weight: 650;
   border-radius: 3px;
 }
+.chip[aria-current],
 .chip[aria-pressed="true"] {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
