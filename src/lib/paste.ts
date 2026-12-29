@@ -10,7 +10,7 @@ import { ApiError } from './apierror'
  * ever talks to that chatbot, and no key is needed.
  */
 /** Its name in the lists of models. The server never sees it. */
-export const PASTE = 'paste'
+export { PASTE } from './own'
 /** Stands below what it wrote. */
 export const PASTE_NAME = 'your own chatbot'
 

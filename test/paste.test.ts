@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { backend } from '../src/lib/backend'
+import { askHealed } from '../src/lib/heal'
+import { forgetOwn, ownFor, PASTE, setOwn } from '../src/lib/own'
 import { forEyes, goOn, joinPasted, pasteJob, pastePrompt, readPasted } from '../src/lib/paste'
 import { picturesPdf, sizeOf } from '../src/lib/picpdf'
 import { readQuiz } from '../src/lib/quiz'
@@ -47,6 +49,16 @@ describe('the own chatbot', () => {
     const job = pasteJob()!; expect(job.ask.mode).toBe('quiz'); expect('model' in job.ask).toBe(false)
     const r = read(json); if (!('text' in r)) throw new Error(); job.done(r)
     expect(await got).toMatchObject({ model: 'your own chatbot', cut: false }); expect(net).not.toHaveBeenCalled(); expect(pasteJob()).toBeUndefined()
+  })
+  it('can be the usual model for all tasks, but is never asked to repair formulas', async () => {
+    const mem = new Map<string, string>(); vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k) })
+    try {
+      setOwn(o => ({ ...o, use: { writes: PASTE } })); expect(ownFor('quiz')).toBe(PASTE); expect(ownFor('hint')).toBeUndefined(); expect(ownFor('repair')).toBeUndefined(); expect(ownFor('quiz', 'gemini:x')).toBeUndefined()
+      const net = vi.spyOn(globalThis, 'fetch'), got = askHealed(quiz, []), r = read(json.replace('Divide.', 'So $\\\\frac{1}{$.')); if (!('text' in r)) throw new Error()
+      expect(pasteJob()).toBeDefined(); pasteJob()!.done(r)
+      // The repair goes to the usual models. Nobody is signed in here, so the text stays as it is.
+      expect((await got).text).toBe(r.text); expect(pasteJob()).toBeUndefined(); expect(net).not.toHaveBeenCalled()
+    } finally { forgetOwn(); vi.unstubAllGlobals() }
   })
   it('several tasks wait for each other, and stopping one says so', async () => {
     const a = backend.ai({ ...quiz, title: 'A', model: 'paste' }, []), b = backend.ai({ ...quiz, title: 'B', model: 'paste' }, [])

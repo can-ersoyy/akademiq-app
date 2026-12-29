@@ -1,6 +1,7 @@
 import { backend } from './backend'
 import * as db from './db'
 import { askHealed } from './heal'
+import { ownFor, PASTE } from './own'
 import { leftOf, quota } from './quota'
 import { orderOf, readQuiz } from './quiz'
 import { syncSoon } from './sync'
@@ -113,6 +114,8 @@ async function make(course: CourseRec, topic: Topic, lesson: LessonRec, part: Pa
 export async function openPart(course: CourseRec, topic: Topic, lesson: LessonRec, part: Part) { if (!(await db.get('steps', stepsId(course.id, topic.id, part.n)))) await makeSteps(course, topic, lesson, part) }
 /** Prepares a part in the background, unless requests are running out. Nobody is told if it does not work: it is made when it is opened. */
 export function prepare(course: CourseRec, topic: Topic, lesson: LessonRec, part: Part, model?: string) {
+  // Nobody carries over a prompt that they did not ask for.
+  if (model === PASTE || ownFor('steps', model) === PASTE) return
   const q = quota(), left = q && leftOf(q.writes), id = stepsId(course.id, topic.id, part.n)
   if (!backend.signedIn() || !navigator.onLine || (left !== null && left < 8)) return
   void db.get('steps', id).then(r => { if (!r) void makeSteps(course, topic, lesson, part, model) })

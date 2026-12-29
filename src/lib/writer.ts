@@ -243,6 +243,8 @@ async function failed(e: unknown, courseId: string, unit: { id: string; last?: b
   if (e instanceof Stopped) return true
   const api = e instanceof ApiError ? e : null, why = api?.message ?? ''
   if (['nokey', 'blocked', 'signin', 'ownkey', 'owncredit', 'ollama', 'novision'].includes(why) || (why === 'model' && !unit.chosen)) { await giveUp(); set({ note: why }); return false }
+  // Whoever closes the window of the own chatbot pauses the course. Otherwise it would open again a minute later.
+  if (why === 'pasteclosed' && !unit.chosen) { await giveUp(); set({ note: why }); return false }
   if (why === 'daily') { await pause(Math.max(15_000, (api!.retryAt || Date.now() + MIN) - Date.now()), 'Today’s limit is reached'); return true }
   // Waiting would not help: the person hears at once that this model does not work now, and can pick another.
   if (unit.chosen && api && (api.status >= 500 || why === 'model')) { await count(courseId, unit.id, true); return true }

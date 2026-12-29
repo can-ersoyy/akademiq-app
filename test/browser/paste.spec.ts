@@ -115,3 +115,16 @@ for (const phone of [false, true]) test(`the window closes${phone ? ', on a phon
   // A topic that is written in rounds does not open the window again by itself.
   await page.goto('/#/c/c/t/t2'); await page.getByRole('button', { name: 'Length and focus' }).click(); await start(); await x.click(); await expect(page.getByRole('dialog')).toHaveCount(0); await page.waitForTimeout(1500); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page.getByText('You can try again')).toBeVisible()
 })
+
+test('as the usual model, it does everything that an API model would', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 })
+  const asked = await open(page, '/#/settings'), d = box(page)
+  await page.getByLabel(/^Writing courses/).selectOption('paste'); await page.getByLabel(/^Questions and checks/).selectOption('paste'); await page.getByLabel(/^Writing courses/).scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'settings')
+  // The ordinary buttons now open the window.
+  await page.goto('/#/c/c/t/t1'); await page.getByLabel('Type').selectOption('short'); await page.getByRole('button', { name: 'Make quiz' }).click()
+  await d.getByLabel('Answer of the chatbot').fill(block({ questions: [{ type: 'NUMBER', question: 'What is the slope of $3x$?', options: [], answer: ['3'], why: 'It is the factor.' }] })); await expect(page).toHaveURL(/\/quiz\//); await expect(d).toHaveCount(0)
+  await page.goto('/#/c/c/t/t2'); await page.getByRole('button', { name: 'Write this topic' }).click(); await expect(d.getByText(/planning its parts/)).toBeVisible()
+  // Closing it pauses the writing, and going on asks again.
+  await d.getByRole('button', { name: 'Close', exact: true }).click(); await page.waitForTimeout(1500); await expect(d).toHaveCount(0)
+  await page.goto('/#/c/c'); await page.getByRole('button', { name: 'Continue' }).first().click(); await expect(d.getByText(/planning its parts/)).toBeVisible(); expect(asked).toEqual([])
+})

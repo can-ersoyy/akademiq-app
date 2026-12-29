@@ -7,7 +7,7 @@ const own = vi.hoisted(() => ({ id: undefined as string | undefined }))
 const next = () => { const x = answers.shift() ?? ''; if (x instanceof Error) throw x; return typeof x === 'string' ? { text: x, model: 'm', cut: false } : x }
 vi.mock('../src/lib/backend', () => ({ backend: { ai: async (a: object) => { asked.push(a); return next() } } }))
 vi.mock('../src/lib/local', () => ({ askLocal: async (system: string, user: string) => { asked.push({ system, user }); return next() } }))
-vi.mock('../src/lib/own', () => ({ ownFor: () => own.id }))
+vi.mock('../src/lib/own', () => ({ ownFor: () => own.id, PASTE: 'paste' }))
 vi.mock('../src/lib/sync', () => ({ syncSoon: vi.fn() }))
 import * as db from '../src/lib/db'
 import { askHealed, askLocalHealed, healCourse, healTexts, readRepairs, TRIES, wrongParts } from '../src/lib/heal'

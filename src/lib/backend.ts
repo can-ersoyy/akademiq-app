@@ -116,8 +116,8 @@ export const backend = {
   async removeFile(sha: string) { await call(`files/${sha}`, { method: 'DELETE' }) },
   async ai(ask: object, images: string[]): Promise<any> {
     const { model, ...rest } = ask as Ask
-    if (model === PASTE) return askPaste(rest as Ask, images)
-    const own = ownFor(rest.mode, model)
+    const own = model === PASTE ? PASTE : ownFor(rest.mode, model)
+    if (own === PASTE) return askPaste(rest as Ask, images)
     if (own?.startsWith('ollama:')) { const done = stayAwake(); try { return await askOllama(own.slice(7), rest as Ask, images) } finally { done() } }
     if (!token) throw new ApiError('signin', 401)
     const line = watched(), done = stayAwake()

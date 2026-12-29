@@ -10,6 +10,8 @@ export const PROVIDERS = {
   openai: { name: 'OpenAI', where: 'platform.openai.com', url: 'https://platform.openai.com/api-keys' },
   anthropic: { name: 'Claude (Anthropic)', where: 'platform.claude.com', url: 'https://platform.claude.com/settings/keys' },
 } as const
+/** The chatbot of the person in another app, by copy and paste (see paste.ts). It can be chosen like every other model. */
+export const PASTE = 'paste'
 export type Provider = keyof typeof PROVIDERS
 export interface OwnModel { id: string; name: string; /** Ollama only: it can see pictures. */ sees?: boolean }
 export type Job = 'writes' | 'checks'
@@ -29,7 +31,7 @@ export const onOwn = (f: () => void) => { subs.add(f); return () => { subs.delet
 export function setOwn(change: (o: Own) => Own) {
   const o = change(own()), ids = new Set(modelsOf(o).map(m => m.id))
   // Whatever is no longer there cannot do anything either.
-  now = { ...o, use: Object.fromEntries(Object.entries(o.use).filter(([, m]) => m && ids.has(m))) }
+  now = { ...o, use: Object.fromEntries(Object.entries(o.use).filter(([, m]) => m && (m === PASTE || ids.has(m)))) }
   try { localStorage.setItem(at || place(), JSON.stringify(now)) } catch { /* it then lasts until the app is closed */ }
   subs.forEach(f => f())
 }
@@ -39,8 +41,10 @@ export const jobOf = (mode: Mode): Job => (WRITING.has(mode) ? 'writes' : 'check
 /** The own model for a task. undefined: a free one. A model that was picked for this one request goes first, as "own:…". */
 export function ownFor(mode: Mode, picked?: string): string | undefined {
   const id = picked ? (picked.startsWith('own:') ? picked.slice(4) : undefined) : own().use[jobOf(mode)]
+  // Broken formulas are a matter of the app, so nobody is asked to carry them over. A chatbot cannot be given a part of a video either.
+  if (id === PASTE && (mode === 'repair' || mode === 'watch')) return undefined
   // Only Gemini can watch videos.
   return id && (mode !== 'watch' || id.startsWith('gemini:')) ? id : undefined
 }
 export const keyOf = (id: string) => own().keys[id.slice(0, id.indexOf(':')) as Provider]?.key ?? ''
-export const nameOfOwn = (id: string) => { const m = modelsOf(own()).find(m => m.id === id); return m ? `${m.name}${id.startsWith('ollama:') ? ' (Ollama)' : ''}` : id.slice(id.indexOf(':') + 1) }
+export const nameOfOwn = (id: string) => { if (id === PASTE) return 'my own chatbot (copy and paste)'; const m = modelsOf(own()).find(m => m.id === id); return m ? `${m.name}${id.startsWith('ollama:') ? ' (Ollama)' : ''}` : id.slice(id.indexOf(':') + 1) }

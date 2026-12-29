@@ -1,11 +1,11 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { leftOf, onQuota, quota, quotaText, type Count, type Kind } from '../lib/quota'
-import { onOwn, own } from '../lib/own'
+import { onOwn, own, PASTE } from '../lib/own'
 import { Dialog, Icon, Meter } from './kit'
 
 export const useQuota = () => useSyncExternalStore(onQuota, quota)
 /** "32 left today", for use inside a sentence or button. */
-export function Left({ kind = 'checks', before = '', after = '' }: { kind?: Kind; before?: string; after?: string }) { const q = useQuota(), mine = useSyncExternalStore(onOwn, own).use[kind]; return mine ? <>{before}not counted, with your {mine.startsWith('ollama:') ? 'Ollama' : 'own key'}{after}</> : q ? <>{before}{quotaText(q[kind])}{after}</> : null }
+export function Left({ kind = 'checks', before = '', after = '' }: { kind?: Kind; before?: string; after?: string }) { const q = useQuota(), mine = useSyncExternalStore(onOwn, own).use[kind]; return mine ? <>{before}not counted, with your {mine === PASTE ? 'own chatbot' : mine.startsWith('ollama:') ? 'Ollama' : 'own key'}{after}</> : q ? <>{before}{quotaText(q[kind])}{after}</> : null }
 
 const shareOf = (c: Count) => (c.limit === null ? 1 : c.limit > 0 ? Math.min(1, leftOf(c)! / c.limit) : 0)
 /** What is left, as a ring that empties. Without a limit it only frames what is inside. */

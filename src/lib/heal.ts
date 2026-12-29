@@ -1,7 +1,7 @@
 import { backend } from './backend'
 import * as db from './db'
 import { askLocal } from './local'
-import { ownFor } from './own'
+import { ownFor, PASTE } from './own'
 import { coverage } from './parse'
 import { brokenMaths, mathsIn } from './passage'
 import { syncSoon } from './sync'
@@ -103,7 +103,7 @@ export function readRepairs(answer: string, count: number, cut: boolean): (strin
 /** The repair is done by whoever wrote the answer: what stays on the own computer or goes to an own key still does. */
 const byCloud = (ask: Ask) => async (wrong: Wrong[]) => {
   const own = ownFor(ask.mode, ask.model)
-  const r = await backend.ai({ mode: 'repair', lang: ask.lang, title: ask.title.slice(0, 300), labels: [], context: wrongList(wrong), ...(own ? { model: `own:${own}` } : {}) } satisfies Ask, [])
+  const r = await backend.ai({ mode: 'repair', lang: ask.lang, title: ask.title.slice(0, 300), labels: [], context: wrongList(wrong), ...(own && own !== PASTE ? { model: `own:${own}` } : {}) } satisfies Ask, [])
   return readRepairs(String(r.text ?? ''), wrong.length, !!r.cut)
 }
 type Checked = { summary?: unknown; good?: unknown; wrong?: unknown }
