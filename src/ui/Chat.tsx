@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { backend } from '../lib/backend'
 import { addNote, askTutor, chatsOf, chatState, closeChat, deleteChat, dropQuote, forgetNote, MODES, onChat, openChat, remember, seen, setMode, type Mode } from '../lib/chat'
 import * as db from '../lib/db'
-import { localState, MODELS, onLocal, route as routeOf, type By } from '../lib/local'
+import { localState, onLocal, route as routeOf, type By } from '../lib/local'
+import { PASTE } from '../lib/paste'
 import { canListen, listen, shutUp, speak, speechLang, type Mic as Listener } from '../lib/voice'
 import { chooseSpeech, speechChoice, speechReady, speechState, onSpeech, transcribe, turnOnSpeech, SPEECH } from '../lib/speech'
 import { record, type Saying } from '../lib/mic'
@@ -16,7 +17,7 @@ import { Left, useQuota } from './Quota'
 import { Content } from './Reader'
 import { Explain } from './Explain'
 import { answerLang } from '../lib/translate'
-import { modelName } from './Which'
+import { howOfPick, modelName, ModelSelect } from './Which'
 import { Button, Check, DIALOG, Icon, IconButton } from './kit'
 import { Resizable } from './Resizable'
 import { AkaMark } from './AkaMark'
@@ -72,7 +73,14 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   const s = useSyncExternalStore(onChat, chatState), here = useSyncExternalStore(onLocal, localState), sp = useSyncExternalStore(onSpeech, speechState)
   const d = useLive(async () => ({ chats: await chatsOf(courseId), notes: await db.get('notes', courseId), course: await db.get('course', courseId) }), ['chat', 'notes', 'course'], [courseId])
   const [id, setId] = useState(''), [text, setText] = useState(''), [screen, setScreen] = useState(() => localStorage.getItem('akademiq-aka-screen') !== 'off'), [side, setSide] = useState<'' | 'memory'>('')
-  const [by, setBy] = useState<By>(() => (routeOf() === 'device' ? 'device' : 'cloud')), who: By = here.size ? by : 'cloud'
+  const signedIn = backend.signedIn()
+  const [model, setModel] = useState<string>(() => {
+    if (routeOf() === 'device' && here.size) return 'device'
+    if (signedIn) return ''
+    return here.size ? 'device' : PASTE
+  })
+  const effectiveModel = model === 'device' && !here.size ? (signedIn ? '' : PASTE) : (!signedIn && (!model || (!model.startsWith('own:ollama:') && model !== PASTE && model !== 'device')) ? (here.size ? 'device' : PASTE) : model)
+  const how = howOfPick(effectiveModel), who: By = how.by
   const [voice, setVoice] = useState(() => localStorage.getItem('akademiq-aka-voice') === 'on')
   const [listener, setListener] = useState<Listener | null>(null), [hearing, setHearing] = useState(false), [micNote, setMicNote] = useState('')
   const spoken = useRef(new Set<string>()), talking = useRef<Saying | null>(null), [writing, setWriting] = useState(false)
@@ -96,7 +104,7 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   useEffect(() => () => { setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('.aka-button,.aka')?.focus({ preventScroll: true }) }) }, [])
   // The keyboard of a phone covers what is at the bottom, so the chat stays above it.
   useEffect(() => { const v = visualViewport; if (!v) return; const fit = () => { box.current?.style.setProperty('--keys', `${Math.max(0, innerHeight - v.height - v.offsetTop)}px`) }; fit(); v.addEventListener('resize', fit); v.addEventListener('scroll', fit); return () => { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit) } }, [])
-  const ask = (t: string) => { if (busy || !id || !t.trim()) return; setText(''); setMicNote(''); void askTutor({ courseId, chatId: id, text: t.trim(), quote: s.quote, spot, screen, by: who }) }
+  const ask = (t: string) => { if (busy || !id || !t.trim()) return; setText(''); setMicNote(''); void askTutor({ courseId, chatId: id, text: t.trim(), quote: s.quote, spot, screen, by: how.by, model: how.model }) }
   // Speaking and hearing. What the browser hears stays there; what Whisper hears never leaves the device at all.
   const lang = speechLang(answerLang(d?.course)), onDevice = speechChoice() === 'device'
   const stopHearing = () => { listener?.stop(); talking.current?.cancel(); talking.current = null; setListener(null); setHearing(false) }
@@ -129,11 +137,12 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
     spoken.current.add(last.id); speak(last.text, lang)
   }, [voice, last?.id])
   useEffect(() => { if (!voice) shutUp() }, [voice])
-  // The requests of the day are used up. They come back at midnight, UTC. The AI on this device is not counted.
-  const q = useQuota(), today = new Date().toISOString().slice(0, 10), out = who === 'cloud' && ((s.error?.courseId === courseId && (s.error.until ?? 0) > Date.now()) || (!!q && q.day === today && leftOf(q.checks) === 0))
+  // The requests of the day are used up. They come back at midnight, UTC. The AI on this device, own keys/Ollama, and copy-paste are not counted.
+  const q = useQuota(), today = new Date().toISOString().slice(0, 10), freeOrOwn = who === 'device' || how.model === PASTE || !!how.model?.startsWith('own:')
+  const out = !freeOrOwn && ((s.error?.courseId === courseId && (s.error.until ?? 0) > Date.now()) || (!!q && q.day === today && leftOf(q.checks) === 0))
   // An answer needs a moment from the database to the screen. Only a question that stays without one can be asked again.
   useEffect(() => { if (!open) return; const t = setTimeout(() => setStuck(open), 900); return () => clearTimeout(t) }, [open])
-  const can = backend.signedIn() || who === 'device', phone = innerWidth <= 600
+  const can = signedIn || who === 'device' || how.model === PASTE || !!how.model?.startsWith('own:ollama:'), phone = innerWidth <= 600
   return <Resizable as="aside" ref={box} min={{ width: 320, height: 420 }} place={right} handle=".aka-panel > header" remember="akademiq-aka-size" className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
     <header {...(phone ? swipe : { title: 'Drag to move' })}><b className="aka-name"><AkaMark size={30} />aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
       {!side && messages.length > 0 && <IconButton label="New chat" icon="plus" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }} />}
@@ -145,7 +154,7 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
         {messages.map((m, i) => <Message key={m.id} m={m} courseId={courseId} chatId={id} index={i} />)}
         {busy && <p className="aka-wait" role="status">{here.state === 'loading' && who === 'device' ? 'Starting the AI on this device' : 'aka is thinking'}<i /><i /><i /></p>}
         {error && <p className="bad" role="alert">{error}</p>}
-        {open && !out && (error || stuck === open) && <Button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: who })}>Try again</Button>}
+        {open && !out && (error || stuck === open) && <Button onClick={() => void askTutor({ courseId, chatId: id, spot, screen, by: how.by, model: how.model })}>Try again</Button>}
       </div>
       <footer>
         <div className="aka-modes" role="radiogroup" aria-label="How aka helps">{(Object.keys(MODES) as Mode[]).map(m => <Button key={m} role="radio" aria-checked={mode === m} title={MODES[m].about} onClick={() => void setMode(courseId, m)}>{MODES[m].name}</Button>)}</div>
@@ -160,10 +169,10 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
         {micNote && <p className="bad" role="alert">{micNote}</p>}
         {onDevice && sp.state === 'loading' && <p className="fine" role="status">Getting Whisper tiny: {sp.of ? `${sp.got} of ${sp.of} MB` : Math.round(sp.progress * 100) + ' %'}. Keep this page open.</p>}
         <div className="aka-set"><button className="aka-eye" aria-pressed={screen} title={screen ? 'aka sees the text, page and handwriting on your screen when you ask' : 'aka does not see your screen'} onClick={() => { setScreen(!screen); try { localStorage.setItem('akademiq-aka-screen', screen ? 'off' : 'on') } catch { /* private mode */ } }}><Icon name={screen ? 'eye' : 'eyeoff'} size={18} />{screen ? 'Sees your screen' : 'Screen is off'}</button>
-          {here.size && <select aria-label="Which AI answers" value={by} onChange={e => setBy(e.target.value as By)}><option value="cloud">Cloud</option><option value="device">This device ({MODELS[here.size].name})</option></select>}
+          <ModelSelect value={effectiveModel} onChange={setModel} kind="checks" showNote={false} />
           {(canListen() || sp.size) && <select aria-label="Where the voice comes from" value={speechChoice()} onChange={e => { const c = e.target.value as 'browser' | 'device'; chooseSpeech(c); if (c === 'device' && !speechReady()) void turnOnSpeech() }}><option value="browser">Voice: browser</option><option value="device">{sp.size ? 'Voice: on this device (Whisper)' : `Voice: this device (${SPEECH.tiny.mb} MB)`}</option></select>}
           <button className="aka-eye" aria-pressed={voice} title={voice ? 'aka reads the answers out loud' : 'aka stays silent'} onClick={() => setVoice(!voice)}><Icon name={voice ? 'sound' : 'soundoff'} size={18} />{voice ? 'Reads out loud' : 'Silent'}</button>
-          <span className="fine">{who === 'cloud' ? <Left /> : 'Knows less, cannot see images'}</span></div>
+          <span className="fine">{who === 'device' ? 'Knows less, cannot see images' : how.model === PASTE ? 'Copy and paste' : how.model?.startsWith('own:') ? 'Your own model' : <Left />}</span></div>
       </footer></>}
   </Resizable>
 }

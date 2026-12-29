@@ -46,7 +46,7 @@ export const chatsOf = async (courseId: string) => (await db.list('chat', course
 const append = async (id: string, courseId: string, m: ChatMessage) => { await db.update('chat', id, c => ({ ...(c ?? { id, courseId, messages: [] }), messages: [...(c?.messages ?? []), m], at: m.at })); syncSoon() }
 
 /** Asks the tutor. Without a text it tries the last question again. */
-export async function askTutor(o: { courseId: string; chatId: string; text?: string; quote?: string; spot: Spot; screen: boolean; by: By }): Promise<void> {
+export async function askTutor(o: { courseId: string; chatId: string; text?: string; quote?: string; spot: Spot; screen: boolean; by: By; model?: string }): Promise<void> {
   const { courseId, chatId } = o
   if (now.busy.includes(courseId)) return
   set({ busy: [...now.busy, courseId], error: null, quote: '' })
@@ -61,7 +61,7 @@ export async function askTutor(o: { courseId: string; chatId: string; text?: str
       const r = await askLocalHealed(`You are aka, a friendly helper for the university course "${course.title}". Answer the question of the student in ${languageName(lang)} in at most 6 short sentences.${SMALL[notes?.mode ?? 'direct']} If you are not sure, say so. Write formulas in LaTeX between $ signs. No heading.\n\n${k.brief}`, `${before.slice(-2).map(m => `${m.role === 'user' ? 'Student' : 'You'}: ${m.text.slice(0, 300)}`).join('\n')}\nStudent: ${question.slice(0, 1200)}`, 500, undefined, 0)
       answer = r.text; model = r.model; near = true
     } else {
-      const r = await askHealed({ mode: 'chat', lang, title: course.title, context: k.context, question, style: notes?.mode ?? 'direct', memory: !notes?.off, labels: k.labels }, k.images)
+      const r = await askHealed({ mode: 'chat', lang, title: course.title, context: k.context, question, style: notes?.mode ?? 'direct', memory: !notes?.off, labels: k.labels, ...(o.model ? { model: o.model } : {}) }, k.images)
       answer = String(r.text); model = String(r.model)
     } })
     const a = readAnswer(answer)

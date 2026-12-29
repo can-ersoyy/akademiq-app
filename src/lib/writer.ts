@@ -299,18 +299,18 @@ async function translateNext(account: string): Promise<boolean | number | null> 
   for (const course of await db.list('course')) {
     const w = course.deleted ? undefined : await waiting(course.id)
     if (!w) continue
-    const [lang, by] = w, giveUp = () => queue(course.id, lang, null)
+    const [lang, by, model] = w, giveUp = () => queue(course.id, lang, null)
     // After a crash the model is turned off, so this does not close the app again and again.
     if (by === 'device' && !hasLocal()) { await giveUp(); set({ note: 'nomodel' }); return true }
     const later = await laterOf(course.id), unit = await nextBatch(course, lang, await failsOf(course.id), id => !!untilOf(course.id, id, later))
     if (!unit) { await giveUp(); return true }
     if (unit === 'waiting') { soonest = Math.min(soonest ?? Infinity, ...[resting.get('translate')?.until ?? 0, ...Object.values(later).map(l => l.until), ...[...dropped.values()].map(d => d.until)].filter(t => t > Date.now()), Date.now() + 30 * MIN); continue }
     set({ courseId: course.id, label: unit.label, until: 0, note: '' })
-    try { await unit.run(by); await worked(course.id, unit.id); syncSoon(); return true } catch (e) { return failed(e, course.id, unit, account, giveUp) }
+    try { await unit.run(by, model); await worked(course.id, unit.id); syncSoon(); return true } catch (e) { return failed(e, course.id, unit, account, giveUp) }
   }
   return soonest
 }
-export async function startTranslating(courseId: string, lang: Lang, by: By) { await queue(courseId, lang, by); poke(); go() }
+export async function startTranslating(courseId: string, lang: Lang, by: By, model?: string) { await queue(courseId, lang, by, model); poke(); go() }
 export async function pauseTranslating(courseId: string, lang: Lang) { await queue(courseId, lang, null); poke() }
 async function pause(ms: number, note: string) {
   if (pokes !== seen) return

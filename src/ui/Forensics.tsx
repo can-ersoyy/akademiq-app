@@ -1,17 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { backend } from '../lib/backend'
 import { aiError } from '../lib/check'
 import * as db from '../lib/db'
 import { analyse, makeBoss, pastExams, radar, reportOf, sigOf, STYLES, type Report } from '../lib/forensics'
-import { localState, route, type By } from '../lib/local'
+import { localState, onLocal, route, type By } from '../lib/local'
 import { ownFor } from '../lib/own'
+import { PASTE } from '../lib/paste'
 import type { Shown } from '../lib/translate'
 import type { CourseRec, ExamStyle, FileRec, Fingerprint, PlanRec, TopicRef } from '../lib/types'
 import { Icon, Rich } from './bits'
 import { useLive } from './hooks'
 import { useOwn } from './OwnAi'
 import { Left } from './Quota'
-import { modelName, Which } from './Which'
+import { howOfPick, modelName, ModelSelect } from './Which'
 import './forensics.css'
 
 const ERRORS: Record<string, string> = {
@@ -62,25 +63,31 @@ function Numbers({ course, report }: { course: CourseRec; report: Report }) {
 const Names = ({ topics, courseId }: { topics: TopicRef[]; courseId: string }) => <>{topics.map((t, i) => <span key={i}>{i > 0 && ' + '}{t.id ? <a href={`#/c/${courseId}/t/${encodeURIComponent(t.id)}`}>{t.title}</a> : t.title}</span>)}</>
 
 function Print({ course, files, report }: { course: CourseRec; files: FileRec[]; report: Report }) {
-  const [busy, setBusy] = useState<'' | 'read' | 'boss'>(''), [step, setStep] = useState(''), [error, setError] = useState(''), [ask, setAsk] = useState<'' | 'read' | 'boss'>(''), [made, setMade] = useState('')
+  const [busy, setBusy] = useState<'' | 'read' | 'boss'>(''), [step, setStep] = useState(''), [error, setError] = useState(''), [made, setMade] = useState('')
+  const here = useSyncExternalStore(onLocal, localState)
   useOwn()
-  const own = ownFor('fingerprint'), canAsk = backend.signedIn() || !!localState().size || !!own?.startsWith('ollama:')
+  const own = ownFor('fingerprint'), signedIn = backend.signedIn()
+  const [model, setModel] = useState<string>(() => {
+    if (route('forensics') === 'device' && here.size) return 'device'
+    if (own) return `own:${own}`
+    return signedIn ? '' : here.size ? 'device' : PASTE
+  })
+  const free = model === PASTE || model.startsWith('own:') || model === 'device'
   const print = course.fingerprint, fresh = print?.sig === sigOf(files), titles = new Map(report.topics.map(t => [t.id, t.title])), likely = radar(report, print)
   const named = (l: TopicRef[]) => l.map(t => (t.id ? { id: titles.has(t.id) ? t.id : undefined, title: titles.get(t.id) ?? t.title } : t))
-  const run = async (what: 'read' | 'boss', by?: By, model?: string) => {
-    const who = by ?? route('forensics')
-    if (who === 'ask') { setAsk(what); return }
-    setAsk(''); setBusy(what); setError(''); setStep(''); setMade('')
-    try { if (what === 'read') await analyse(course, who, model); else setMade(await makeBoss(course, who, setStep, model)) } catch (e) { console.warn('akademiq forensics', e); setError(say(e)) }
+  const run = async (what: 'read' | 'boss', by?: By, m?: string) => {
+    const how = by ? { by, ...(m ? { model: m } : {}) } : howOfPick(model)
+    setBusy(what); setError(''); setStep(''); setMade('')
+    try { if (what === 'read') await analyse(course, how.by, how.model); else setMade(await makeBoss(course, how.by, setStep, how.model)) } catch (e) { console.warn('akademiq forensics', e); setError(say(e)) }
     setBusy('')
   }
   const combos = [...(print?.combos ?? []).map(c => ({ topics: named(c.topics), text: c.text })), ...report.pairs.filter(p => !print?.combos.some(c => [p.a, p.b].every(id => c.topics.some(t => t.id === id)))).map(p => ({ topics: named([{ id: p.a, title: '' }, { id: p.b, title: '' }]), text: p.problems ? `Together in ${some(p.problems, 'problem')}.` : `Both in ${p.exams} of ${report.exams.length} exams, in separate problems.` }))]
   return <>
     <section className="part"><h2>Boss exam</h2><p className="fine">AI writes a new exam with solutions, with the usual number of problems and points, the weight of the topics, the style and the traps of the past exams. It can contain mistakes.</p>
-      {course.archived ? <p className="fine">Bring the course back from the archive to use this.</p> : !canAsk ? <p>Sign in to let AI write it. The numbers on this page work without an account.</p> : <>
-        {ask === 'boss' && <Which device="Works without the internet. Writes up to 4 simpler problems." kind="writes" onPick={(by, model) => void run('boss', by, model)} />}
+      {course.archived ? <p className="fine">Bring the course back from the archive to use this.</p> : <>
+        <ModelSelect value={model} onChange={setModel} kind="writes" />
         <div className="row"><button className="main" disabled={!!busy} onClick={() => void run('boss')}><Icon name="spark" size={18} />{busy === 'boss' ? step || 'Getting ready' : 'Write a boss exam'}</button></div>
-        <p className="fine" role="status">{busy === 'boss' ? 'This can take a few minutes. Stay on this page.' : <>Uses {fresh ? 'one AI request' : 'two AI requests, because the past exams are read first'}{!own && <Left kind="writes" before=", " />}.</>}</p></>}
+        <p className="fine" role="status">{busy === 'boss' ? 'This can take a few minutes. Stay on this page.' : free ? '' : <>Uses {fresh ? 'one AI request' : 'two AI requests, because the past exams are read first'}{!own && <Left kind="writes" before=", " />}.</>}</p></>}
       {made && <p className="note" role="status"><span>The boss exam is ready.</span><a href={`#/c/${course.id}/p/${made}/1`}>Open it</a></p>}
       {error && <p className="bad" role="alert">{error}</p>}
     </section>
@@ -99,11 +106,10 @@ function Print({ course, files, report }: { course: CourseRec; files: FileRec[];
         {print.phrases.length > 0 && <><h3>Wordings that come back</h3>{print.phrases.map((p, i) => <blockquote key={i}><Rich text={p} inline /></blockquote>)}</>}
         <p className="fine">Written by AI ({modelName(print.model)}) from {some(print.exams, 'exam')} on {new Date(print.at).toLocaleDateString()}. It can contain mistakes.</p>
       </> : <p className="fine">AI can read the problems and describe how they are built, which traps come back and which wordings to know.</p>}
-      {!course.archived && canAsk && <>
-        {ask === 'read' && <Which device="Works without the internet. Reads less of the exams and says less." kind="writes" onPick={(by, model) => void run('read', by, model)} />}
+      {!course.archived && <>
+        <ModelSelect value={model} onChange={setModel} kind="writes" />
         <div className="row"><button disabled={!!busy} onClick={() => void run('read')}>{busy === 'read' ? 'Reading the exams' : print ? 'Read the exams again' : 'Let AI read the exams'}</button></div>
-        <p className="fine" role="status">{busy === 'read' ? 'This can take a minute or two.' : <>Uses one AI request{!own && <Left kind="writes" before=", " />}. The result is kept.</>}</p></>}
-      {!canAsk && !print && <p>Sign in to let AI read them.</p>}
+        <p className="fine" role="status">{busy === 'read' ? 'This can take a minute or two.' : free ? 'The result is kept.' : <>Uses one AI request{!own && <Left kind="writes" before=", " />}. The result is kept.</>}</p></>}
     </section>
   </>
 }

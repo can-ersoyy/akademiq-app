@@ -148,7 +148,7 @@ export const carryLesson = (now: LessonRec, parts: { rec: LessonRec; fix?: Chang
 export interface LanguageState { lang: Lang; done: number; total: number; /** Being translated on this device right now. */ by?: By; /** Requests still needed in the cloud. */ requests: number }
 export async function languagesOf(course: CourseRec): Promise<{ list: LanguageState[]; fresh: number; total: number }> {
   const [pieces, have, on] = await Promise.all([piecesOf(course), done(course.id), pending(course.id)])
-  return { total: pieces.length, fresh: batches(pieces).length, list: (course.langs ?? []).filter(isLang).map(lang => { const left = pieces.filter(p => have.get(idOf(course.id, lang, p.what))?.sig !== p.sig); return { lang, done: pieces.length - left.length, total: pieces.length, by: on[lang], requests: batches(left).length } }) }
+  return { total: pieces.length, fresh: batches(pieces).length, list: (course.langs ?? []).filter(isLang).map(lang => { const left = pieces.filter(p => have.get(idOf(course.id, lang, p.what))?.sig !== p.sig); return { lang, done: pieces.length - left.length, total: pieces.length, by: on[lang] ? unpack(on[lang]!)[0] : undefined, requests: batches(left).length } }) }
 }
 
 // Showing it ----------------------------------------------------------------------
@@ -192,11 +192,17 @@ export function batches(pieces: Piece[]): Piece[][] {
   return out
 }
 /** Languages that this device is working on. Kept on the device, like the writing of a course. */
-const pending = async (courseId: string) => (await db.meta<Partial<Record<Lang, By>>>(`translate:${courseId}`)) ?? {}
-export const waiting = async (courseId: string) => Object.entries(await pending(courseId))[0] as [Lang, By] | undefined
-export async function queue(courseId: string, lang: Lang, by: By | null) {
+type Queued = By | { by: By; model?: string }
+const unpack = (v: Queued): [By, string | undefined] => (typeof v === 'string' ? [v, undefined] : [v.by, v.model])
+const pending = async (courseId: string) => (await db.meta<Partial<Record<Lang, Queued>>>(`translate:${courseId}`)) ?? {}
+export const waiting = async (courseId: string): Promise<[Lang, By, string | undefined] | undefined> => {
+  const first = Object.entries(await pending(courseId))[0] as [Lang, Queued] | undefined
+  return first && [first[0], ...unpack(first[1])]
+}
+export async function queue(courseId: string, lang: Lang, by: By | null, model?: string) {
   const { [lang]: _, ...rest } = await pending(courseId)
-  await db.setMeta(`translate:${courseId}`, by ? { ...rest, [lang]: by } : rest)
+  const val: Queued | undefined = by ? (model ? { by, model } : by) : undefined
+  await db.setMeta(`translate:${courseId}`, val ? { ...rest, [lang]: val } : rest)
   if (!by) return
   const fails = (await db.meta<Record<string, number>>(`fails:${courseId}`)) ?? {}
   await db.setMeta(`fails:${courseId}`, Object.fromEntries(Object.entries(fails).filter(([k]) => !k.startsWith(`t:${lang}:`))))
@@ -212,11 +218,11 @@ export async function dropLanguage(courseId: string, lang: Lang) {
 }
 
 /** The next texts to translate, for the writer. null: everything is done, or failed three times. waiting: there is more, but not now. */
-export async function nextBatch(course: CourseRec, lang: Lang, fails: Record<string, number>, blocked: (id: string) => boolean = () => false): Promise<{ id: string; label: string; run: (by: By) => Promise<void> } | 'waiting' | null> {
+export async function nextBatch(course: CourseRec, lang: Lang, fails: Record<string, number>, blocked: (id: string) => boolean = () => false): Promise<{ id: string; label: string; run: (by: By, model?: string) => Promise<void> } | 'waiting' | null> {
   const pieces = await piecesOf(course), have = await done(course.id), left = pieces.filter(p => have.get(idOf(course.id, lang, p.what))?.sig !== p.sig), open = left.filter(p => (fails[`t:${lang}:${p.what}`] ?? 0) < 3), todo = open.filter(p => !blocked(`t:${lang}:${p.what}`))
   if (!todo.length) return open.length ? 'waiting' : null
   const first = todo[0], id = `t:${lang}:${first.what}`, some = fails[id] ? [first] : batches(todo)[0]
-  return { id, label: `Translating into ${LANGUAGES[lang]}, ${pieces.length - left.length} of ${pieces.length} texts done`, run: by => translate(course, lang, some, by) }
+  return { id, label: `Translating into ${LANGUAGES[lang]}, ${pieces.length - left.length} of ${pieces.length} texts done`, run: (by, model) => translate(course, lang, some, by, model) }
 }
 /** A long text in pieces that a small model can translate without losing its end. They end after a line or sentence, and never inside of a tag. */
 export function portions(text: string, most = 2400): string[] {
@@ -224,7 +230,7 @@ export function portions(text: string, most = 2400): string[] {
   for (const part of text.match(/(?:<m(\d+)>[\s\S]*?<\/m\1>|(?!\n|[.!?:;]\s)[\s\S])*(?:\n|[.!?:;]\s|$)/g) ?? []) { if (out[out.length - 1] && out[out.length - 1].length + part.length > most) out.push(''); out[out.length - 1] += part }
   return out
 }
-async function translate(course: CourseRec, lang: Lang, pieces: Piece[], by: By) {
+async function translate(course: CourseRec, lang: Lang, pieces: Piece[], by: By, chosenModel?: string) {
   const flat = pieces.flatMap(p => p.texts), guarded = flat.map(guard), out: (string | null)[] = flat.map(() => null)
   let model = ''
   const open = () => out.flatMap((t, i) => (t === null ? [i] : []))
@@ -243,7 +249,7 @@ async function translate(course: CourseRec, lang: Lang, pieces: Piece[], by: By)
     } catch (e) { if (!(e instanceof UseCloud)) throw e; by = 'cloud' }
     if (by === 'cloud') {
       const ask = open(), terms = await glossary(course, lang)
-      const r = await backend.ai({ mode: 'translate', lang, title: course.title, labels: [], context: [...(terms.length ? ['ALREADY TRANSLATED, use the same terms:', ...terms, ''] : []), ...ask.flatMap((i, n) => [`=== ${n + 1} ===`, guarded[i].text])].join('\n') }, [])
+      const r = await backend.ai({ mode: 'translate', lang, title: course.title, labels: [], ...(chosenModel ? { model: chosenModel } : {}), context: [...(terms.length ? ['ALREADY TRANSLATED, use the same terms:', ...terms, ''] : []), ...ask.flatMap((i, n) => [`=== ${n + 1} ===`, guarded[i].text])].join('\n') }, [])
       const got = readNumbered(String(r.text), !!r.cut)
       model = String(r.model); ask.forEach((i, n) => { const t = got.get(n + 1); if (t !== undefined) out[i] = unguard(t, guarded[i].parts, flat[i]) })
     }

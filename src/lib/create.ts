@@ -21,9 +21,9 @@ export const SIZES = { short: 4, normal: 8, deep: 14 } as const
 export interface Room { limit: { courses: number; bytes: number }; used: { courses: number; bytes: number } }
 const notes = (level: Level, text: string) => [`Level: ${level}`, text.trim()].filter(Boolean).join('\n')
 
-export async function suggestTopics(what: string, syllabus: string, level: Level, size: keyof typeof SIZES, lang: 'de' | 'en') {
+export async function suggestTopics(what: string, syllabus: string, level: Level, size: keyof typeof SIZES, lang: 'de' | 'en', model?: string) {
   const context = [`Level: ${level}`, `Number of topics: about ${SIZES[size]}`, ...(syllabus.trim() ? ['', 'SYLLABUS OR NOTES FROM THE STUDENT:', syllabus.trim().slice(0, 30_000)] : [])].join('\n')
-  const r = readOutline((await backend.ai({ mode: 'outline', base: 'web', lang, title: what.trim() || 'See the syllabus', context, labels: [] }, [])).text)
+  const r = readOutline((await backend.ai({ mode: 'outline', base: 'web', lang, title: what.trim() || 'See the syllabus', context, labels: [], ...(model ? { model } : {}) }, [])).text)
   if (!r.topics.length) throw new Error('no topics')
   return { title: r.title || what.trim(), topics: r.topics }
 }
@@ -33,14 +33,14 @@ export const suggestHere = (what: string, syllabus: string, level: Level, size: 
 
 export interface PaperFile { name: string; blob: Blob; doc: DocText; /** Set for the notes of a video. */ mime?: string; /** Names the source, so that the same one is not added twice. */ key?: string }
 export const sourceId = async (courseId: string, key: string) => 'f' + (await shortId(`${courseId}|${key}`))
-export async function suggestForPapers(papers: PaperFile[], level: Level, lang: 'de' | 'en') {
+export async function suggestForPapers(papers: PaperFile[], level: Level, lang: 'de' | 'en', model?: string) {
   const room = Math.floor(100_000 / papers.length), lines = [`Level: ${level}`]
   papers.forEach((p, i) => {
     let text = p.doc.lines.filter(l => l.page <= 2).map(l => l.text).join('\n').slice(0, 9000)
     for (let n = 3; n <= p.doc.pages; n++) text += `\n[page ${n}] ` + p.doc.lines.filter(l => l.page === n && (l.font !== p.doc.bodyFont || l.size > p.doc.bodySize * 1.08) && /[A-Za-zÄÖÜäöü]{3}/.test(l.text) && l.text.length < 120).slice(0, 8).map(l => l.text).join(' / ')
     lines.push('', `${p.mime === VIDEO ? 'VIDEO, SOURCE' : 'PAPER'} ${i + 1}: "${p.name}", ${p.doc.pages} pages`, text.slice(0, room))
   })
-  const r = readOutline((await backend.ai({ mode: 'outline', base: papers.some(p => p.mime === VIDEO) ? 'video' : 'paper', lang, title: papers.map(p => p.name).join('; ').slice(0, 280), context: lines.join('\n'), labels: [] }, [])).text, papers.map(p => p.doc))
+  const r = readOutline((await backend.ai({ mode: 'outline', base: papers.some(p => p.mime === VIDEO) ? 'video' : 'paper', lang, title: papers.map(p => p.name).join('; ').slice(0, 280), context: lines.join('\n'), labels: [], ...(model ? { model } : {}) }, [])).text, papers.map(p => p.doc))
   if (!r.topics.some(t => t.pages.length)) throw new Error('no topics')
   return { title: r.title || papers[0].name, topics: r.topics }
 }
@@ -85,9 +85,9 @@ export async function addSources(course: CourseRec, sources: { name: string; blo
 }
 
 /** Topics for a course that has only websites. They are written with these sites at hand. */
-export function suggestForSites(sites: { title: string; text: string }[], level: Level, lang: 'de' | 'en') {
+export function suggestForSites(sites: { title: string; text: string }[], level: Level, lang: 'de' | 'en', model?: string) {
   const room = Math.floor(30_000 / sites.length)
-  return suggestTopics(sites.map(s => s.title).join('; ').slice(0, 280), sites.map(s => `WEBSITE "${s.title}":\n${s.text}`.slice(0, room)).join('\n\n'), level, 'normal', lang)
+  return suggestTopics(sites.map(s => s.title).join('; ').slice(0, 280), sites.map(s => `WEBSITE "${s.title}":\n${s.text}`.slice(0, room)).join('\n\n'), level, 'normal', lang, model)
 }
 /** Websites that AI reads from now on when it writes for this course. Returns how many had no room. */
 export async function addSites(courseId: string, sites: Site[]): Promise<number> {
@@ -97,7 +97,7 @@ export async function addSites(courseId: string, sites: Site[]): Promise<number>
   return left
 }
 
-export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; topics: DraftTopic[]; files: { name: string; blob: Blob; mime?: string; key?: string }[]; exercises?: Exercises; depth?: CourseRec['depth']; web?: boolean; sites?: CourseRec['sites'] }
+export interface NewCourseSpec { title: string; lang: 'de' | 'en'; level: Level; notes?: string; from: NonNullable<CourseRec['from']>; practice: boolean; by?: 'device'; model?: string; topics: DraftTopic[]; files: { name: string; blob: Blob; mime?: string; key?: string }[]; exercises?: Exercises; depth?: CourseRec['depth']; web?: boolean; sites?: CourseRec['sites'] }
 export async function createCourse(s: NewCourseSpec): Promise<string> {
   const id = 'c' + (await shortId(crypto.randomUUID())), now = Date.now(), files: FileRec[] = []
   for (const [i, f] of s.files.entries()) files.push(await sourceFile(id, f, i, await sourceId(id, f.key?.startsWith('yt:') ? f.key : `${i}`), s.from === 'book' ? 'Book' : undefined))
@@ -107,7 +107,7 @@ export async function createCourse(s: NewCourseSpec): Promise<string> {
   if (files.length) await db.put('file', ...files, ...extra)
   await db.put('plan', { id, courseId: id, topics, known: [...files, ...extra].map(f => f.id), model: '', at: now })
   await db.put('course', { id, title: s.title.trim() || 'New course', lang: s.lang, moodleKey: null, createdAt: now, importedAt: now, ai: true, from: s.from, practice: s.practice, ...(s.depth ? { depth: s.depth } : {}), ...(s.web === false ? { web: false } : {}), ...(s.sites?.length ? { sites: s.sites } : {}), ...(s.by ? { by: s.by } : {}), info: notes(s.level, s.notes ?? '') })
-  await startWriting(id)
+  await startWriting(id, s.by === 'device' ? { by: 'device' } : s.model ? { by: 'cloud', model: s.model } : undefined)
   syncSoon(200)
   return id
 }
