@@ -55,7 +55,7 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   /** How long a chapter gets. Missing: short, written in one go. */
   depth?: Depth;
   /** Long chapters: plan its parts, or write one of them. Without it, what `only` names is written. */
-  stage?: 'plan' | 'part' | 'more' | /** Steps: solve and correct a finished lesson. */ 'check';
+  stage?: 'plan' | 'part' | 'more' | /** Everything of a long chapter in one answer. Only a large chatbot can do that. */ 'whole' | /** Steps: solve and correct a finished lesson. */ 'check';
   /** How many lecture pages the material has. */
   pages?: number;
   /** The material has sources from the web beside the pages. */
@@ -163,6 +163,12 @@ const STYLE: Record<string, string> = {
 /** The app turns "slide 12" into a link to that page. */
 const PLACE = (a: Ask) => (a.base === 'web' || a.base === 'video' || !(a.labels.length || a.pages) ? '' : `
 Where it helps to look at the original, name its ${a.base === 'book' || a.base === 'paper' ? 'page, like "page 12"' : 'slide, like "slide 12"'}, in the language of the text: for a definition, a derivation or a figure, not in every sentence. The number is the one in the brackets before the text of the page, never one with #. If the pages come from several files, add the name of the file from the brackets, like "${a.base === 'book' || a.base === 'paper' ? 'page' : 'slide'} 12 of Lecture 3".`)
+/** The explanation of a long chapter that is written in one go: what the plan and each part are asked for otherwise. */
+const WHOLE_TEXT = (a: Ask, range: string, words: string) => `The main part, long and thorough like a real lecture. Divide it into ${range} parts, each under its own ### subheading, and write EVERY part completely, with ${words} words and 3 to 5 #### subheadings. The last parts get the same care and length as the first. A student should understand the subject from this text alone, without the slides and without another book.
+${a.pages ? 'Go through the pages one by one: every definition, formula, algorithm, example, figure and remark on them that teaches something has to be explained in the part where it belongs, not only mentioned. Slides are short: write out what the lecturer would say about them. Leave out only pages for organisation, titles or repetition.' : 'Cover what a good university course would teach about this.'}
+For each idea: why it is needed, what it is, how it works, and what it looks like in a small concrete case with numbers. Derive results step by step and give the reason for every step. Never write "it is easy to see" or "one can show". Say when a method works, when it fails, and what the alternatives are. Never explain anything twice, and keep one notation. Connected paragraphs, lists only for real lists.
+If the material has a WISH OF THE STUDENT, it decides what gets the most room.
+If all of this does not fit into one answer, do not shorten it. Write as far as you get and stop there: you will be asked to go on.`
 /** Where the content of a chapter comes from. */
 const BASIS = (a: Ask) => `${a.base === 'web' ? `The material contains sources marked S1, S2 and so on. They were found by a search, so some may not fit: ignore those. Rely on the fitting ones, and fill gaps with well-established textbook knowledge.
 After a statement that comes from a source, cite it like this: [S1]. Never cite a source for something it does not say. Do not state numbers, dates or names that you are not sure of. Write in your own words and match the level given in the material.`
@@ -754,19 +760,19 @@ THIS TIME THE CHAPTER IS ALREADY WRITTEN IN PART. The finished sections are in t
   }
 
   if (a.mode === 'lesson') return `You write one chapter of a self-study course for a university student: "${a.title}". ${SAFE}
-${BASIS(a)}
+${BASIS(a)}${a.web ? `\n${CITED}` : ''}
 Write in ${language}, in Markdown, clear and direct, in short paragraphs. ${MATHS}
 ${a.labels.length ? FIGURE : 'There are no images, so do not refer to figures.'}
 
 ${EXTRAS}
 ${BLOCKS}
-Use 1 to 4 tips and 0 to 3 visuals in the whole chapter, in the explanation, the formulas and the example.${a.labels.length ? ' If a figure on the pages already shows it, use that figure instead.' : ''}
+${a.stage === 'whole' ? `Use 0 to 2 tips and 0 to 2 visuals in each part of the explanation, at least one example block in each part, a proof block for every proof or longer derivation, and up to ${a.depth === 'deep' ? 'two deep blocks' : 'one deep block'} in each part.` : 'Use 1 to 4 tips and 0 to 3 visuals in the whole chapter, in the explanation, the formulas and the example.'}${a.labels.length ? ' If a figure on the pages already shows it, use that figure instead.' : ''}
 
 Use exactly these section markers, each on its own line:
 === IDEA ===
 The core idea in ${long ? '4 to 7' : '2 to 4'} sentences, understandable without having seen the material.
 === EXPLANATION ===
-The main part, about 600 to 1200 words, with ### subheadings. ${a.labels.length ? 'Use figures from the pages where they help.' : ''}
+${a.stage === 'whole' && long ? WHOLE_TEXT(a, long.range, long.words) : 'The main part, about 600 to 1200 words, with ### subheadings.'} ${a.labels.length ? 'Use figures from the pages where they help.' : ''}
 === FORMULAS ===
 ${long ? 'All formulas of the chapter that a student has to know, in their order' : 'The formulas to know'}, each as a bullet: **name**: formula, then what the symbols mean and when it applies.
 === EXAMPLE ===

@@ -45,23 +45,18 @@ for (const phone of [false, true]) test(`a quiz comes from a pasted answer${phon
   await expect(page).toHaveURL(/\/quiz\//); await expect(d).toHaveCount(0); expect(asked).toEqual([])
 })
 
-test('a topic without a text is written part by part, also after a reload', async ({ page }) => {
+test('a long topic is written in one round, also after a reload', async ({ page }) => {
   await page.setViewportSize({ width: 1010, height: 760 })
-  const asked = await open(page, '/#/c/c/t/t2'), d = box(page), text = (s: string) => ({ kind: 'text', text: s })
-  const round = async (o: unknown) => { await d.getByRole('button', { name: 'Copy prompt' }).click(); await expect(d.getByRole('button', { name: 'Copied' })).toBeVisible(); const p = await heard(page); await say(page, block(typeof o === 'function' ? o(p) : o)); await d.getByRole('button', { name: 'Paste', exact: true }).click(); return p }
+  const asked = await open(page, '/#/c/c/t/t2'), d = box(page), long = 'The area below the curve grows with every step that we take. '.repeat(60)
   await page.getByRole('button', { name: 'Length and focus' }).click(); await shot(page, 'topic-first'); await page.getByRole('button', { name: 'Use my own chatbot' }).click()
-  await expect(d.getByText(/planning its parts/)).toBeVisible(); await shot(page, 'topic-plan')
-  const reply = (p: string): any => { const schema = JSON.parse(/The schema:\n(\{.*\})/.exec(p)![1]), out: any = {}; for (const k of Object.keys(schema.properties)) out[k] = schema.properties[k].type === 'array' ? [] : 'x'; return { schema, out } }
-  await round((p: string) => { const { schema, out } = reply(p); const item = schema.properties.parts.items.properties; out.parts = [1, 2, 3].map(n => Object.fromEntries(Object.keys(item).map(k => [k, item[k].type === 'array' ? [] : k === 'title' ? `Part ${n}` : `About ${n}`]))); return out })
-  await expect(d.getByText(/part 1 of 3/)).toBeVisible()
-  await expect(d.getByText('The last answer is saved.')).toBeVisible(); await page.waitForTimeout(300); await shot(page, 'topic-next')
-  await page.reload(); await expect(d.getByText(/part 1 of 3/)).toBeVisible()
-  const long = (n: number) => `Areas in part ${n} are measured. ` + 'The area below the curve grows with every step that we take. '.repeat(60)
-  for (const n of [1, 2, 3]) { await expect(d.getByText(new RegExp(`part ${n} of 3`))).toBeVisible(); await round((p: string) => { const { out } = reply(p), k = Object.keys(out).find(k => Array.isArray(out[k]))!; out[k] = [text(long(n))]; return out }) }
-  await expect(d.getByText(/formulas, examples and questions/)).toBeVisible()
-  await round((p: string) => { const { schema, out } = reply(p); for (const k of Object.keys(out)) if (Array.isArray(out[k])) { const it = schema.properties[k].items; out[k] = it.anyOf ? [text(`About the ${k}.`)] : [Object.fromEntries(Object.keys(it.properties).map(x => [x, `${k} ${x}`]))] } return out })
-  await expect(page.getByText('Areas in part 3 are measured.')).toBeVisible(); await expect(page.getByText('your own chatbot', { exact: false }).last()).toBeVisible(); await expect(d).toHaveCount(0)
-  await page.waitForTimeout(600); await expect(d).toHaveCount(0); expect(asked).toEqual([])
+  await expect(d.getByText('Writing “Areas”')).toBeVisible(); await page.reload(); await expect(d.getByText('Writing “Areas”')).toBeVisible(); await page.waitForTimeout(300); await shot(page, 'topic-whole')
+  const file = page.waitForEvent('download'); await d.getByRole('button', { name: 'Save as zip' }).click(); await file; await d.getByRole('button', { name: /^Copy prompt$/ }).click(); expect(await heard(page)).toContain('3 or 4 parts')
+  const s = (section: string, text: string) => ({ section, content: [{ kind: 'text', text }] })
+  await say(page, block({ sections: [s('idea', 'Add up small pieces.'), s('explanation', [1, 2, 3].map(n => `### Part ${n}\n\nAreas in part ${n} are measured. ${long}`).join('\n\n')), { section: 'formulas', content: [{ kind: 'text', text: '- **Area**: $A$' }, { kind: 'proof', title: 'Why areas add up', text: 'Because $\\int_a^b f + \\int_b^c f = \\int_a^c f$.' }, { kind: 'tip', title: 'Shortcut', text: 'Use symmetry.' }, { kind: 'text', text: '#### Example: A square\n\nIts area is $a^2$.' }] }, s('example', 'An example.'), s('mistakes', '- Forgetting the sign.')], cards: [{ q: 'What is $A$?', a: 'The area.' }] }))
+  await d.getByRole('button', { name: 'Paste', exact: true }).click()
+  await expect(page.getByText('Areas in part 3 are measured.')).toBeVisible(); await expect(page.getByText('Forgetting the sign.')).toBeVisible(); await expect(page.getByText('your own chatbot', { exact: false }).last()).toBeVisible()
+  await expect(page.locator('details.proof summary')).toContainText('Why areas add up'); await expect(page.locator('aside.tip')).toContainText('Use symmetry.'); await expect(page.locator('details.example summary')).toContainText('A square'); await page.locator('details.proof').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await shot(page, 'boxes')
+  await page.waitForTimeout(1200); await expect(d).toHaveCount(0); expect(asked).toEqual([])
 })
 
 test('a similar exercise takes everything along in one zip', async ({ page }) => {
@@ -125,8 +120,8 @@ test('as the usual model, it does everything that an API model would', async ({ 
   // The ordinary buttons now open the window.
   await page.goto('/#/c/c/t/t1'); await page.getByLabel('Type').selectOption('short'); await page.getByRole('button', { name: 'Make quiz' }).click()
   await d.getByLabel('Answer of the chatbot').fill(block({ questions: [{ type: 'NUMBER', question: 'What is the slope of $3x$?', options: [], answer: ['3'], why: 'It is the factor.' }] })); await expect(page).toHaveURL(/\/quiz\//); await expect(d).toHaveCount(0)
-  await page.goto('/#/c/c/t/t2'); await page.getByRole('button', { name: 'Write this topic' }).click(); await expect(d.getByText(/planning its parts/)).toBeVisible()
+  await page.goto('/#/c/c/t/t2'); await page.getByRole('button', { name: 'Write this topic' }).click(); await expect(d.getByText('Writing “Areas”')).toBeVisible()
   // Closing it pauses the writing, and going on asks again.
   await d.getByRole('button', { name: 'Close', exact: true }).click(); await page.waitForTimeout(1500); await expect(d).toHaveCount(0)
-  await page.goto('/#/c/c'); await page.getByRole('button', { name: 'Continue' }).first().click(); await expect(d.getByText(/planning its parts/)).toBeVisible(); expect(asked).toEqual([])
+  await page.goto('/#/c/c'); await page.getByRole('button', { name: 'Continue' }).first().click(); await expect(d.getByText('Writing “Areas”')).toBeVisible(); expect(asked).toEqual([])
 })

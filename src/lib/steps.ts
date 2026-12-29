@@ -101,6 +101,8 @@ async function make(course: CourseRec, topic: Topic, lesson: LessonRec, part: Pa
   let got = readSteps(first.text, !!first.cut), by = String(first.model), checked = false
   if (!usable(got.steps)) throw new Error('no steps')
   tell(key, { at: 'check' })
+  // Nobody carries the same lesson over twice.
+  if (ownFor('steps', model) !== PASTE && model !== PASTE)
   // Free models mark wrong answers as right now and then. Solving everything again finds most of that.
   try {
     const r = await askHealed({ ...ask, stage: 'check', context: `${material}\n\nTHE LESSON TO CHECK:\n${first.text}` }, []) as { text: string; model: string; cut?: boolean }, better = readSteps(r.text, !!r.cut)

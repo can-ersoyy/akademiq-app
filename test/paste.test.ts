@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { backend } from '../src/lib/backend'
+import { boxed } from '../src/lib/boxes'
 import { askHealed } from '../src/lib/heal'
 import { forgetOwn, ownFor, PASTE, setOwn } from '../src/lib/own'
 import { forEyes, goOn, joinPasted, pasteJob, pastePrompt, readPasted } from '../src/lib/paste'
@@ -28,6 +29,23 @@ describe('the own chatbot', () => {
   it('without pictures, a chapter is not asked for figures', () => {
     const a = { mode: 'lesson', base: 'lecture', stage: 'part', depth: 'full', pages: 2, lang: 'en', title: 'T', context: 'x', labels: ['page #1'] } as Ask
     expect(pastePrompt(a, 1)).toContain('"figure"'); expect(pastePrompt(a, 0)).not.toContain('"figure"'); expect(pastePrompt(a, 0)).not.toContain('IMAGE 1')
+  })
+  it('writes a long topic with all its parts in one go', () => {
+    const a = { mode: 'lesson', base: 'lecture', stage: 'whole', depth: 'deep', pages: 30, web: true, lang: 'en', title: 'T', context: 'x', labels: ['page 1'] } as Ask, p = pastePrompt(a, 1)
+    expect(p).toContain('6 to 8 parts'); expect(p).toContain('900 to 1400 words'); expect(p).toContain('20 to 30 self-test questions'); expect(p).toContain('SOURCES marked S1'); expect(p).toContain('"sections"'); expect(p).toContain('"cards"'); expect(p).not.toContain('600 to 1200')
+    const s = (section: string) => ({ section, content: [{ kind: 'text', text: section + '.' }] }), all = ['idea', 'explanation', 'formulas', 'example', 'mistakes'].map(s)
+    expect(text(readPasted(a, 1, block(JSON.stringify({ sections: all, cards: [{ q: 'Q?', a: 'A.' }] }))))).toMatch(/=== EXPLANATION ===\nexplanation\.[\s\S]*=== CARDS ===[\s\S]*=== END ===$/)
+  })
+  it('shows proofs, tips and the others as boxes, however the chatbot wrote them', () => {
+    const forms = ['```proof\nTITLE: Why\nBecause $x$.\n```', '```Proof: Why\nBecause $x$.\n```', '````proof\nTITLE: Why\nBecause $x$.\n````', '~~~proof\nTITLE: Why\nBecause $x$.\n~~~', ':::proof Why\nBecause $x$.\n:::'.replace('proof Why', 'proof: Why'), '#### Proof: Why\nBecause $x$.', '**Proof (Why).** Because $x$.']
+    for (const s of forms) expect(boxed(`Before.\n\n${s}\n\n### After`)).toBe('Before.\n\n```proof\nTITLE: Why\nBecause $x$.\n```\n\n### After')
+    for (const s of ['**Tip:** Check the sign.', '> [!TIP]\n> Check the sign.', '> **Tip:** Check the sign.', '```tip\nCheck the sign.\n```']) expect(boxed(s)).toBe('```tip\nCheck the sign.\n```')
+    expect(boxed('**Proof.** First.\n\nThen. $\\blacksquare$\n\nAfter.')).toBe('```proof\nFirst.\n\nThen. $\\blacksquare$\n```\n\nAfter.')
+    // What is no box stays exactly as it is.
+    for (const s of ['**Idea:** this', '### Example\n\nText', 'A proof: short.', '```python\n# Proof: x\n**Tip:** y\n```', '> a quote', '**Example:** one\n\ntwo']) expect(boxed(s)).toBe(s)
+    const a = { mode: 'lesson', stage: 'whole', depth: 'full', lang: 'en', title: 'T', labels: [] } as Ask
+    const r = text(readPasted(a, 0, JSON.stringify({ sections: { Explanation: ['Plain.', { type: 'Proof', title: 'Why', content: 'Because.' }, { kind: 'definition', text: 'A thing.' }, { kind: 'text', text: '**Tip:** Look.' }] }, cards: [] })))
+    expect(r).toContain('Plain.\n\n```proof\nTITLE: Why\nBecause.\n```\n\nA thing.\n\n```tip\nLook.\n```')
   })
   it('is read with text around it, without a code block, and with single backslashes', () => {
     for (const s of [json, block(json), `Here [1] it is: ${json}`, block(json.replace(/\\\\/g, '\\')), block(JSON.stringify(JSON.parse(json), null, 2))]) {

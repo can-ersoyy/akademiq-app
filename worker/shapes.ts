@@ -47,11 +47,20 @@ const FIG = obj({ kind: pick(['figure']), about: str('short description'), image
 const blocks = (figures: boolean, some: Schema[] = [TEXT, BOX, PLOT, DIAGRAM, CHART]) => list({ anyOf: [...some, ...(figures ? [FIG] : [])] }, 'the content in its order')
 
 const fence = (kind: string, body: string) => `\`\`\`${kind}\n${body}\n\`\`\``
+/** Only strict modes keep to the names of the schema. Whatever is meant is shown, and nothing is dropped because of its name. */
+const SAME: Record<string, string> = { derivation: 'proof', 'worked example': 'example', 'deep dive': 'deep', deepdive: 'deep', background: 'deep', hint: 'tip', warning: 'tip', shortcut: 'trick', image: 'figure', table: 'text', paragraph: 'text', markdown: 'text', list: 'text' }
+const DRAWN = new Set(['plot', 'diagram', 'chart', 'figure']), WORDS = new Set(['text', 'tip', 'trick', 'proof', 'example', 'deep'])
+const wordsOf = (b: O): string => { const v = [b.text, b.content, b.body, b.markdown, b.value].find(v => (typeof v === 'string' && v.trim()) || (Array.isArray(v) && v.length)); return Array.isArray(v) ? v.map(x => (typeof x === 'string' ? x : wordsOf((x ?? {}) as O))).filter(Boolean).join('\n\n') : T(v) }
+function named(b: O): O {
+  const k = T(b.kind ?? b.type).toLowerCase().replace(/[_-]+/g, ' ').trim(), kind = SAME[k] ?? k
+  return { ...b, kind: DRAWN.has(kind) || WORDS.has(kind) ? kind : 'text', ...(DRAWN.has(kind) ? {} : { text: wordsOf(b) }) }
+}
 /** A number stays a number, anything else is a formula. */
 const place = (v: unknown) => { const n = N(v); return Number.isFinite(n) ? n : T(v) }
 /** Numbers parted by commas. A formula has commas only inside of brackets. */
 const numbers = (v: unknown) => T(v).replace(/^\s*\[|\]\s*$/g, '').split(/[,;]/).filter(s => s.trim()).map(place)
-export function writeBlock(b: O): string {
+export function writeBlock(raw: O): string {
+  const b = named(raw)
   // A fence inside of a block would end it.
   const text = T(b.text).trim(), inner = text.replace(/^([ \t]*)```/gm, '$1~~~')
   switch (b.kind) {
@@ -74,7 +83,7 @@ export function writeBlock(b: O): string {
   }
   return ''
 }
-const body = (v: unknown) => L(v).map(writeBlock).filter(Boolean).join('\n\n')
+const body = (v: unknown) => (Array.isArray(v) ? v : [v]).flatMap((x): O[] => (typeof x === 'string' ? [{ kind: 'text', text: x }] : x && typeof x === 'object' && !Array.isArray(x) ? [x as O] : [])).map(writeBlock).filter(Boolean).join('\n\n')
 
 // The tasks -----------------------------------------------------------------------
 
@@ -163,7 +172,7 @@ export function shapeOf(a: Ask): Shape | null {
         // One list for all sections. A schema that describes the blocks for each of them would be too large.
         schema: obj({ ...(texts.length ? { sections: list(obj({ section: pick(texts.map(s => SECTION[s])), content: blocks(figures) })) } : {}), ...(want.includes('CARDS') ? { cards: CARD } : {}) }),
         // Only what has begun gets its heading. The last one is half if the answer broke off, and that is noticed by the missing end.
-        write: (o, whole) => [...texts.flatMap(s => { const own = L(o.sections).filter(x => x.section === SECTION[s] && x.content !== undefined); return own.length ? [`=== ${s} ===\n${own.map(x => body(x.content)).join('\n\n')}`] : [] }),
+        write: (o, whole) => [...texts.flatMap(s => { const own = (Array.isArray(o.sections) ? L(o.sections) : Object.entries((o.sections ?? {}) as O).map(([section, content]): O => ({ section, content }))).filter(x => T(x.section).toLowerCase().trim() === SECTION[s] && x.content !== undefined); return own.length ? [`=== ${s} ===\n${own.map(x => body(x.content)).join('\n\n')}`] : [] }),
           ...(o.cards !== undefined ? [`=== CARDS ===\n${L(o.cards).filter(c => T(c.q) && T(c.a)).map(c => `Q: ${G(c.q)}\nA: ${T(c.a).trim()}`).join('\n\n')}`] : [])].join('\n') + done(whole) }
     }
   }

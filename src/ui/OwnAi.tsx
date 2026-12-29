@@ -60,7 +60,7 @@ export function OwnAi() {
     <fieldset className="own-use"><legend>Which AI does what</legend>{(Object.keys(JOBS) as Job[]).map(j => { const m = models.find(m => m.id === o.use[j]); return <label key={j}>{JOBS[j][0]}<select value={o.use[j] ?? ''} onChange={e => setOwn(o => ({ ...o, use: { ...o.use, [j]: e.target.value || undefined } }))}>
       <option value="">Free models of akademiq</option><option value={PASTE}>My own chatbot (copy and paste)</option>{groups.map(g => <optgroup key={g} label={g}>{models.filter(m => group(m.id) === g).map(m => <option key={m.id} value={m.id}>{m.name}{m.sees === false ? ' (text only)' : ''}</option>)}</optgroup>)}</select>
       <small>{JOBS[j][1]}{m?.sees === false && '. This model cannot see pictures, so handwriting and scanned sheets will not work'}.</small></label> })}
-      {o.use.writes === PASTE && <p className="fine">Everything that writes a course then opens a window with a prompt. A whole course takes many rounds. Closing the window pauses it.</p>}
+      {o.use.writes === PASTE && <p className="fine">Everything that writes a course then opens a window with a prompt. Each topic and each sheet is one round or a few. Closing the window pauses it.</p>}
       {Object.keys(o.keys).length > 0 && <p className="fine">Your provider bills you for what you use. A whole course can take more than 100 requests, many with pictures of your slides.</p>}
       <p className="fine">Videos are always watched by Gemini: with your key if it does the writing, otherwise with the free one.</p></fieldset>
     <div><ChatbotSwitch>Explain and fix passages with my own chatbot, by copy and paste</ChatbotSwitch><p className="fine">Only these, whatever is chosen above. Remembered on this device.</p></div>

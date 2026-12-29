@@ -40,7 +40,7 @@ export const modelsOf = (o: Own): OwnModel[] => [...Object.values(o.keys).flatMa
 export const jobOf = (mode: Mode): Job => (WRITING.has(mode) ? 'writes' : 'checks')
 /** The own model for a task. undefined: a free one. A model that was picked for this one request goes first, as "own:…". */
 export function ownFor(mode: Mode, picked?: string): string | undefined {
-  const id = picked ? (picked.startsWith('own:') ? picked.slice(4) : undefined) : own().use[jobOf(mode)]
+  const id = picked ? (picked === PASTE ? PASTE : picked.startsWith('own:') ? picked.slice(4) : undefined) : own().use[jobOf(mode)]
   // Broken formulas are a matter of the app, so nobody is asked to carry them over. A chatbot cannot be given a part of a video either.
   if (id === PASTE && (mode === 'repair' || mode === 'watch')) return undefined
   // Only Gemini can watch videos.

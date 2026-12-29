@@ -12,6 +12,7 @@ import { joinPlans } from './assign'
 import { areaOf, assign, CODE, misplaced } from './match'
 import { cleanVisuals, insertAfter, paragraphs } from './visuals'
 import { importing, separate, unsplit } from './separate'
+import { ownFor, PASTE } from './own'
 import { firstSet, writePractice } from './practice'
 import { matchMarker, slicesOf, type DocText } from './split'
 import { lessonHere } from './small'
@@ -590,43 +591,45 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
   const near = (how?.by ?? course.by) === 'device' ? await lessonHere(course, topic, label => set({ label })).catch(e => { if (e instanceof UseCloud) return null; throw e }) : null
   if (near) return save({ ...near, images: [], extras: true, from: pagesKey(topic) })
   const depth = how?.depth ?? topic.depth ?? course.depth ?? USUAL, wish = how?.wish ?? topic.wish ?? ''
-  if (depth !== 'short') return writeLong(course, topic, files, depth, wish, again, old, save, how?.model)
-  const pages: Source[] = [], text: string[] = []
+  // Small models write long topics part by part. A large chatbot that somebody carries the task to gets all of it at once.
+  const whole = depth !== 'short' && ownFor('lesson', how?.model) === PASTE
+  if (depth !== 'short' && !whole) return writeLong(course, topic, files, depth, wish, again, old, save, how?.model)
+  const pages: Source[] = [], text: string[] = [], room = whole ? Math.min(7000, Math.floor(140_000 / Math.max(1, topic.sources.reduce((n, s) => n + s.to - s.from + 1, 0)))) : 1800
   for (const s of topic.sources) {
     const f = files.find(x => x.id === s.fileId)
     if (!f) continue
     const doc = await lectureText(f, s.from, s.to), film = isVideoNotes(f)
-    for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) { if (!film) pages.push({ sha: f.sha, page: p }); text.push(`[${film ? 'Video ' : ''}${pretty(f.name)}, ${film ? 'part' : 'page'} ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, film ? 7000 : 1800)}`) }
+    for (let p = s.from; p <= Math.min(s.to, doc.pages); p++) { if (!film) pages.push({ sha: f.sha, page: p }); text.push(`[${film ? 'Video ' : ''}${pretty(f.name)}, ${film ? 'part' : 'page'} ${p}] ${strip(doc.lines.filter(l => l.page === p).map(l => l.text).join(' ')).slice(0, film ? 7000 : room)}`) }
   }
-  const web = topic.look && !text.length ? await backend.sources(topic.look, course.lang).catch(e => { if (e instanceof ApiError && e.message !== 'signin') return []; throw e }) : []
-  const MAX = 32, step = Math.max(1, pages.length / MAX)
+  const web = whole ? await lookUp(course, topic.look ?? topic.title, `${topic.title} ${topic.summary}`) : topic.look && !text.length ? await backend.sources(topic.look, course.lang).catch(e => { if (e instanceof ApiError && e.message !== 'signin') return []; throw e }) : []
+  const MAX = whole ? 80 : 32, step = Math.max(1, pages.length / MAX)
   const images = pages.length <= MAX ? pages : Array.from({ length: MAX }, (_, i) => pages[Math.floor(i * step)])
   const shots: string[] = []
-  for (const i of images) shots.push(await shoot(i, 1000, 0.6))
+  for (const i of images) shots.push(await shoot(i, whole ? 1200 : 1000, 0.6))
   const problems = titlesOf(topic, files)
-  const context = [topic.summary, ...(wish ? [`WISH OF THE STUDENT: ${wish}`] : []), ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), web.length ? `SOURCES:\n${web.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}`).join('\n\n')}` : topic.look ? 'No sources were found. Use well-established textbook knowledge only.' : text.length ? 'TEXT OF THE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', text.join('\n').slice(0, 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
+  const context = [topic.summary, ...(wish ? [`WISH OF THE STUDENT: ${wish}`] : []), ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), web.length ? `SOURCES:\n${web.map((s, i) => `S${i + 1}: ${s.title}\n${s.text}`).join('\n\n')}` : topic.look ? 'No sources were found. Use well-established textbook knowledge only.' : text.length ? 'TEXT OF THE PAGES:' : 'There are no lecture pages for this topic. Use standard textbook knowledge.', ...(web.length && text.length ? ['TEXT OF THE PAGES:'] : []), text.join('\n').slice(0, whole ? 145_000 : 90_000), 'PROBLEMS STUDENTS WILL PRACTISE AFTERWARDS:', ...problems].join('\n')
   const base = baseOf(course, topic, text.length > 0, pages.length > 0)
   // A chapter that broke off goes on where it stopped, if it was made from the same pages.
   const part = !again && old?.missing?.length && old.from === pagesKey(topic) ? old : null
   let chapter: LessonText | null = part && { sections: part.sections, cards: part.cards, missing: [...part.missing!] }, sources = part?.web ?? [], model = part?.model ?? '', better = false
-  const keep = async () => { if (!better || !chapter) return; const { missing, ...rest } = chapter; await save({ ...rest, ...(base === 'web' ? { web: sources } : {}), images, extras: true, depth, ...(missing.length ? { missing } : {}), from: pagesKey(topic), model }) }
+  const keep = async () => { if (!better || !chapter) return; const { missing, ...rest } = chapter; await save({ ...rest, ...(base === 'web' || sources.length ? { web: sources } : {}), images, extras: true, depth, ...(missing.length ? { missing } : {}), from: pagesKey(topic), model }) }
   for (let round = 0; round < 2 && (!chapter || chapter.missing.length); round++) {
     const done = chapter, finished = done?.sections.filter(s => !done.missing.includes(s.kind)) ?? [], only = done && finished.length ? done.missing.map(p => p.toUpperCase()) : undefined
-    const more = only ? `\n\nALREADY WRITTEN:\n${finished.map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n').replace(/ \[\d+(?:, \d+)*\]/g, base === 'web' ? '' : '$&').slice(0, 40_000)}` : ''
+    const more = only ? `\n\nALREADY WRITTEN:\n${finished.map(s => `=== ${s.kind.toUpperCase()} ===\n${s.text}`).join('\n').replace(/ \[\d+(?:, \d+)*\]/g, web.length ? '' : '$&').slice(0, whole ? 100_000 : 40_000)}` : ''
     // What the first request brought is kept, also if the second one does not get through.
-    const r = await still(course.id).then(() => askHealed({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only, model: how?.model }, shots)).catch(async e => { if (!again) await keep(); throw e })
+    const r = await still(course.id).then(() => askHealed({ mode: 'lesson', base, lang: course.lang, title: topic.title, context: context + more, labels: images.map(i => `page ${i.page}`), only, model: how?.model, ...(whole ? { stage: 'whole', depth, pages: text.length || undefined, web: web.length > 0 && base !== 'web' } : {}) }, shots)).catch(async e => { if (!again) await keep(); throw e })
     const next = joinLesson(done && { ...done }, r.text, !!r.cut)
     if (!next) { if (done) break; throw new Error('unreadable lesson') }
     // Only what is new has citations that still need their numbers.
-    const c = base === 'web' ? cite(next.sections, web, sources.map(s => web.find(w => w.url === s.url) ?? { ...s, text: '' })) : null
+    const c = base === 'web' || web.length ? cite(next.sections, web, sources.map(s => web.find(w => w.url === s.url) ?? { ...s, text: '' })) : null
     if (c) { next.sections = c.sections; sources = c.used.map(s => ({ title: s.title, url: s.url })) }
     better ||= !done || next.missing.length < done.missing.length
     chapter = next; model = r.model
   }
   // A complete text is never replaced by half a new one.
-  const whole = !chapter?.missing.length
-  if (whole || !again) await keep()
-  if (!whole) throw new Error('unfinished lesson')
+  const complete = !chapter?.missing.length
+  if (complete || !again) await keep()
+  if (!complete) throw new Error('unfinished lesson')
 }
 
 /** Titles of the problems that students solve after a topic. */

@@ -2,6 +2,7 @@ import { piecesOf, prompt, structured, type Ask } from '../../worker/prompts'
 import { readLoose } from '../../worker/json'
 import { shapeOf, type Shape } from '../../worker/shapes'
 import { clean } from './answers'
+import { boxed } from './boxes'
 import { ApiError } from './apierror'
 
 /*
@@ -19,6 +20,11 @@ const PLAIN: Shape = { name: 'text', ask: 'text: the whole answer, in Markdown w
 const shapeFor = (a: Ask) => shapeOf(a) ?? PLAIN
 /** The text of the pages goes along anyway, so a chapter can do without their pictures. Everything else needs them. */
 export const canSkipPictures = (a: Ask) => a.mode === 'lesson'
+/** A box ends with its section. Questions and cards have none. */
+const bySection = (t: string) => { const p = t.split(/^(=== .+ ===)$/m); return p.map((x, i) => (i % 2 || !x.trim() || /^=== (?:QUESTION|CARDS|END)/.test(p[i - 1] ?? '') ? x : `${i ? '\n' : ''}${boxed(x)}${i < p.length - 1 ? '\n' : ''}`)).join('').trim() }
+/** Tasks whose texts can have boxes. */
+const BOXED = new Set<Ask['mode']>(['lesson', 'steps', 'explain', 'chat'])
+const OWN_BLOCKS = 'Every proof, derivation, worked example, trick, tip and deep dive is a block of its own in the list, with its own "kind" from the schema. Never write one inside of a "text" block, neither under a heading like "Proof" nor after a bold word. Between two of them there is a "text" block that leads on. Use exactly the field names of the schema.'
 const LAST = 'IMPORTANT FOR YOUR ANSWER: It is read by an app. Give the complete JSON object in one code block that begins with ```json, and write nothing before or after it. Write it here in the chat, not in a canvas, document or file. Do not shorten anything and leave no placeholders.'
 
 export const PAGES_FILE = 'pages.pdf', PROMPT_FILE = 'START-HERE.txt', ZIP_FILE = 'akademiq - do the task in START-HERE.zip'
@@ -31,7 +37,7 @@ export function pastePrompt(ask: Ask, pictures: number, /** It stands in a file 
   const a = pictures ? ask : { ...ask, labels: [] }, shape = shapeFor(a), schema = `The schema:\n${JSON.stringify(shape.schema)}`
   const words = shape === PLAIN ? `${prompt(a)}\n\nYOUR ANSWER is one JSON object in the given schema, and nothing else. Inside of JSON every backslash is written twice, so LaTeX looks like "$\\\\frac{a}{b}$".\n${shape.ask}\n${schema}` : `${structured(a, shape)}\n${schema}`
   const file = pictures ? `The images are the pages of ${zipped ? `${PAGES_FILE}, which is in the same ZIP. Open it and look at every page` : 'the attached PDF'}: page 1 of the PDF is IMAGE 1${pictures > 1 ? `, and so on up to IMAGE ${pictures}` : ''}. If ${zipped ? 'you cannot open it' : 'no PDF is attached'}, say only that it is missing.` : ''
-  return [...(zipped ? [FIRST] : []), ...piecesOf<null>(a, Array.from({ length: pictures }, () => null), undefined, words).flatMap(p => ('text' in p ? [p.text] : [])), file, LAST].filter(Boolean).join('\n\n')
+  return [...(zipped ? [FIRST] : []), ...piecesOf<null>(a, Array.from({ length: pictures }, () => null), undefined, words).flatMap(p => ('text' in p ? [p.text] : [])), file, a.mode === 'lesson' || a.mode === 'steps' ? OWN_BLOCKS : '', LAST].filter(Boolean).join('\n\n')
 }
 
 export type Reading =
@@ -49,7 +55,7 @@ export function readPasted(ask: Ask, pictures: number, pasted: string): Reading 
   const value = got.value as Record<string, unknown>, fields = shape.schema.required ?? []
   // The first field tells one task from another. Later ones can be missing if the answer broke off.
   if (got.whole ? fields.some(f => !(f in value)) : !(fields[0] in value)) return { is: 'other' }
-  const text = shape.write(value, got.whole).trim()
+  const raw = shape.write(value, got.whole).trim(), text = BOXED.has(ask.mode) ? bySection(raw) : raw
   if (!text.replace(/^=== END ===$/m, '').trim()) return { is: got.whole ? 'other' : 'none' }
   return { is: got.whole ? 'whole' : 'cut', text, value }
 }
@@ -68,7 +74,7 @@ export const forEyes = (text: string, mode?: Ask['mode']) => (mode === 'quiz' ||
   : mode === 'practice' ? text.replace(/^=== SOLUTION \d+ ===$[\s\S]*?(?=^=== |(?![\s\S]))/gm, '').replace(/^TITLE: (.*)$/gm, '**$1**\n').replace(/^POINTS: .*\n?/gm, '') : text).replace(/^=== END ===$/m, '').replace(/^=== (.+?) ===$/gm, (_, s: string) => `### ${s.charAt(0)}${s.slice(1).toLowerCase()}`).replace(/!\[([^\]]*)\]\(fig:[^)]*\)/g, (_, s: string) => `[picture: ${s || 'from the pages'}]`).trim()
 
 const NAMES: Partial<Record<Ask['mode'], string>> = { quiz: 'Quiz', practice: 'Practice problems', lesson: 'Topic', steps: 'Lesson', notebook: 'Notebook', outline: 'Topics', hint: 'Hint', solve: 'Solution', rework: 'Passage', explain: 'Explanation', simplify: 'Easier words', fingerprint: 'Exam analysis' }
-const STAGES: Record<string, string> = { plan: 'plan of the parts', part: 'one of its parts', more: 'more for a part', check: 'checking the answers' }
+const STAGES: Record<string, string> = { plan: 'plan of the parts', part: 'one of its parts', more: 'more for a part', whole: 'everything at once', check: 'checking the answers' }
 export const taskName = (a: Ask) => `${a.base === 'variant' ? 'Similar exercise' : NAMES[a.mode] ?? 'AI task'}${a.title ? `: ${a.title}` : ''}${a.stage ? `, ${STAGES[a.stage] ?? a.stage}` : ''}`
 
 /*
