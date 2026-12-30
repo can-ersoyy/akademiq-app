@@ -141,6 +141,7 @@ async function nameOf(r: db.Row): Promise<string> {
     const f = await db.get('file', key.slice(0, key.indexOf('/'))), m = f?.markers.find(m => `${f.id}/${m.id}` === key)
     return `Page ${n + 1} of your work on ${m ? `problem “${`${m.label} ${m.title}`.trim()}” of ` : ''}“${plain(f) || 'a sheet'}”${end}`
   }
+  if (r.id.startsWith('s:')) return `Your scratchpad${end}`
   if (r.id.startsWith('p:')) return `Your writing on page ${n} of “${plain((await db.list('file', r.courseId)).find(f => key.endsWith(f.sha))) || 'a file'}”${end}`
   return `A page that you wrote in the exam “${plain((await db.get('attempt', r.id.split(':')[1]))?.file) || 'on the clock'}”${end}`
 }

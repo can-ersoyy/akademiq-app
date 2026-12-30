@@ -324,7 +324,7 @@ export class Surface {
   private paper(c: CanvasRenderingContext2D, p: Page) {
     const kind = tools().paper
     if (kind === 'blank') return
-    const step = kind === 'lines' ? 45 : 25
+    const step = (kind === 'lines' ? 45 : 25) * p.s
     if (kind === 'dots') {
       // Round ends on dashes without length are dots, so a whole row is one line.
       c.strokeStyle = '#a9bcd3'; c.lineWidth = Math.max(2, 1.4 / this.view.k); c.lineCap = 'round'; c.setLineDash([0, step]); c.beginPath()
@@ -780,6 +780,13 @@ export class Surface {
     if (!sel) return
     this.commit({ page: sel.page.key, add: [], del: [...sel.strokes] })
     this.sel = null
+    this.clearLive(); this.redraw(); this.tellSel()
+  }
+  /** Takes everything off all pages. Undo brings it back. */
+  clear() {
+    if (this.locked) return
+    this.finishStroke(); this.finishErase(); this.sel = null; this.lasso = null; this.dragSel = null
+    for (const p of this.pages) this.commit({ page: p.key, add: [], del: [...p.strokes] })
     this.clearLive(); this.redraw(); this.tellSel()
   }
   dropSelection() { this.sel = null; this.clearLive(); this.tellSel() }

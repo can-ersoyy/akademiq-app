@@ -329,7 +329,7 @@ pre.out {
 /* Room at the end of a page, so that its last lines can be moved out from under the bubble. */
 .course-in,
 .lesson {
-  padding-bottom: max(4rem, var(--aka-room, 0px));
+  padding-bottom: max(4rem, var(--aka-room, 0px), var(--pad-room, 0px));
 }
 .video-card {
   display: grid;

@@ -23,6 +23,7 @@ import { Resizable } from './Resizable'
 import { AkaMark } from './AkaMark'
 import { Rich } from './bits'
 import { nudged, readSeat, seatAt, seatStyle, type Seat } from '../lib/seat'
+import { openScratch, scratchOf, scratchState, tellSeat } from '../lib/scratch'
 
 const IDEAS: Record<Spot['kind'], string[]> = {
   course: ['What should I do next?', 'Where am I weak in this course?', 'Quiz me on what I have done so far'],
@@ -53,6 +54,7 @@ export function Aka({ route }: { route: string }) {
   // On pages with paper it is a button in the bar. Elsewhere it stays wherever it was put. In the lower half, the page gets room at its end, so that everything can be moved out from under it.
   const bar = inBar(spot), at0 = seatStyle(seat), bubble = !!at && ok === route && !s.open && !bar, low = seat.y >= 0.5
   useEffect(() => { if (!bubble || !low) return; const r = document.documentElement; r.style.setProperty('--aka-room', `calc(100dvh - ${at0.top} + 14px)`); return () => { r.style.removeProperty('--aka-room') } }, [bubble, low, at0.top])
+  useEffect(() => { if (at && !bar) tellSeat(seat) }, [seat, !!at, bar])
   // Waits for the answer to this address, so that it never shows up for a moment in an exam.
   if (!at || ok !== route) return null
   const place = (n: Seat) => { setSeat(n); try { localStorage.setItem(key, JSON.stringify(n)) } catch { /* private mode */ } }
@@ -146,6 +148,7 @@ function Panel({ courseId, spot, right, onSide }: { courseId: string; spot: Spot
   return <Resizable as="aside" ref={box} min={{ width: 320, height: 420 }} place={right} handle=".aka-panel > header" remember="akademiq-aka-size" className={'aka-panel ' + (right ? 'right' : 'left')} role="dialog" aria-label="aka, your helper for this course" onClick={e => { if (phone && (e.target as Element).closest('a[href^="#/"]')) closeChat() }}>
     <header {...(phone ? swipe : { title: 'Drag to move' })}><b className="aka-name"><AkaMark size={30} />aka</b><span className="fine">{side ? 'Memory and earlier chats' : 'Helper for this course'}</span><span className="grow" />
       {!side && messages.length > 0 && <IconButton label="New chat" icon="plus" disabled={busy} onClick={() => { setId(newId()); input.current?.focus() }} />}
+      {!!scratchOf(location.hash.slice(1)) && <IconButton label="Scratchpad" icon="pen" onClick={() => { if (phone) closeChat(); openScratch(phone || !scratchState().open) }} />}
       {onSide && !phone && <IconButton label={`Move to the ${right ? 'left' : 'right'}`} icon={right ? 'back' : 'next'} onClick={onSide} />}
       <IconButton label="Memory and earlier chats" icon="more" aria-pressed={!!side} onClick={() => setSide(side ? '' : 'memory')} /><IconButton label="Close" icon="close" onClick={closeChat} /></header>
     {side ? <Memory courseId={courseId} notes={d?.notes} chats={d?.chats ?? []} onOpen={c => { setId(c); setSide('') }} onGone={c => { if (c === id) setId('') }} /> : <>

@@ -42,7 +42,7 @@ for (const [name, width, height] of [['a computer', 1200, 900], ['an upright tab
   await expect(page.locator('.aka-panel')).toHaveCount(0); await shot(page, `bubble-${width}`)
   await page.reload(); await expect(bubble).toBeVisible(); near((await box(bubble)).x, b.x); near((await box(bubble)).y, b.y)
   await drag(page, b.x + 29, b.y + 29, -200, 5000)
-  const c = await box(bubble); near(c.x, 14); near(c.y + c.height, height - 14)
+  const c = await box(bubble); near(c.x, 14); near(c.y + c.height, height - 70)
   await bubble.focus(); await page.keyboard.press('ArrowRight'); expect((await box(bubble)).x).toBeGreaterThan(20)
 })
 

@@ -54,6 +54,7 @@
 | Drawing test: which small AI can draw on this device | `src/lib/drawing.ts` (tasks and checks), `lab.ts`, `src/ui/Lab.tsx`; model descriptions in `public/models/` come from bitgpu (MIT), same version as the package |
 | Courses written on the device: small steps, from Wikipedia | `src/lib/small.ts` |
 | Courses in other languages | `src/lib/translate.ts`, `languages.ts`, `src/ui/Languages.tsx`. Kept beside the originals, which never change |
+| Scratchpad for side calculations, one per course, its bubble under aka | `src/lib/scratch.ts`, `src/ui/Scratch.tsx` (ink with the key `s:<course>:0`) |
 | aka, the chat of a course | `src/lib/tutor.ts` (what it knows), `chat.ts`, `src/ui/Chat.tsx`, mode `chat` in `worker/prompts.ts` |
 | Repairing LaTeX in answers of the AI before they are saved: checked by KaTeX, at most 3 more requests | `src/lib/heal.ts`, mode `repair` in `worker/prompts.ts` |
 | “Slide 7” in a text shows that page | `src/lib/pageref.ts` (finds the reference and its file), `src/ui/PageRefs.tsx` |
