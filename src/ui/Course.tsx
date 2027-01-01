@@ -21,6 +21,8 @@ import { ManageTopics } from './ManageTopics'
 import { settleTopics } from '../lib/topics'
 import { ExamPlan } from './Plan'
 import { aiError } from '../lib/check'
+import { levelOf } from '../lib/level'
+import { LevelTag } from './Level'
 import { MockExam } from './MockExam'
 import { ExamLink } from './Exam'
 import { Forensics, ForensicsLink } from './Forensics'
@@ -100,7 +102,7 @@ function SheetList({ files, kind, progress, checks, exact, shown, make }: { /** 
       const done = ps.filter(p => progress.get(p.key)?.status === 'done').length
       const last = ps.find(p => progress.get(p.key)?.status !== 'done') ?? ps[0]
       return <li key={f.id}>
-        <a className="sheet-name" href={'#' + link(last)}><b>{shown.name(f)}</b><span>{done} of {ps.length} done{total ? `, ${total} points` : ''}{isPractice(f) ? ', made by AI' : solved ? '' : ', no official solution'}</span></a>
+        <a className="sheet-name" href={'#' + link(last)}><b>{shown.name(f)} <LevelTag level={levelOf(f)} /></b><span>{done} of {ps.length} done{total ? `, ${total} points` : ''}{isPractice(f) ? ', made by AI' : solved ? '' : ', no official solution'}</span></a>
         <div className="chips">{ps.map(p => {
           const st = progress.get(p.key)?.status ?? 'open', c = checks.get(p.key), r = c && inPoints(c.score, p.marker.points), got = r && r.of === p.marker.points ? exact.get(p.key) ?? r.got : r?.got, name = `${p.marker.label} ${shown.marker(f, p.marker)}`.trim()
           return <a key={p.key} className={'chip ' + st} href={'#' + link(p)} title={name} aria-label={`${name}${st === 'done' ? ', done' : st === 'started' ? ', started' : ''}${r ? `, ${got} of ${r.of} points` : ''}`}>{p.marker.label || 'All'}{r && <i>{got}/{r.of}</i>}</a>

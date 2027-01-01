@@ -1,6 +1,9 @@
 export type Category = 'lecture' | 'exercise' | 'exam' | 'solution' | 'hint' | 'supplement' | 'other' | 'note'
 
 /** Where a problem starts in a PDF. y is a fraction of the page height, from the top. */
+/** How hard AI was asked to make something, see level.ts. */
+export type Level = 'easy' | 'medium' | 'hard' | 'advanced'
+
 export interface Marker {
   id: string
   label: string
@@ -8,6 +11,8 @@ export interface Marker {
   points: number | null
   page: number
   y: number
+  /** Only for problems written by AI, since there is a choice. */
+  level?: Level
   /** A boundary that belongs to no problem, such as scratch paper. */
   skip?: boolean
   /** A problem of an earlier version of the sheet that has no sure place in this one. It stays, because the person worked on it: these are its pages. */
@@ -346,7 +351,7 @@ export interface NotebookRec { id: string; courseId: string; sha: string; cells:
 export interface QuizQuestion { type: 'one' | 'many' | 'true' | 'number' | 'word'; q: string; options?: string[]; right?: number[]; answer?: string[]; why: string }
 /** One time a quiz was taken. `limit` is in seconds, 0 without a clock. */
 export interface QuizTry { id: string; at: number; seconds: number; limit: number; right: number; of: number; wrong: number[] }
-export interface QuizRec { id: string; courseId: string; topicId: string; title: string; questions: QuizQuestion[]; tries: QuizTry[]; model: string; at: number; deleted?: boolean }
+export interface QuizRec { id: string; courseId: string; topicId: string; title: string; questions: QuizQuestion[]; tries: QuizTry[]; model: string; at: number; deleted?: boolean; /** Missing in quizzes from before there was a choice. */ level?: Level }
 
 /** A question of a step. `each` says something to whoever chose that option, in the order of the options. */
 export type StepQuestion = QuizQuestion & { hint?: string; each?: string[] }

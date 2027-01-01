@@ -60,7 +60,7 @@ function WeakSpots({ course, list, plan }: { course: NonNullable<Awaited<ReturnT
   const [busy, setBusy] = useState(''), [error, setError] = useState('')
   const practise = async (p: Part) => {
     setBusy(p.id); setError('')
-    try { await writePractice(course, plan!.topics.find(t => t.id === p.id)!, 'mixed') } catch (e) { setError(aiError(e)) }
+    try { await writePractice(course, plan!.topics.find(t => t.id === p.id)!) } catch (e) { setError(aiError(e)) }
     setBusy('')
   }
   return <section><h2>Weak spots</h2><p className="fine">Topics where checks and mock exams lost points, worst first. Practise exactly these.</p>

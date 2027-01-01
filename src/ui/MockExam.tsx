@@ -13,6 +13,8 @@ import type { CourseRec, FileRec, PlanRec } from '../lib/types'
 import { useLive } from './hooks'
 import { useOwn } from './OwnAi'
 import { Left } from './Quota'
+import { LEVELS, USUAL_LEVEL } from '../lib/level'
+import { PickLevel } from './Level'
 import { howOfPick, ModelSelect } from './Which'
 import { Button, Check, Icon, Notice, Radio, Row, Stack } from './kit'
 
@@ -39,7 +41,7 @@ function Whole({ course }: { course: CourseRec }) {
 }
 
 function Setup({ course, files, plan, shown, onClose }: { course: CourseRec; files: FileRec[]; plan: PlanRec; shown: Shown; onClose: () => void }) {
-  const here = useSyncExternalStore(onLocal, localState), [picked, setPicked] = useState<string[]>([]), [count, setCount] = useState(6), [like, setLike] = useState(true)
+  const here = useSyncExternalStore(onLocal, localState), [picked, setPicked] = useState<string[]>([]), [count, setCount] = useState(6), [like, setLike] = useState(true), [level, setLevel] = useState(USUAL_LEVEL)
   useOwn()
   const own = ownFor('practice'), signedIn = backend.signedIn()
   const [how, setHow] = useState<'reuse' | 'new'>('reuse')
@@ -55,7 +57,7 @@ function Setup({ course, files, plan, shown, onClose }: { course: CourseRec; fil
   const make = async () => {
     setBusy(reuse ? 'Putting together' : 'Getting ready'); setError(''); setMade(null)
     const pick = howOfPick(model)
-    try { setMade({ ...await (reuse ? reuseExam(course, ids, count) : writeExam(course, { ids, count, like: like && exams }, pick.by, setBusy, pick.model)), wanted: count }) } catch (e) { console.warn('akademiq mock exam', e); setError(ERRORS[(e as Error).message] ?? aiError(e)) }
+    try { setMade({ ...await (reuse ? reuseExam(course, ids, count) : writeExam(course, { ids, count, like: like && exams, level }, pick.by, setBusy, pick.model)), wanted: count }) } catch (e) { console.warn('akademiq mock exam', e); setError(ERRORS[(e as Error).message] ?? aiError(e)) }
     setBusy('')
   }
   return <Stack className="detail">
@@ -66,6 +68,7 @@ function Setup({ course, files, plan, shown, onClose }: { course: CourseRec; fil
       <Row><Button variant="text" onClick={() => setPicked(plan.topics.map(t => t.id))}>Select all</Button><Button variant="text" onClick={() => setPicked([])}>Select none</Button></Row>
       <ul className="ai-parts">{plan.topics.map(t => { const n = pool.ready.get(t.id)?.length ?? 0; return <li key={t.id}><Check checked={picked.includes(t.id)} onChange={() => toggle(t.id)}><span>{names.get(t.id) ?? t.title}{reuse && <span className="fine"> {n ? some(n, 'question') : 'no questions yet'}</span>}</span></Check></li> })}</ul></fieldset>
     <label>Number of questions<select value={count} disabled={!!busy} onChange={e => setCount(Number(e.target.value))}>{COUNTS.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+    {!reuse && <><PickLevel value={level} onChange={setLevel} disabled={!!busy} /><p className="fine">{level === 'medium' ? exams ? 'As hard as your past exams' : 'Like a usual written exam' : LEVELS[level].about}.</p></>}
     {!reuse && exams && <Check checked={like} disabled={!!busy} onChange={e => setLike(e.target.checked)}><span><b>Similar to the past exams</b>: AI reads their problems and follows their style, without copying them.</span></Check>}
     {!reuse && <ModelSelect value={model} onChange={setModel} kind="writes" />}
     {reuse && waiting > 0 && <p className="fine">{some(waiting, 'more exam question')} about {chosen.length === 1 ? 'this topic has' : 'these topics have'} no text yet. Typeset the past exams below to use {waiting === 1 ? 'it' : 'them'}.</p>}

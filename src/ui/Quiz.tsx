@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as db from '../lib/db'
 import { newId } from '../pen/ink'
 import { dropQuiz, going, isRight, keepGoing, orderOf, saveTry, type Going, type Pick } from '../lib/quiz'
+import { LevelTag } from './Level'
 import type { QuizQuestion, QuizRec } from '../lib/types'
 import { modelName } from './Which'
 import { HomeButton } from './Main'
@@ -34,7 +35,7 @@ const all = (q: QuizRec) => q.questions.map((_, i) => i)
 const mixed = (list: number[]) => orderOf(list.length).map(i => list[i])
 function Start({ quiz, onStart, onDrop }: { quiz: QuizRec; onStart: (order: number[], limit: number) => void; onDrop: () => void }) {
   const usual = fair(quiz.questions), [limit, setLimit] = useState(0), [sure, setSure] = useState(false), last = quiz.tries.at(-1), n = quiz.questions.length
-  return <><p className="lead">{n} {n === 1 ? 'question' : 'questions'}. They are graded on this device, without AI.</p>
+  return <>{quiz.level && <p className="depth-line"><LevelTag level={quiz.level} /></p>}<p className="lead">{n} {n === 1 ? 'question' : 'questions'}. They are graded on this device, without AI.</p>
     <fieldset className="choice"><legend>How do you want to take it?</legend>
       {[[0, 'Without a clock', 'You see after each question if it was right, and why.'], [usual, `Timed, ${usual / 60} ${usual === 60 ? 'minute' : 'minutes'}`, 'The answers come at the end. When the time is up, it is handed in.'], [Math.ceil(usual / 2 / 30) * 30, `Fast, ${clock(Math.ceil(usual / 2 / 30) * 30)} minutes`, 'Half the time.']].map(([s, name, about]) =>
         <Radio key={s} name="limit" checked={limit === s} onChange={() => setLimit(s as number)}><span className="tick-text"><b>{name}</b><small>{about}</small></span></Radio>)}</fieldset>

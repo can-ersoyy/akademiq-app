@@ -4,7 +4,8 @@ import { OWN_LANGUAGE, RULE, type Shape } from './shapes'
 import { formatPlotPromptSpec } from '../src/lib/visuals'
 import { DEPTHS } from '../src/lib/depth'
 import { colabPrompt, librariesPrompt } from '../src/lib/libraries'
-import type { Depth } from '../src/lib/types'
+import { LEVELS } from '../src/lib/level'
+import type { Depth, Level } from '../src/lib/types'
 
 export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | /** One part of a chapter as short pieces with questions. */ 'steps' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | /** Short notes on what the student got wrong in one topic. */ 'adapt' | 'translate' | 'chat' | 'watch'
 /** What is to be done with a selected passage. own: what the student writes. */
@@ -14,6 +15,8 @@ export interface Ask { v?: number; mode: Mode; lang: string; title: string; poin
   base?: 'lecture' | 'web' | 'book' | 'paper' | 'video' | /** Outline only: new topics for a course that exists. */ 'more' | /** Practice only: a whole exam in the style of the past ones. */ 'exam' | /** Practice only: one exercise once more, a little different. */ 'variant';
   /** With the base `variant`: what changes. numbers: only the values. setup: the situation a little too. */
   twist?: 'numbers' | 'setup';
+  /** Practice and quiz: how hard it should be. Missing for a variant: as hard as the original. */
+  level?: Level;
   /** A public YouTube video, and the seconds of it to watch. */
   video?: { id: string; from: number; to: number };
   /** The problem and an AI-written solution are in the material as text instead of images. */
@@ -95,6 +98,8 @@ const TYPED = 'The student typed the work, or a part of it. That is in the text 
 const TEXTUAL = 'The problem statement and a model solution are in the material as text, not as images. The model solution was written by AI and can be wrong: work the problem out yourself first, and trust your own result where the two differ.'
 const asMaterial = (a: Ask) => (a.fromFile ? 'The problem statement is in the material as text, not as images.' : TEXTUAL)
 const ONE = 'The title names the one problem that this is about. An image can also show the edge of a neighbouring problem or its solution: ignore whatever belongs to another problem. If a solution is marked as that of the whole sheet, first find the part for this problem by its number and content. If it is not there, work as if there were no official solution.'
+/** What goes beyond the course still has to be solvable by somebody who only knows the course. */
+const BEYOND = 'Going beyond the course is wanted here. Every definition, theorem or method that the course does not teach is stated in the problem itself, briefly and exactly, so that a student who knows the course can solve it by thinking and without looking anything up. Use only established results, never invented ones. The solution says in one sentence where the idea leads.'
 const MATHS = 'Write all maths in LaTeX between $ signs, or $$ on their own lines for displayed formulas. Never put maths in code blocks and never use \\( \\) or \\[ \\].'
 const FIGURE = `Figures: where a diagram, plot, circuit, drawing or photo is needed, put this on its own line: ![short description](fig:N:ymin,xmin,ymax,xmax)
 N is the image number. The four numbers are the box of the figure in that image, from 0 to 1000, measured from the top left. Make the box include all labels of the figure. Never use a figure for text, formulas or tables: write those out.`
@@ -567,7 +572,7 @@ Types:
 - ONE: one of 4 options is right. MANY: 2 or more of 4 to 6 options are right. TRUE: a statement that is true or false. NUMBER: the answer is one number. WORD: the answer is a term of 1 to 3 words.
 
 Rules:
-- Ask for understanding: what follows, what changes if, which step is wrong, which method fits, small calculations. Seldom ask for a bare definition.
+${a.level === 'advanced' ? `- ${BEYOND.replaceAll('problem', 'question').replace('The solution says', 'WHY says')}\n` : ''}- Ask for understanding: what follows, what changes if, which step is wrong, which method fits, small calculations. Seldom ask for a bare definition.
 - Wrong options are mistakes that students really make, about as long and as exact as the right one. Never use "all of the above" or "none of the above". Spread the right answers over the letters. About half of the statements are false.
 - Work out every answer and check it a second time. Leave out a question if more than what you mark could be right.
 - NUMBER: say in the question which unit and how it is rounded. The answer has digits only, or a formula of numbers such as 3*pi/4, without a unit. WORD: give other ways to write the same term, also in English, separated by |.
@@ -668,8 +673,9 @@ The material contains THE PLAN OF THE EXAM, what is known about HOW THE PROFESSO
 Rules:
 - Write one problem for each line of the plan, in its order, about its topics, in its style and with its points.
 - Ask only about the topics that the plan names. What a problem needs from other topics is given in the problem.
-- Match the past exams in the way problems are built and divided into parts, in length, wording, notation and difficulty. If the material has none, set the problems like a usual written exam at a university, at its level. Build in the typical traps where they fit, without pointing to them in the problem.
-- Never copy a past problem, not even with other numbers: ask for something new that tests the same skill.
+- Match the past exams in the way problems are built and divided into parts, in length, wording and notation. If the material has none, set the problems like a usual written exam at a university. Build in the typical traps where they fit, without pointing to them in the problem.
+- Difficulty: ${(LEVELS[a.level ?? 'medium'] ?? LEVELS.medium).exam}. The points and the number of problems stay as in the plan.
+${a.level === 'advanced' ? `- ${BEYOND}\n` : ''}- Never copy a past problem, not even with other numbers: ask for something new that tests the same skill.
 - Give all data that a problem needs, and choose numbers that work out well. Do not refer to figures, files, past exams or the professor.
 - Say behind each part how many points it gives. Together they are the points of the problem.
 - Work out every solution completely and check it a second time by another way, for example by inserting the result. If a problem turns out to be flawed, replace it.
@@ -691,8 +697,8 @@ text of the solution
 The original and, if there is one, its solution are in the ${a.labels.length ? 'images and the material' : 'material'}. A solution written by AI can be wrong.
 
 Rules:
-- The new version is solved with the same method, the same kind of steps and about the same amount of work, and has the same parts. A student who has understood the original can solve it, and one who only copied its solution cannot.
-- ${a.twist === 'setup' ? 'Change the setup slightly: another situation, other given and wanted quantities, a condition turned around, or another function, matrix or data set of the same kind. Use other numbers too. Do not add a method that the original does not need.' : 'Keep the situation, the wording and the questions as they are. Change the numbers, functions, matrices or data, so that every result is different. If a part has no numbers, such as a proof or a question about understanding, ask about a closely related statement of the same kind.'}
+${a.level && LEVELS[a.level] ? `- The new version trains the same core method, but its difficulty is: ${LEVELS[a.level].ask}. It is one problem, so aim at that level directly. Change the number of steps and parts as that needs, and add or leave out a further idea if it helps.${a.level === 'advanced' ? `\n- ${BEYOND}` : ''}` : '- The new version is solved with the same method, the same kind of steps and about the same amount of work, and has the same parts. A student who has understood the original can solve it, and one who only copied its solution cannot.'}
+- ${a.twist === 'setup' ? 'Change the setup slightly: another situation, other given and wanted quantities, a condition turned around, or another function, matrix or data set of the same kind. Use other numbers too.' + (a.level ? '' : ' Do not add a method that the original does not need.') : 'Keep the situation, the wording and the questions as they are. Change the numbers, functions, matrices or data, so that every result is different. If a part has no numbers, such as a proof or a question about understanding, ask about a closely related statement of the same kind.'}
 - Choose values that work out well by hand and that make sense in the situation. Check that every condition the method needs still holds, such as an invertible matrix or a convergent series.
 - Give all data that the problem needs. The student does not see the original, so never refer to it, to its figures or to other files. If the original has a figure, describe what matters about it in words or in a table.
 - Different from the versions that already exist, if the material lists any.
@@ -714,7 +720,7 @@ text of the solution
 The material contains the chapter that the student has read, how many problems to write and how hard they are, and problems that already exist.
 
 Rules:
-- Every problem can be solved on paper with what the chapter teaches. Give all data it needs. Mix calculations, derivations and questions about understanding, as they fit the topic.
+${a.level === 'advanced' ? `- Every problem can be solved on paper and builds on the chapter. ${BEYOND}` : '- Every problem can be solved on paper with what the chapter teaches.'} Give all data it needs. Mix calculations, derivations and questions about understanding, as they fit the topic.
 - Choose numbers that work out well. Do not refer to figures, files or to the chapter.
 - No repetition of existing problems, not even with other numbers.
 - Work out every solution completely and check it a second time by another way, for example by inserting the result. If a problem turns out to be flawed, replace it.

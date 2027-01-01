@@ -22,6 +22,7 @@ import { Explain } from './Explain'
 import { Left, QuotaPill, useQuota } from './Quota'
 import { modelName, PickModel, Which } from './Which'
 import { route, type By } from '../lib/local'
+import { LEVELS } from '../lib/level'
 import { checkResultWork } from '../lib/practice'
 import { pagesOf, printPages } from '../lib/export'
 import { Content } from './Reader'
@@ -307,7 +308,7 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     <header className="bar">
       <HomeButton alone />
       <IconButton label={backTo} icon="back" onClick={leave} />
-      <div className="where"><h1>{title || shown.name(file)}</h1><span>{practice && 'AI practice, '}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span><SavedMark /></div>
+      <div className="where"><h1>{title || shown.name(file)}</h1><span>{practice && 'AI practice, '}{marker.level && LEVELS[marker.level] && `${LEVELS[marker.level].name.toLowerCase()}, `}{shown.name(file)}{marker.points ? `, ${marker.points} ${marker.points === 1 ? 'point' : 'points'}` : ''}</span><SavedMark /></div>
       {!phone && <>
       <IconButton label="Previous problem" icon="back" disabled={at < 1} onClick={() => step(problems[at - 1])} />
       <span className="pos" title={topicId ? 'Problems of this topic' : 'Problems of this sheet'}>{at + 1} / {problems.length}</span>

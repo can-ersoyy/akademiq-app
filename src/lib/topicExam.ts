@@ -6,7 +6,7 @@ import type { By } from './local'
 import { areaOf } from './match'
 import { orCloud } from './loop'
 import { keepMock, type MockPart } from './mock'
-import type { CourseRec, ExamStyle, FileRec, Fingerprint, Topic, TypesetRec } from './types'
+import type { CourseRec, ExamStyle, FileRec, Fingerprint, Level, Topic, TypesetRec } from './types'
 
 /*
  * A mock exam about some topics only. Either it is put together from problems that the course already has, without AI,
@@ -87,15 +87,15 @@ export interface Made { id: string; /** How many problems it has. */ count: numb
 /** Puts an exam together from problems that the course already has. No AI. */
 export async function reuseExam(course: CourseRec, ids: string[], count: number): Promise<Made> {
   const { files, topics, report } = await look(course.id), typeset = new Map((await db.list('typeset', course.id)).map(t => [t.id, t])), mine = topics.filter(t => ids.includes(t.id))
-  const parts = pickFrom(poolOf(files, topics, typeset), mine.map(t => t.id), count).map(({ problem: p, rec }): MockPart => ({ solutionSha: rec.solutionSha, text: rec.text, solution: rec.solution, result: rec.result, doubt: rec.doubt, model: rec.model, images: rec.images, points: p.marker.points, title: p.marker.title }))
+  const parts = pickFrom(poolOf(files, topics, typeset), mine.map(t => t.id), count).map(({ problem: p, rec }): MockPart => ({ solutionSha: rec.solutionSha, text: rec.text, solution: rec.solution, result: rec.result, doubt: rec.doubt, model: rec.model, images: rec.images, points: p.marker.points, title: p.marker.title, level: p.marker.level }))
   if (!parts.length) throw new Error('notext')
   return { id: await keepMock(course, parts, nameFor(mine), `${minutesOf(report, parts)} minutes`), count: parts.length }
 }
 
-export interface Wish { ids: string[]; count: number; /** In the style of the past exams, whose problems the AI then reads. */ like: boolean }
+export interface Wish { ids: string[]; count: number; /** In the style of the past exams, whose problems the AI then reads. */ like: boolean; level: Level }
 /** Lets an AI write an exam with new problems about the chosen topics. Uses one request. */
 export const writeExam = (course: CourseRec, wish: Wish, by: By, step: (label: string) => void = () => {}, model?: string): Promise<Made> => orCloud(by, by => writeBy(course, wish, by, step, model))
-async function writeBy(course: CourseRec, { ids, count, like }: Wish, by: By, step: (label: string) => void, model?: string): Promise<Made> {
+async function writeBy(course: CourseRec, { ids, count, like, level }: Wish, by: By, step: (label: string) => void, model?: string): Promise<Made> {
   step('Getting ready')
   const { files, topics, report } = await look(course.id), mine = topics.filter(t => ids.includes(t.id))
   if (!mine.length) throw new Error('no topics')
@@ -107,7 +107,7 @@ async function writeBy(course: CourseRec, { ids, count, like }: Wish, by: By, st
   const near = all.filter(a => a.topics.some(t => ids.includes(t)))
   const slots = slotsFor(mine, count, like ? report : { ...report, styles: null }, print)
   step('Writing the exam')
-  const parts = (await writeSlots(course, slots, print, topics, near.length ? near : all.slice(-6), by, step, model)).slice(0, count)
+  const parts = (await writeSlots(course, slots, print, topics, near.length ? near : all.slice(-6), by, step, level, model)).slice(0, count)
   // Half an exam would only look like one.
   if (!parts.length || parts.length * 2 < slots.length) throw new Error('no problems')
   return { id: await keepMock(course, parts, nameFor(mine), `${minutesOf(report, parts)} minutes`), count: parts.length }

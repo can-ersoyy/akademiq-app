@@ -12,6 +12,8 @@ import { Icon, Rich } from './bits'
 import { useLive } from './hooks'
 import { useOwn } from './OwnAi'
 import { Left } from './Quota'
+import { LEVELS, USUAL_LEVEL } from '../lib/level'
+import { PickLevel } from './Level'
 import { howOfPick, modelName, ModelSelect } from './Which'
 import './forensics.css'
 
@@ -72,19 +74,21 @@ function Print({ course, files, report }: { course: CourseRec; files: FileRec[];
     if (own) return `own:${own}`
     return signedIn ? '' : here.size ? 'device' : PASTE
   })
+  const [level, setLevel] = useState(USUAL_LEVEL)
   const free = model === PASTE || model.startsWith('own:') || model === 'device'
   const print = course.fingerprint, fresh = print?.sig === sigOf(files), titles = new Map(report.topics.map(t => [t.id, t.title])), likely = radar(report, print)
   const named = (l: TopicRef[]) => l.map(t => (t.id ? { id: titles.has(t.id) ? t.id : undefined, title: titles.get(t.id) ?? t.title } : t))
   const run = async (what: 'read' | 'boss', by?: By, m?: string) => {
     const how = by ? { by, ...(m ? { model: m } : {}) } : howOfPick(model)
     setBusy(what); setError(''); setStep(''); setMade('')
-    try { if (what === 'read') await analyse(course, how.by, how.model); else setMade(await makeBoss(course, how.by, setStep, how.model)) } catch (e) { console.warn('akademiq forensics', e); setError(say(e)) }
+    try { if (what === 'read') await analyse(course, how.by, how.model); else setMade(await makeBoss(course, how.by, level, setStep, how.model)) } catch (e) { console.warn('akademiq forensics', e); setError(say(e)) }
     setBusy('')
   }
   const combos = [...(print?.combos ?? []).map(c => ({ topics: named(c.topics), text: c.text })), ...report.pairs.filter(p => !print?.combos.some(c => [p.a, p.b].every(id => c.topics.some(t => t.id === id)))).map(p => ({ topics: named([{ id: p.a, title: '' }, { id: p.b, title: '' }]), text: p.problems ? `Together in ${some(p.problems, 'problem')}.` : `Both in ${p.exams} of ${report.exams.length} exams, in separate problems.` }))]
   return <>
     <section className="part"><h2>Boss exam</h2><p className="fine">AI writes a new exam with solutions, with the usual number of problems and points, the weight of the topics, the style and the traps of the past exams. It can contain mistakes.</p>
       {course.archived ? <p className="fine">Bring the course back from the archive to use this.</p> : <>
+        <div className="quiz-make"><PickLevel value={level} onChange={setLevel} disabled={!!busy} /></div><p className="fine">{level === 'medium' ? 'As hard as your past exams' : LEVELS[level].about}.</p>
         <ModelSelect value={model} onChange={setModel} kind="writes" />
         <div className="row"><button className="main" disabled={!!busy} onClick={() => void run('boss')}><Icon name="spark" size={18} />{busy === 'boss' ? step || 'Getting ready' : 'Write a boss exam'}</button></div>
         <p className="fine" role="status">{busy === 'boss' ? 'This can take a few minutes. Stay on this page.' : free ? '' : <>Uses {fresh ? 'one AI request' : 'two AI requests, because the past exams are read first'}{!own && <Left kind="writes" before=", " />}.</>}</p></>}

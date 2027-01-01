@@ -1,5 +1,6 @@
 import { askHealed, askLocalForm } from './heal'
 import { flat, form, list, listOf, oneOf, parseForm, SLASHES, text } from './forms'
+import { LEVELS, USUAL_LEVEL } from './level'
 import { PROBLEM_RULES, problemForm, problemsText } from './practice'
 import { LoopError, orCloud, UseCloud } from './loop'
 import { pretty, isPractice, problemsOf } from './course'
@@ -13,7 +14,7 @@ import { readPractice } from './parse'
 import { syncSoon } from './sync'
 import { answerLang } from './translate'
 import { wordsOf } from './tutor'
-import type { CourseRec, ExamStyle, FileRec, Fingerprint, LessonRec, Topic, TopicRef } from './types'
+import type { CourseRec, ExamStyle, FileRec, Fingerprint, LessonRec, Level, Topic, TopicRef } from './types'
 import { onlyWords } from './visuals'
 import { problemText } from './writer'
 
@@ -275,30 +276,30 @@ async function describe(course: CourseRec, by: By, model?: string): Promise<Fing
 }
 
 /** Lets an AI write one problem for each slot of a plan. The cloud does it in one request. Fewer problems can come back than were asked for. */
-export async function writeSlots(course: CourseRec, slots: Slot[], print: Fingerprint | undefined, topics: Topic[], asked: Asked[], by: By, step: (label: string) => void, model?: string): Promise<MockPart[]> {
+export async function writeSlots(course: CourseRec, slots: Slot[], print: Fingerprint | undefined, topics: Topic[], asked: Asked[], by: By, step: (label: string) => void, level: Level, model?: string): Promise<MockPart[]> {
   const parts: MockPart[] = []
-  const add = (made: ReturnType<typeof readPractice>, model: string, at = 0) => made.forEach((p, i) => parts.push({ text: p.text, solution: p.solution, result: p.result, points: p.points ?? slots[at + i]?.points ?? null, title: p.title, solutionSha: 'ai', doubt: false, model }))
+  const add = (made: ReturnType<typeof readPractice>, model: string, at = 0) => made.forEach((p, i) => parts.push({ text: p.text, solution: p.solution, result: p.result, points: p.points ?? slots[at + i]?.points ?? null, title: p.title, solutionSha: 'ai', doubt: false, model, level }))
   if (by === 'device') {
     // A small model loses the thread in a whole exam, so it writes one problem at a time.
     let failed: unknown
     for (const [i, s] of slots.entries()) {
       step(`Writing problem ${i + 1} of ${slots.length}`)
       const near = asked.filter(a => a.topics.some(t => s.topics.some(x => x.id === t)))
-      const r = await askLocalForm(problemsText, LOCAL_BOSS(languageName(course.lang)), `Course: ${course.title}\n${materialForBoss(course, [s], print, topics, new Map(), near.length ? near.slice(-2) : asked.slice(-2), 5000)}`, 900, problemForm(1)).catch(e => { if (e instanceof UseCloud || e instanceof LoopError) throw e; failed = e; return null })
+      const r = await askLocalForm(problemsText, LOCAL_BOSS(languageName(course.lang)), `Course: ${course.title}\nDifficulty: ${LEVELS[level].exam}\n${materialForBoss(course, [s], print, topics, new Map(), near.length ? near.slice(-2) : asked.slice(-2), 5000)}`, 900, problemForm(1)).catch(e => { if (e instanceof UseCloud || e instanceof LoopError) throw e; failed = e; return null })
       if (r) add(readPractice(r.text, false).slice(0, 1), r.model, i)
     }
     if (failed && parts.length * 2 < slots.length) throw failed
   } else {
     const lessons = new Map((await Promise.all(topics.map(t => db.get('lesson', `${course.id}/${t.id}`)))).flatMap((l, i) => (l ? [[topics[i].id, l] as const] : [])))
-    const r = await askHealed({ mode: 'practice', base: 'exam', model, lang: course.lang, title: course.title, context: materialForBoss(course, slots, print, topics, lessons, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
+    const r = await askHealed({ mode: 'practice', base: 'exam', level, model, lang: course.lang, title: course.title, context: materialForBoss(course, slots, print, topics, lessons, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
     add(readPractice(r.text, r.cut).slice(0, slots.length), String(r.model))
   }
   return parts
 }
 
 /** Writes an exam in the style of the professor and puts it into the course. Reads the past exams first if that was not done yet. Returns the id of its file. */
-export const makeBoss = (course: CourseRec, by: By, step: (label: string) => void = () => {}, model?: string): Promise<string> => orCloud(by, by => writeBoss(course, by, step, model))
-async function writeBoss(course: CourseRec, by: By, step: (label: string) => void, model?: string): Promise<string> {
+export const makeBoss = (course: CourseRec, by: By, level: Level = USUAL_LEVEL, step: (label: string) => void = () => {}, model?: string): Promise<string> => orCloud(by, by => writeBoss(course, by, level, step, model))
+async function writeBoss(course: CourseRec, by: By, level: Level, step: (label: string) => void, model?: string): Promise<string> {
   const { files, topics, report } = await look(course.id)
   if (!report.exams.length) throw new Error('no exams')
   let print = (await db.get('course', course.id))?.fingerprint
@@ -309,7 +310,7 @@ async function writeBoss(course: CourseRec, by: By, step: (label: string) => voi
   }
   step('Writing the exam')
   const asked = await askedOf(report, topics), slots = blueprint(report, print, by === 'device' ? 4 : 10)
-  const parts = await writeSlots(course, slots, print, topics, asked, by, step, model)
+  const parts = await writeSlots(course, slots, print, topics, asked, by, step, level, model)
   // Half an exam would only look like one.
   if (parts.length * 2 < slots.length) throw new Error('no problems')
   const minutes = Math.round(middle(report.exams.map(e => guessMinutes(e.file))) / 5) * 5

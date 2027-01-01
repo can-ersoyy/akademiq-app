@@ -7,7 +7,7 @@ import type { CourseRec, FileRec, LessonRec, PlanRec } from '../lib/types'
 import { addExtras, bringBack, earlierText, swapText, inScope, keepText, PARTS, partsOf, progressOf, resumeWriting, stopWriting, topicState, writeAgain, writeBy, writeParts, writeTopic } from '../lib/writer'
 import { Generate, MakePart, UNITS, useParts, useWriter } from './Generate'
 import { aiError, AI_ERRORS } from '../lib/check'
-import { dropPractice, writePractice, writePracticeLocal, type Hardness } from '../lib/practice'
+import { dropPractice, writePractice, writePracticeLocal } from '../lib/practice'
 import { makeQuiz, QUIZZES, type QuizKind } from '../lib/quiz'
 import { assignTo, homeOf } from '../lib/assign'
 import { syncSoon } from '../lib/sync'
@@ -19,7 +19,9 @@ import { HomeButton } from './Main'
 import { Rich } from './bits'
 import { PASTE } from '../lib/paste'
 import { howOfPick, modelName, ModelSelect, PickModel, Which } from './Which'
+import { LEVELS, levelOf, USUAL_LEVEL } from '../lib/level'
 import { DepthTag, FirstLength, Longer } from './Length'
+import { LevelTag, PickLevel } from './Level'
 import { localState, onLocal } from '../lib/local'
 import { Explain } from './Explain'
 import { FormulaPlay } from './FormulaLab'
@@ -118,7 +120,7 @@ export function TopicPage({ courseId, topicId }: { courseId: string; topicId: st
       {d.lesson && <AdaptCard course={d.course} topic={topicHere} lesson={d.lesson} />}
       {d.lesson?.sections.map(s => <section key={s.kind} className={'part ' + s.kind}><h2>{name[s.kind]}</h2>{s.kind === 'explanation' && <Jump text={s.text} />}<Explain place={`${courseId}/${topicId}/${s.kind}${d.tongue && '@' + d.tongue}`} where={{ courseId, title: topic.title }} edit={d.course!.archived || d.lesson!.missing?.length ? undefined : { kind: 'lesson', part: s.kind, id: d.lesson!.id, courseId, lang: d.tongue || undefined, title: topic.title }}><FormulaPlay all={s.kind === 'formulas'}><Content text={s.text} images={d.lesson!.images} lang={lang} course={courseId} edit={!d.course!.archived} /></FormulaPlay></Explain></section>)}
       {!!d.lesson?.cards.length && <section className="part"><h2>{name.cards}</h2><Cards lesson={d.lesson} courseId={courseId} title={topic.title} lang={d.tongue || undefined} archived={!!d.course.archived} /></section>}
-      {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0], topic.id)}><b>{d.shown.name(ps[0].file)}</b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p, topic.id)} title={d.shown.marker(p.file, p.marker)} aria-label={`${p.marker.label} ${d.shown.marker(p.file, p.marker)}${d.progress.get(p.key) === 'done' ? ', done' : d.progress.get(p.key) === 'started' ? ', started' : ''}`.trim()}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) ? <DropSet file={ps[0].file} /> : ps[0].file.mime === 'application/pdf' && <a className="apart" href={`#/c/${courseId}/split/${ps[0].file.id}`}>Split or change topics</a>}</div></li>)}</ul></section>}
+      {problems.length > 0 && <section className="part"><h2>{name.practise}</h2><ul className="sheets">{[...bySheet].map(([id, ps]) => <li key={id}><a className="sheet-name" href={'#' + link(ps[0], topic.id)}><b>{d.shown.name(ps[0].file)} <LevelTag level={levelOf(ps[0].file)} /></b><span>{isPractice(ps[0].file) ? 'Made by AI, with solutions' : ps[0].file.category === 'exam' ? 'Past exam' : ps[0].file.part ? 'From the book' : 'Exercise sheet'}</span></a><div className="chips">{ps.map(p => <a key={p.key} className={'chip ' + (d.progress.get(p.key) ?? 'open')} href={'#' + link(p, topic.id)} title={d.shown.marker(p.file, p.marker)} aria-label={`${p.marker.label} ${d.shown.marker(p.file, p.marker)}${d.progress.get(p.key) === 'done' ? ', done' : d.progress.get(p.key) === 'started' ? ', started' : ''}`.trim()}>{p.marker.label || 'All'}</a>)}{isPractice(ps[0].file) ? <DropSet file={ps[0].file} /> : ps[0].file.mime === 'application/pdf' && <a className="apart" href={`#/c/${courseId}/split/${ps[0].file.id}`}>Split or change topics</a>}</div></li>)}</ul></section>}
       <Quizzes courseId={courseId} topicId={topicId} />
       <FromSheet courseId={courseId} topic={topicHere} files={d.files} name={d.shown.name} />
       {d.lesson && backend.signedIn() && <MorePractice course={d.course} topic={topicHere} first={!problems.length} />}
@@ -140,7 +142,7 @@ export function Unwritten({ course, topicId, problems }: { course: CourseRec; to
 function Quizzes({ courseId, topicId }: { courseId: string; topicId: string }) {
   const list = useLive(async () => (await db.list('quiz', courseId)).filter(q => q.topicId === topicId && !q.deleted).sort((a, b) => a.at - b.at), ['quiz'], [courseId, topicId])
   if (!list?.length) return null
-  return <section className="part"><h2>Quizzes</h2><ul className="files">{list.map(q => { const best = [...q.tries].filter(t => t.of === q.questions.length).sort((a, b) => b.right - a.right)[0]; return <li key={q.id}><a href={`#/c/${courseId}/quiz/${q.id}`}><Icon name="check" />{q.title}<span>{best ? `Best: ${best.right} of ${best.of}` : `${q.questions.length} questions`}</span></a></li> })}</ul></section>
+  return <section className="part"><h2>Quizzes</h2><ul className="files">{list.map(q => { const best = [...q.tries].filter(t => t.of === q.questions.length).sort((a, b) => b.right - a.right)[0]; return <li key={q.id}><a href={`#/c/${courseId}/quiz/${q.id}`}><Icon name="check" />{q.title}<LevelTag level={q.level} /><span>{best ? `Best: ${best.right} of ${best.of}` : `${q.questions.length} questions`}</span></a></li> })}</ul></section>
 }
 /** Takes problems of other sheets into the topic. A sheet can belong to more than one. */
 function FromSheet({ courseId, topic, files, name }: { courseId: string; topic: PlanRec['topics'][number]; files: FileRec[]; name: (f: FileRec) => string }) {
@@ -151,20 +153,21 @@ function FromSheet({ courseId, topic, files, name }: { courseId: string; topic: 
   return <details className="from-sheet"><summary>Add problems from a sheet of the course</summary><ul className="sheets">{left.map(({ f, ps }) => <li key={f.id}><span className="sheet-name"><b>{name(f)}</b><span>{ps.length === 1 ? 'One piece' : `${ps.length} problems`}</span></span><Row as="span"><Button onClick={() => add(f, ps.map(p => p.marker.id))}>Add all</Button>{f.mime === 'application/pdf' && <ButtonLink href={`#/c/${courseId}/split/${f.id}`}>Choose parts</ButtonLink>}</Row></li>)}</ul></details>
 }
 function MorePractice({ course, topic, first }: { course: CourseRec; topic: PlanRec['topics'][number]; first: boolean }) {
-  const [kind, setKind] = useState<QuizKind | 'written'>('written'), [count, setCount] = useState(10), [how, setHow] = useState<Hardness>('mixed'), [model, setModel] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
+  const [kind, setKind] = useState<QuizKind | 'written'>('written'), [count, setCount] = useState(10), [level, setLevel] = useState(USUAL_LEVEL), [model, setModel] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState(false)
   const make = async (by?: By, picked?: string) => {
     const chosen = by || picked ? { by: by ?? route('practice'), model: picked } : model ? howOfPick(model) : { by: route('practice') }
     const who = chosen.by
     if (who === 'ask') { setAsk(true); return }
     setAsk(false); setBusy(true); setError('')
-    try { if (kind === 'written') await (who === 'device' ? writePracticeLocal(course, topic, how) : writePractice(course, topic, how, undefined, chosen.model)); else { const here = location.hash, quiz = await makeQuiz(course, topic, kind, how, who === 'device' ? 4 : count, who, chosen.model); if (location.hash === here) go(`/c/${course.id}/quiz/${quiz.id}`) } } catch (e) { setError(aiError(e)) }
+    try { if (kind === 'written') await (who === 'device' ? writePracticeLocal(course, topic, level) : writePractice(course, topic, level, undefined, chosen.model)); else { const here = location.hash, quiz = await makeQuiz(course, topic, kind, level, who === 'device' ? 4 : count, who, chosen.model); if (location.hash === here) go(`/c/${course.id}/quiz/${quiz.id}`) } } catch (e) { setError(aiError(e)) }
     setBusy(false)
   }
   return <section className="part more-practice"><h2>{first ? 'Practice' : 'More practice'}</h2><p className="fine">{kind === 'written' ? 'AI makes 5 new problems for this topic, to solve by hand, with solutions.' : 'AI makes a quiz for this topic. You can take it at your own pace or against the clock, as often as you like.'} They can contain mistakes. Uses one AI request.</p>
     {ask && <Which device="Makes a few without the internet. They are shorter and simpler." kind="writes" onPick={(by, picked) => void make(by, picked)} />}
     <div className="quiz-make"><label>Type<select value={kind} disabled={busy} onChange={e => setKind(e.target.value as QuizKind | 'written')}><option value="written">Written problems</option>{Object.entries(QUIZZES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></label>
-      <label>Difficulty<select value={how} disabled={busy} onChange={e => setHow(e.target.value as Hardness)}><option value="easy">Easy</option><option value="mixed">Mixed</option><option value="hard">Hard</option></select></label>
+      <PickLevel value={level} onChange={setLevel} disabled={busy} />
       {kind !== 'written' && <label>Questions<select value={count} disabled={busy} onChange={e => setCount(Number(e.target.value))}>{[5, 10, 15, 20].map(n => <option key={n}>{n}</option>)}</select></label>}</div>
+    <p className="fine">{LEVELS[level].about}.</p>
     <ModelSelect value={model} onChange={setModel} kind="writes" showNote={false} />
     <Row><Button disabled={busy} onClick={() => void make()}>{busy ? kind === 'written' ? 'Making problems' : 'Making the quiz' : kind === 'written' ? 'Make problems' : 'Make quiz'}</Button><Button disabled={busy} onClick={() => void make('cloud', PASTE)}>Use my own chatbot</Button></Row>{error && <p className="bad" role="alert">{error}</p>}</section>
 }

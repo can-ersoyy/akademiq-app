@@ -439,6 +439,28 @@ body.print-export .print-pages {
 .rich h4 {
   margin: 1.2em 0 0.3em;
 }
+.level-tag svg {
+  fill: currentColor;
+}
+.badge.level-tag.easy {
+  color: var(--soft);
+}
+.badge.level-tag.medium,
+.badge.level-tag.hard {
+  color: var(--blue);
+}
+.badge.level-tag.hard {
+  background: color-mix(in srgb, var(--blue) 12%, var(--paper));
+}
+.badge.level-tag.advanced {
+  background: var(--fill);
+  border-color: var(--fill);
+  color: var(--on-fill);
+}
+.files .badge.level-tag {
+  margin-inline-start: 0;
+  font-size: 0.78rem;
+}
 .depth-tag svg {
   fill: currentColor;
 }

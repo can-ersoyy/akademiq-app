@@ -9,21 +9,19 @@ import { flat, form, list, listOf, parseForm, SLASHES, str, text } from './forms
 import { UseCloud } from './loop'
 import { formula, onlyWords } from './visuals'
 import { syncSoon } from './sync'
-import type { CheckRec, CourseRec, FileRec, Topic, TypesetRec } from './types'
-
-export type Hardness = 'easy' | 'mixed' | 'hard'
-export const HOW: Record<Hardness, string> = { easy: 'easy, to get used to the topic', mixed: 'from easy to exam level, in rising order', hard: 'at the level of the hardest problems of a university exam' }
+import { LEVELS, USUAL_LEVEL } from './level'
+import type { CheckRec, CourseRec, FileRec, Level, Topic, TypesetRec } from './types'
 
 /** The set that the writer makes by itself has a fixed name, so two devices never make it twice. */
 export const firstSet = (topic: Topic, courseId: string) => `q${courseId}-${topic.id}`
 
 /** Saves a set of practice problems as a file with texts. Both writers use it. */
-async function keep(course: CourseRec, topic: Topic, made: PracticeProblem[], model: string): Promise<void> {
+async function keep(course: CourseRec, topic: Topic, made: PracticeProblem[], model: string, level: Level): Promise<void> {
   const now = await db.list('file', course.id), first = firstSet(topic, course.id), id = now.some(f => f.id === first) ? `q${newId()}` : first, sha = `practice-${id}`, n = now.filter(f => f.topicId === topic.id && isPractice(f) && !f.variantOf).length + 1
   const file: FileRec = {
     id, courseId: course.id, path: `practice/${id}`, name: `${topic.title}${n > 1 ? ` (${n})` : ''}`, folder: course.lang === 'de' ? 'Übungen von AI' : 'AI practice', order: 1e6 + now.length, sha, size: 0, mime: PRACTICE,
     category: 'exercise', forId: null, sortedByHand: true, topicId: topic.id, bands: [],
-    markers: made.map((p, i) => ({ id: `${i + 1}`, label: `${i + 1}`, title: p.title, points: p.points, page: 1, y: 0 })),
+    markers: made.map((p, i) => ({ id: `${i + 1}`, label: `${i + 1}`, title: p.title, points: p.points, page: 1, y: 0, level })),
   }
   await db.put('typeset', ...made.map((p, i): TypesetRec => ({ id: `${id}/${i + 1}`, courseId: course.id, sha, solutionSha: 'ai', text: p.text, solution: p.solution, result: p.result, images: [], doubt: false, model, at: Date.now() })))
   await db.put('file', file)
@@ -31,17 +29,17 @@ async function keep(course: CourseRec, topic: Topic, made: PracticeProblem[], mo
 }
 
 /** Lets the AI write practice problems with solutions for one topic. Uses one request. */
-export async function writePractice(course: CourseRec, topic: Topic, how: Hardness = 'mixed', count = 5, model?: string): Promise<void> {
+export async function writePractice(course: CourseRec, topic: Topic, level: Level = USUAL_LEVEL, count = 5, model?: string): Promise<void> {
   const [lesson, files, typeset] = await Promise.all([db.get('lesson', `${course.id}/${topic.id}`), db.list('file', course.id), db.list('typeset', course.id)])
   const texts = new Map(typeset.map(t => [t.id, t.text])), own = files.filter(f => f.topicId === topic.id && isPractice(f))
   const old = [...topic.problems, ...own.filter(f => !f.deleted).flatMap(f => problemsOf(f).map(p => p.key))].flatMap(k => texts.get(k)?.replace(/\s+/g, ' ').slice(0, 350) ?? []).slice(0, 30)
-  const context = [`Number of problems: ${count}`, `Difficulty: ${HOW[how]}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, '',
+  const context = [`Number of problems: ${count}`, `Difficulty: ${LEVELS[level].ask}`, ...(course.info ? ['NOTES FROM THE STUDENT ABOUT THE COURSE:', course.info] : []), '', 'WHAT THE TOPIC IS ABOUT:', topic.summary, '',
     ...(lesson ? ['THE CHAPTER:', onlyWords(lesson.sections.map(s => s.text).join('\n\n').replace(/!\[[^\]]*\]\(fig:[^)]*\)/g, '')).slice(0, 90_000)] : []),
     ...(old.length ? ['', 'PROBLEMS THAT ALREADY EXIST:', ...old.map(t => `- ${t}`)] : [])].join('\n')
-  const r = await askHealed({ mode: 'practice', model, lang: course.lang, title: topic.title, context, labels: [] }, [])
+  const r = await askHealed({ mode: 'practice', level, model, lang: course.lang, title: topic.title, context, labels: [] }, [])
   const made = readPractice(r.text, r.cut)
   if (!made.length) throw new Error('no problems')
-  await keep(course, topic, made, String(r.model))
+  await keep(course, topic, made, String(r.model), level)
 }
 
 /** The form in which a small model writes problems. */
@@ -58,17 +56,17 @@ export function problemsText(answer: string): string {
 }
 
 /** Lets the AI on the device write 2 practice problems, offline and without a request. They carry their final result, so that it can be checked by calculation. */
-export async function writePracticeLocal(course: CourseRec, topic: Topic, how: Hardness = 'mixed'): Promise<void> {
+export async function writePracticeLocal(course: CourseRec, topic: Topic, level: Level = USUAL_LEVEL): Promise<void> {
   const [lesson, files] = await Promise.all([db.get('lesson', `${course.id}/${topic.id}`), db.list('file', course.id)])
   const old = files.filter(f => f.topicId === topic.id && isPractice(f) && !f.deleted).flatMap(f => problemsOf(f).map(p => p.marker.title)).filter(Boolean).slice(0, 12)
   const r = await askLocalForm(problemsText,
     `You write practice problems for a university student about one topic. Answer in ${languageName(answerLang(course))}. Answer as JSON with 2 different problems. Choose numbers that work out well. "points" is between 2 and 15. ${PROBLEM_RULES}`,
-    `Topic: ${topic.title}\nWhat it is about: ${topic.summary}\nDifficulty: ${HOW[how]}${lesson ? `\n\nWhat the chapter taught:\n${onlyWords(lesson.sections.map(s => s.text).join('\n\n')).slice(0, 8000)}` : ''}${old.length ? `\n\nProblems that already exist, do not repeat them:\n${old.join('\n')}` : ''}`,
+    `Topic: ${topic.title}\nWhat it is about: ${topic.summary}\nDifficulty: ${LEVELS[level].ask}${lesson ? `\n\nWhat the chapter taught:\n${onlyWords(lesson.sections.map(s => s.text).join('\n\n')).slice(0, 8000)}` : ''}${old.length ? `\n\nProblems that already exist, do not repeat them:\n${old.join('\n')}` : ''}`,
     1400, problemForm(2)).catch(e => { if (e instanceof UseCloud) return null; throw e })
-  if (!r) return writePractice(course, topic, how)
+  if (!r) return writePractice(course, topic, level)
   const made = readPractice(r.text, false)
   if (!made.length) throw new Error('no problems')
-  await keep(course, topic, made, r.model)
+  await keep(course, topic, made, r.model, level)
 }
 
 /** A formula of numbers only, as the student or the AI wrote it. null: it is not one. */
