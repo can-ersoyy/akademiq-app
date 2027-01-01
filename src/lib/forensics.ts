@@ -86,7 +86,7 @@ export interface Report {
 }
 const percent = (n: number) => `${Math.round(n * 100)} %`
 const sum = (l: number[]) => l.reduce((a, b) => a + b, 0)
-const middle = (l: number[]) => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
+export const middle = (l: number[]) => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 
 /** Counts everything that can be known without AI. `texts` are the problems that can be read already, by their keys. */
 export function reportOf(files: FileRec[], topics: Pick<Topic, 'id' | 'title' | 'problems'>[], texts: Map<string, string> = new Map()): Report {
@@ -243,7 +243,7 @@ export function materialForBoss(course: Pick<CourseRec, 'info'>, slots: Slot[], 
 }
 
 /** The words of every problem of the past exams. Problems on scans that are not typeset yet only have their title. */
-async function askedOf(report: Report, topics: Topic[]): Promise<Asked[]> {
+export async function askedOf(report: Report, topics: Topic[]): Promise<Asked[]> {
   const out: Asked[] = []
   let read = 0
   for (const { file } of report.exams) for (const p of problemsOf(paperOf(file))) {
@@ -254,7 +254,7 @@ async function askedOf(report: Report, topics: Topic[]): Promise<Asked[]> {
   return out
 }
 /** Everything about the exams of a course that is on this device. */
-async function look(courseId: string) {
+export async function look(courseId: string) {
   const [files, plan, typeset] = await Promise.all([db.list('file', courseId), db.get('plan', courseId), db.list('typeset', courseId)]), topics = plan?.topics ?? []
   return { files, topics, report: reportOf(files, topics, new Map(typeset.map(t => [t.id, t.text]))) }
 }
@@ -274,19 +274,9 @@ async function describe(course: CourseRec, by: By, model?: string): Promise<Fing
   return print
 }
 
-/** Writes an exam in the style of the professor and puts it into the course. Reads the past exams first if that was not done yet. Returns the id of its file. */
-export const makeBoss = (course: CourseRec, by: By, step: (label: string) => void = () => {}, model?: string): Promise<string> => orCloud(by, by => writeBoss(course, by, step, model))
-async function writeBoss(course: CourseRec, by: By, step: (label: string) => void, model?: string): Promise<string> {
-  const { files, topics, report } = await look(course.id)
-  if (!report.exams.length) throw new Error('no exams')
-  let print = (await db.get('course', course.id))?.fingerprint
-  if (print?.sig !== sigOf(files)) {
-    step('Reading the past exams')
-    // An answer that says nothing is no reason to stop: the numbers alone are a plan too.
-    print = await analyse(course, by, model).catch(e => { if ((e as Error).message === 'no fingerprint') return undefined; throw e })
-  }
-  step('Writing the exam')
-  const asked = await askedOf(report, topics), slots = blueprint(report, print, by === 'device' ? 4 : 10), parts: MockPart[] = []
+/** Lets an AI write one problem for each slot of a plan. The cloud does it in one request. Fewer problems can come back than were asked for. */
+export async function writeSlots(course: CourseRec, slots: Slot[], print: Fingerprint | undefined, topics: Topic[], asked: Asked[], by: By, step: (label: string) => void, model?: string): Promise<MockPart[]> {
+  const parts: MockPart[] = []
   const add = (made: ReturnType<typeof readPractice>, model: string, at = 0) => made.forEach((p, i) => parts.push({ text: p.text, solution: p.solution, result: p.result, points: p.points ?? slots[at + i]?.points ?? null, title: p.title, solutionSha: 'ai', doubt: false, model }))
   if (by === 'device') {
     // A small model loses the thread in a whole exam, so it writes one problem at a time.
@@ -303,6 +293,23 @@ async function writeBoss(course: CourseRec, by: By, step: (label: string) => voi
     const r = await askHealed({ mode: 'practice', base: 'exam', model, lang: course.lang, title: course.title, context: materialForBoss(course, slots, print, topics, lessons, asked), labels: [] }, []) as { text: string; model: string; cut: boolean }
     add(readPractice(r.text, r.cut).slice(0, slots.length), String(r.model))
   }
+  return parts
+}
+
+/** Writes an exam in the style of the professor and puts it into the course. Reads the past exams first if that was not done yet. Returns the id of its file. */
+export const makeBoss = (course: CourseRec, by: By, step: (label: string) => void = () => {}, model?: string): Promise<string> => orCloud(by, by => writeBoss(course, by, step, model))
+async function writeBoss(course: CourseRec, by: By, step: (label: string) => void, model?: string): Promise<string> {
+  const { files, topics, report } = await look(course.id)
+  if (!report.exams.length) throw new Error('no exams')
+  let print = (await db.get('course', course.id))?.fingerprint
+  if (print?.sig !== sigOf(files)) {
+    step('Reading the past exams')
+    // An answer that says nothing is no reason to stop: the numbers alone are a plan too.
+    print = await analyse(course, by, model).catch(e => { if ((e as Error).message === 'no fingerprint') return undefined; throw e })
+  }
+  step('Writing the exam')
+  const asked = await askedOf(report, topics), slots = blueprint(report, print, by === 'device' ? 4 : 10)
+  const parts = await writeSlots(course, slots, print, topics, asked, by, step, model)
   // Half an exam would only look like one.
   if (parts.length * 2 < slots.length) throw new Error('no problems')
   const minutes = Math.round(middle(report.exams.map(e => guessMinutes(e.file))) / 5) * 5

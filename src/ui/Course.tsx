@@ -20,10 +20,11 @@ import { AddTopics } from './AddTopics'
 import { ManageTopics } from './ManageTopics'
 import { settleTopics } from '../lib/topics'
 import { ExamPlan } from './Plan'
-import { buildMock } from '../lib/mock'
 import { aiError } from '../lib/check'
+import { MockExam } from './MockExam'
 import { ExamLink } from './Exam'
 import { Forensics, ForensicsLink } from './Forensics'
+import { pastExams } from '../lib/forensics'
 import { Review } from './Review'
 import { Notebooks } from './Notebooks'
 import { archive } from '../lib/archive'
@@ -57,7 +58,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
   const { course, files, progress, checks, exact, plan, lessons, shown } = data
   const live = files.filter(f => !f.replacedBy), real = live.filter(f => !isPractice(f))
   const loose = live.filter(f => f.category === 'other' || (f.category === 'supplement' && !f.forId)), lectures = live.filter(f => f.category === 'lecture')
-  const has = (t: string) => t === '' || t === 'map' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') : t === 'notebooks' ? true : t === 'forensics' ? !!live.length || !!plan : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
+  const has = (t: string) => t === '' || t === 'map' ? !!plan : t === 'review' ? data.reviewable : t === 'exercises' ? live.some(f => f.category === 'exercise') : t === 'exams' ? live.some(f => f.category === 'exam') || (!!plan?.topics.length && !course.archived) : t === 'notebooks' ? true : t === 'forensics' ? !!live.length || !!plan : t === 'files' ? !!(loose.length + lectures.length) : !!real.length || !plan
   const active = has(tab) ? tab : ['exercises', 'exams', 'files', 'sort'].find(has)!
   return <main className={'course' + (drop ? ' dropping' : '')} onDragOver={e => { e.preventDefault(); setDrop(true) }} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false) }} onDrop={e => { e.preventDefault(); setDrop(false); if (e.dataTransfer.files.length) setZip([...e.dataTransfer.files]) }}>
     <header className="bar"><HomeButton /><IconButton label="Find in the course" icon="find" onClick={() => go(`/c/${courseId}/search`)} /><span className="grow" />{!course.archived && <ButtonLink href={`#/c/${courseId}/link`}><Icon name="link" size={18} />Add link</ButtonLink>}<Button onClick={() => pick.current?.click()}><Icon name="plus" size={18} />Add files</Button><IconButton label="Course options" icon="more" onClick={() => setMenu(true)} /></header>
@@ -65,7 +66,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       <div className="title-row"><h1>{shown.title(course, plan)}</h1>{(plan || live.length > 0) && <LanguageButton course={course} />}</div>
       {!!course.archived && <Notice as="section"><span>This course is in the archive.</span><Button onClick={() => void archive(courseId, false)}>Bring back</Button></Notice>}
       {!live.length && !plan && <Notice as="section"><span>This course has no files yet.</span><Button variant="primary" onClick={() => pick.current?.click()}>Add files</Button></Notice>}
-      <NavTabs label="Parts of the course" tabs={TABS.filter(([t]) => has(t)).map(([t, name]) => ({ href: `#/c/${courseId}${t ? '/' + t : ''}`, name, on: active === t }))} />
+      <NavTabs label="Parts of the course" tabs={TABS.filter(([t]) => has(t)).map(([t, name]) => ({ href: `#/c/${courseId}${t ? '/' + t : ''}`, name: t === 'exams' && !pastExams(live).length ? 'Mock exams' : name, on: active === t }))} />
       {(live.length > 0 || plan) && active !== 'map' && active !== 'sort' && active !== 'files' && active !== 'notebooks' && active !== 'forensics' && !course.archived && <WriterPanel course={course} tab={active} />}
       {active === 'review' && <Review courseId={courseId} />}
       {active === '' && plan && !course.archived && <div className="row"><AllLonger course={course} /><RewriteMany course={course} plan={plan} lessons={lessons} /></div>}
@@ -75,7 +76,7 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
       {active === 'map' && plan && <KnowledgeMap course={course} plan={plan} shown={shown.plan(course, plan)} />}
       {(active === '' || !plan) && !course.archived && <AddTopics course={course} plan={plan}>{!!plan?.topics.length && <ManageTopics course={course} plan={plan} />}</AddTopics>}
       {active === '' && course.from === 'book' && <ButtonLink href={`#/c/${courseId}/chapters`}><Icon name="plus" size={18} />Add chapters</ButtonLink>}
-      {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <><ForensicsLink files={files} /><MockExam course={course} /></>}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
+      {(active === 'exercises' || active === 'exams') && <>{active === 'exams' && <><ForensicsLink files={files} />{!course.archived && <MockExam course={course} files={live} plan={plan} shown={shown} />}</>}{!course.archived && <MakeGroup courseId={courseId} kind={active} />}<SheetList files={files} make={!course.archived} kind={active === 'exams' ? 'exam' : 'exercise'} progress={progress} checks={checks} exact={exact} shown={shown} /></>}
       {active === 'forensics' && <Forensics course={course} files={files} plan={plan} shown={shown} onAdd={() => pick.current?.click()} />}
       {active === 'files' && <>{lectures.length > 0 && <><h2>Lectures</h2><FileList files={lectures} /></>}{loose.length > 0 && <><h2>Other files</h2><FileList files={loose} /></>}</>}
       {active === 'notebooks' && <Notebooks courseId={courseId} shown={shown} />}
@@ -85,14 +86,6 @@ export function Course({ courseId, tab }: { courseId: string; tab: string }) {
     {menu && <Options course={course} onClose={() => setMenu(false)} />}
     {zip && <ImportDialog files={zip} into={course} onClose={() => setZip(null)} />}
   </main>
-}
-
-/** Puts problems of the course together into one exam-like sheet. */
-function MockExam({ course }: { course: CourseRec }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const make = () => { setBusy(true); setError(''); buildMock(course).catch(e => setError(e.message === 'notext' ? 'No problem of the course has readable text yet. Open one and let it be shown as text first.' : aiError(e))).finally(() => setBusy(false)) }
-  return <section className="part more-practice"><h2>Mock exam</h2><p className="fine">Puts problems from your past exams and the AI practice sets together into one sheet, like the exam will be. No AI request.</p>
-    <Row><Button disabled={busy} onClick={make}>{busy ? 'Putting together' : 'Make a mock exam'}</Button></Row>{error && <p className="bad" role="alert">{error}</p>}</section>
 }
 
 function SheetList({ files, kind, progress, checks, exact, shown, make }: { /** Sheets can be typeset one by one. */ make: boolean; exact: Map<string, number>; shown: Shown; files: FileRec[]; kind: Category; progress: Map<string, ProgressRec>; checks: Map<string, CheckRec> }) {

@@ -667,7 +667,8 @@ The material contains THE PLAN OF THE EXAM, what is known about HOW THE PROFESSO
 
 Rules:
 - Write one problem for each line of the plan, in its order, about its topics, in its style and with its points.
-- Match the past exams in the way problems are built and divided into parts, in length, wording, notation and difficulty. Build in the typical traps where they fit, without pointing to them in the problem.
+- Ask only about the topics that the plan names. What a problem needs from other topics is given in the problem.
+- Match the past exams in the way problems are built and divided into parts, in length, wording, notation and difficulty. If the material has none, set the problems like a usual written exam at a university, at its level. Build in the typical traps where they fit, without pointing to them in the problem.
 - Never copy a past problem, not even with other numbers: ask for something new that tests the same skill.
 - Give all data that a problem needs, and choose numbers that work out well. Do not refer to figures, files, past exams or the professor.
 - Say behind each part how many points it gives. Together they are the points of the problem.

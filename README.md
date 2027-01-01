@@ -18,6 +18,7 @@
 - **Languages:** any course can be translated into 15 languages, with a language menu for each course.
 - **Exam mode:** past exams against the clock, with points at the end.
 - **Exam forensics:** what the past exams of a course have in common: topics by points, style, habits, traps and what is likely to come, and a boss exam written in that style.
+- **Mock exams about your topics:** choose the topics and the number of questions, then reuse questions from past exams and practice sets, or let AI write new ones, if you like in the style of the past exams.
 - **Explain and draw:** select any term to have it explained, or drawn as a plot or diagram.
 - **Add topics:** put your own topics into any course, or let AI suggest what is missing and choose from it.
 - **Map of a course:** see which topic builds on which and how well you know each one, and change the links yourself.
@@ -67,6 +68,7 @@
 | Tips, plots and diagrams in topics | `src/lib/visuals.ts`, `src/ui/Visual.tsx` |
 | AI practice problems | `src/lib/practice.ts` |
 | Exam forensics: counted on the device, read by AI (mode `fingerprint`, kept in the course record), and the boss exam (mode `practice` with base `exam`) | `src/lib/forensics.ts`, `src/ui/Forensics.tsx` |
+| Mock exams about chosen topics, from existing problems or written by AI | `src/lib/topicExam.ts`, `mock.ts`, `src/ui/MockExam.tsx` |
 | Notebooks: Python in the page | `src/lib/notebook.ts`, `notebook.worker.ts`, `kernel.py`, `src/ui/Notebook.tsx` |
 | Notebooks written by AI for one topic, several or a whole course, and which Python packages run here | `src/lib/notebookai.ts`, `libraries.ts`, `src/ui/MakeNotebook.tsx`, mode `notebook` in `worker/` |
 | Opening a notebook in Google Colab | `src/lib/colab.ts`, `public/colab.html`, `public/colab.js`. Needs `VITE_GOOGLE_CLIENT_ID` as a variable of the build: an OAuth client of the type “Web application” in the Google Cloud console, with `https://akademiq.app/colab` as redirect URI and the Drive API turned on. The id is public. Without it, the file is saved and Colab opens empty |
