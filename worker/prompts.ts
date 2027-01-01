@@ -6,7 +6,7 @@ import { DEPTHS } from '../src/lib/depth'
 import { colabPrompt, librariesPrompt } from '../src/lib/libraries'
 import type { Depth } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | /** One part of a chapter as short pieces with questions. */ 'steps' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | /** One part of a chapter as short pieces with questions. */ 'steps' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | /** Short notes on what the student got wrong in one topic. */ 'adapt' | 'translate' | 'chat' | 'watch'
 /** What is to be done with a selected passage. own: what the student writes. */
 export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
@@ -277,6 +277,15 @@ The material gives the course, the chapter or problem, the selected text and the
 ${a.problem ? '- The text is a problem that the student still has to solve. Explain only the words. Do not say how to solve it, and give no result.\n' : ''}- If there is an earlier explanation that did not help, explain it in another way, for example with a comparison or an example.
 Write in ${language}, in Markdown, without a heading and without a preamble. ${MATHS}`
 
+  if (a.mode === 'adapt') return `A university student studies the topic "${a.title}" and wants short notes on exactly what went wrong for them. ${SAFE}
+The material lists their mistakes, missed questions, weak quizzes and the words they had explained, and then the text of the topic, which they already have.
+
+- Write only about what the list shows. Never summarise or repeat the topic, and invent no mistakes.
+- At most 300 words, with these parts, each under its own #### heading in ${language}: what to focus on (2 to 3 sentences that name the pattern behind the mistakes), then 1 or 2 short clarifications of the traps they fell into, then one new self-check question that tests one of these traps.
+- After the question put the line === ANSWER === and then the answer in 1 to 3 sentences. Nothing else follows.
+- Use the notation and terms of the topic. Address the student directly, without praise.
+Write in ${language}, in Markdown. ${MATHS}`
+
   if (a.mode === 'simplify') return `A university student is reading a course and selected a passage that they find hard to read. Write the same passage again in easier words. ${SAFE}
 
 - Say exactly what the passage says, in simple words and short sentences. Leave nothing out and add nothing: no examples, no explanations, no summary.
@@ -475,11 +484,12 @@ COURSE | short name of the course
 TOPIC | title | one sentence that says what the student can do afterwards | English search phrase of 1 to 5 words that finds the best encyclopedia article for this topic`
 
   if (a.mode === 'steps') return `${a.stage === 'check' ? `You are a strict professor. An assistant turned a section of a university chapter into a short lesson that is learned step by step: "${a.title}". It must not teach anything wrong. ${SAFE}
-The material contains THE SECTION and THE LESSON TO CHECK. Go through the lesson step by step. Solve every question yourself from its text alone, before you look at the marked answer. Then return the whole lesson, corrected:
+The material contains THE SECTION and THE LESSON TO CHECK. Go through the lesson step by step, checkpoints included. Solve every question yourself from its text alone, before you look at the marked answer. Then return the whole lesson, corrected:
 - If a marked answer is wrong, or another option could be defended too, rewrite the question with its options. Recalculate every number, also in the pieces to read.
 - For questions about who knows or sees what, check for each one what has really arrived there.
 - If a question asks about something that no piece before it explained, change the question or explain it there.
 - If a question is trivial or only repeats words of the piece before, replace it by one that needs a thought. If a hint or a reason is missing, write it.
+- Keep every checkpoint. Correct it like the steps, and write one if one is missing or does not connect subtopics.
 - Keep what is good word for word. Everything has to follow the rules for the lesson:` : `You turn one section of a university chapter into a short lesson that a student learns step by step: "${a.title}". ${SAFE}
 The material contains THE SECTION. The student knows what was learned before, but has not read this section.`}
 
@@ -498,6 +508,13 @@ The questions:
 - HINT is the next thought to have, without the answer. WHY explains the solution in 1 to 3 sentences, with the calculation. Never name options by their letters in HINT and WHY.
 - Work out every answer twice. A program grades them, so nothing else may be right.
 - No praise, no jokes, no points, no exclamation marks. Do not refer to "the section" or "the text".
+
+The checkpoints:
+- After every 2 or 3 steps, about 4 to 5 screens, put a checkpoint of 1 to 3 questions. The student may skip it.
+- Its questions are like small exercise problems: a concrete situation that takes two or three connected moves, harder than the questions after a step and easier than an exam problem.
+- Each question connects several subtopics. Each checkpoint draws on everything learned so far: the earlier steps of this lesson and the earlier parts of this topic that the material lists, so that nothing is forgotten. Do not ask about anything that comes later.
+- The same types and the same rules for options, IF, HINT and WHY as above. Do not repeat a question of a step.
+- TITLE is 2 to 7 words. COVERS names the connected subtopics, separated by semicolons.
 
 TAKEAWAY is the one sentence to remember.
 Write in ${language}, in Markdown. ${MATHS}
@@ -528,6 +545,17 @@ ANSWER: 2.5
 WHY: the solution
 HINT: the next thought
 === STEP 2 ===
+...
+=== CHECKPOINT 1 ===
+TITLE: 2 to 7 words
+COVERS: subtopic; subtopic
+=== QUESTION 5 ===
+TYPE: NUMBER
+text of the question
+ANSWER: 2.5
+WHY: the solution
+HINT: the next thought
+=== STEP 3 ===
 ...
 TAKEAWAY: one sentence
 === END ===`

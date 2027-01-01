@@ -70,3 +70,72 @@ for (const [name, width, height] of [['a computer', 1200, 900], ['a phone', 390,
   await page.getByRole('link', { name: 'Next lesson' }).click(); await expect(page.getByRole('heading', { name: 'Going faster' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Continue to the questions' })).toBeVisible()
   await page.getByRole('button', { name: 'Back to the lessons' }).click(); await expect(page.getByRole('link', { name: /Going down/ })).toContainText('Finished'); expect(asked).toHaveLength(made)
 })
+
+test('small bite can be chosen in the topic list, and a checkpoint can be skipped', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const withPoint = answer.replace('TAKEAWAY', `=== CHECKPOINT 1 ===\nTITLE: Both together\nCOVERS: Direction; Step size\n=== QUESTION 3 ===\nTYPE: NUMBER\nTwo steps from $\\theta = 5$ with $\\tau = 0.5$ lead where?\nANSWER: 0\nWHY: The first step already lands at $0$.\nHINT: Take one step first.\n=== QUESTION 4 ===\nTYPE: TRUE\nAfter that the gradient is $0$.\nANSWER: true\nWHY: It is the minimum.\nHINT: Put $0$ in.\nTAKEAWAY`)
+  await page.addInitScript(() => { localStorage.setItem('akademiq-token', 't'); localStorage.setItem('akademiq-user', '{"id":"u","email":"a@example.org"}') })
+  await page.route('**/api/**', async r => {
+    const url = new URL(r.request().url()), path = url.pathname
+    if (path.endsWith('/ai')) return r.fulfill({ json: { text: withPoint, model: 'played', cut: false } })
+    if (path.endsWith('/records')) return r.fulfill({ json: r.request().method() === 'POST' ? r.request().postDataJSON().map((x: any, i: number) => ({ kind: x.kind, id: x.id, rev: Date.now() + i })) : url.searchParams.get('since') === '0' ? [['course', course], ['plan', { id: 'c', courseId: 'c', topics: [topic], known: [], model: 'm', at: 1 }], ['lesson', lesson]].map(([kind, data]: any, i) => ({ kind, id: data.id, rev: i + 1, data })) : [] })
+    return r.fulfill({ json: path.endsWith('/models') ? [{ id: 'gemini:pro' }] : path.endsWith('/limits') ? { limit: { courses: 9, bytes: 1e9 }, used: { courses: 1, bytes: 1 }, ai: { checks: { used: 3, limit: 40 }, writes: { used: 5, limit: 60 } } } : {} })
+  })
+  await page.goto('/#/'); await expect(page.getByText('Calculus').first()).toBeVisible()
+  await page.goto('/#/c/c'); await page.getByRole('button', { name: 'Small bite' }).click(); await page.reload()
+  await expect(page.getByRole('button', { name: 'Small bite' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('link', { name: /Descent.*2 step-by-step lessons/ }).click()
+  await page.getByRole('link', { name: /Going down/ }).click()
+  await page.getByRole('button', { name: 'Continue to the questions' }).click()
+  for (let i = 0; i < 2; i++) { await page.getByRole('button', { name: 'Show the solution' }).click(); await page.getByRole('button', { name: 'Continue', exact: true }).click() }
+  await expect(page.getByText('Optional checkpoint')).toBeVisible(); await shot(page, 'learn-checkpoint')
+  await page.getByRole('button', { name: 'Show the solution' }).click(); await page.getByRole('button', { name: 'Skip checkpoint' }).click()
+  // Only the two missed questions of the step come back, none of the skipped checkpoint.
+  for (let i = 0; i < 2; i++) { await expect(page.getByText('Once more, because')).toBeVisible(); await expect(page.getByText('Optional checkpoint')).toHaveCount(0); await page.getByRole('button', { name: 'Show the solution' }).click(); await page.getByRole('button', { name: 'Continue', exact: true }).click() }
+  await expect(page.getByText('Go against the gradient.')).toBeVisible()
+})
+
+test('lessons from before are offered a newer version, through the own chatbot too', async ({ page }) => {
+  const parts = ['Going down', 'Going faster']
+  await page.addInitScript(() => { localStorage.setItem('akademiq-token', 't'); localStorage.setItem('akademiq-user', '{"id":"u","email":"a@example.org"}') })
+  await page.route('**/api/**', async r => {
+    const url = new URL(r.request().url()), path = url.pathname
+    if (path.endsWith('/ai')) return r.fulfill({ json: { text: answer, model: 'played', cut: false } })
+    if (path.endsWith('/records')) return r.fulfill({ json: r.request().method() === 'POST' ? r.request().postDataJSON().map((x: any, i: number) => ({ kind: x.kind, id: x.id, rev: Date.now() + i })) : url.searchParams.get('since') === '0' ? [['course', course], ['plan', { id: 'c', courseId: 'c', topics: [topic], known: [], model: 'm', at: 1 }], ['lesson', lesson]].map(([kind, data]: any, i) => ({ kind, id: data.id, rev: i + 1, data })) : [] })
+    return r.fulfill({ json: path.endsWith('/models') ? [{ id: 'gemini:pro' }] : path.endsWith('/limits') ? { limit: { courses: 9, bytes: 1e9 }, used: { courses: 1, bytes: 1 }, ai: { checks: { used: 3, limit: 40 }, writes: { used: 5, limit: 60 } } } : {} })
+  })
+  await page.goto('/#/'); await expect(page.getByText('Calculus').first()).toBeVisible()
+  await page.goto('/#/c/c/learn/t1')
+  await page.getByRole('button', { name: 'Create all lessons' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Create all lessons' }).click()
+  for (const p of parts) await expect(page.getByRole('link', { name: new RegExp(p) })).toContainText('short screens')
+  await expect(page.getByText('Update available')).toHaveCount(0)
+  // As they were saved before there were versions.
+  await page.evaluate(async () => {
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise<IDBDatabase>(ok => { const r = indexedDB.open(name!); r.onsuccess = () => ok(r.result) })
+      for (const store of db.objectStoreNames) {
+        const s = db.transaction(store, 'readwrite').objectStore(store)
+        await new Promise<void>(ok => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); const row = c.value; if (row?.data?.sig && row.data.steps) { delete row.data.v; c.update(row) } c.continue() } })
+      }
+      db.close()
+    }
+  })
+  await page.reload()
+  await expect(page.getByText('Update available')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Update 2 lessons for checkpoints' }).click()
+  await page.getByRole('dialog').getByLabel('AI model').selectOption({ label: 'My own chatbot (copy and paste)' })
+  await page.getByRole('dialog').getByRole('button', { name: 'Update 2 lessons for checkpoints' }).click()
+  await expect(page.getByRole('dialog', { name: 'Update 2 lessons with your chatbot' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('link', { name: /Going down/ }).click()
+  await expect(page.getByText('cumulative checkpoint quizzes')).toBeVisible()
+  await page.getByRole('button', { name: 'Keep current' }).click()
+  await expect(page.getByText('cumulative checkpoint quizzes')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back to the lessons' }).click()
+  await expect(page.getByText('Update available')).toHaveCount(1)
+  await page.getByRole('link', { name: /Going faster/ }).click()
+  await page.getByRole('button', { name: 'Update', exact: true }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Make lesson' }).click()
+  await expect(page.getByText('cumulative checkpoint quizzes')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back to the lessons' }).click()
+  await expect(page.getByText('Update available')).toHaveCount(0)
+})

@@ -101,3 +101,102 @@
   font-weight: 600;
   cursor: pointer;
 }
+
+.learn-check {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+  border-inline-start: 3px solid var(--blue);
+  padding-inline-start: 0.9rem;
+}
+.learn-check p {
+  margin: 0;
+}
+.learn-badge {
+  border: 1px solid var(--blue);
+  border-radius: var(--r2);
+  padding: 0.1rem 0.5rem;
+  color: var(--blue);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.learn-box .quiz-go {
+  flex-wrap: wrap;
+}
+
+.learn-typed {
+  display: grid;
+  gap: 0.5rem;
+}
+.learn-signs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.learn-signs button {
+  flex: 1 0 44px;
+  min-width: 44px;
+  padding: 0;
+  font-size: 1.15rem;
+}
+
+/* A dot on the progress bar where an optional checkpoint begins. */
+.learn-meter {
+  position: relative;
+  flex: 1;
+  display: flex;
+}
+.learn-meter > span i {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  translate: -50% -50%;
+  border: 2px solid var(--blue);
+  border-radius: 50%;
+  background: var(--paper);
+}
+.learn-meter > span i.reached {
+  background: var(--blue);
+}
+
+@media (max-width: 600px) {
+  /* The page transition ends on a `translate`, which would hold the fixed bar inside the page. */
+  .page-enter:has(.learn-bar) {
+    animation-fill-mode: backwards;
+  }
+  .lesson.learn:has(.learn-bar) {
+    padding-bottom: calc(var(--learn-bar, 8rem) + max(1.5rem, var(--aka-room, 0px)));
+  }
+  .learn-box .learn-bar {
+    position: fixed;
+    z-index: 12;
+    inset: auto 0 var(--keys, 0px);
+    row-gap: 0.15rem;
+    column-gap: 0.5rem;
+    padding: 0.6rem max(0.8rem, env(safe-area-inset-right)) calc(0.6rem + env(safe-area-inset-bottom)) max(0.8rem, env(safe-area-inset-left));
+    background: var(--paper);
+    border-top: 1px solid var(--rule);
+  }
+  .learn-bar > .main {
+    flex: 1 1 60%;
+  }
+  .learn-bar > button {
+    min-width: 44px;
+  }
+  .learn-bar > .text {
+    padding-inline: 0.4rem;
+  }
+  /* The spacer breaks the line: what moves on above, what gives up below. */
+  .learn-bar > .grow {
+    flex-basis: 100%;
+  }
+  .learn-bar > .grow ~ .text:last-child {
+    margin-left: auto;
+  }
+  /* The helper bubble, when it sits low, moves up over the bar. */
+  :root[style*='--aka-room']:has(.learn-bar) .aka {
+    top: auto !important;
+    bottom: calc(var(--learn-bar, 8rem) + var(--keys, 0px) + 10px) !important;
+  }
+}

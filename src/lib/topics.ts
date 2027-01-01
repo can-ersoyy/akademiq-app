@@ -157,7 +157,7 @@ export function joinLessons(a: LessonRec, b: LessonRec, title: string): { lesson
   })
   const depth = LENGTHS[Math.max(LENGTHS.indexOf(a.depth), LENGTHS.indexOf(b.depth))]
   // `missing` is left out on purpose: the writer would replace the parts that it names, together with what was merged into them.
-  const { missing: _m, web: _w, depth: _d, extras: _e, took, ...rest } = a
+  const { missing: _m, web: _w, depth: _d, extras: _e, v: _v, took, ...rest } = a
   return { fix, lesson: { ...rest, sections, cards: [...a.cards, ...b.cards.map(c => ({ q: fix(c.q), a: fix(c.a) }))], images: [...a.images, ...b.images], ...(web.length ? { web } : {}), ...(depth ? { depth } : {}), ...(a.extras && b.extras ? { extras: true } : {}),
     model: b.model.startsWith('device:') ? b.model : a.model, took: { ...took, ...Object.fromEntries(Object.entries(b.took ?? {}).map(([id, at]) => [id, at + n])), [b.id.slice(b.courseId.length + 1)]: n } } }
 }

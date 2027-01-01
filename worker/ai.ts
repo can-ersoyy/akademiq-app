@@ -12,7 +12,7 @@ import { readSettings, learnCap, type Level, type Settings } from './settings'
  * The body is one line of JSON, followed by one base64 JPEG per line. The images are passed on as bytes
  * and never decoded, which keeps requests within the computing time of the free Workers plan.
  */
-export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'steps', 'notebook', 'fingerprint', 'split', 'explain', 'simplify', 'rework', 'repair', 'extras', 'draw', 'translate', 'chat', 'watch']
+export const MODES: Mode[] = ['check', 'hint', 'solve', 'plan', 'sort', 'lesson', 'typeset', 'outline', 'practice', 'quiz', 'steps', 'notebook', 'fingerprint', 'split', 'explain', 'simplify', 'rework', 'repair', 'extras', 'draw', 'adapt', 'translate', 'chat', 'watch']
 type Part = { text: string } | { image: Uint8Array }
 export interface Clip { id: string; from: number; to: number }
 /** Only a checked id and whole seconds go into the address. */

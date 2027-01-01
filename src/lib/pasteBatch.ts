@@ -38,7 +38,7 @@ const timestamp = (now = new Date()) =>
 
 const bySection = (t: string) => {
   const p = t.split(/^(=== .+ ===)$/m)
-  return p.map((x, i) => (i % 2 || !x.trim() || /^=== (?:QUESTION|CARDS|END)/.test(p[i - 1] ?? '') ? x : `${i ? '\n' : ''}${boxed(x)}${i < p.length - 1 ? '\n' : ''}`)).join('').trim()
+  return p.map((x, i) => (i % 2 || !x.trim() || /^=== (?:QUESTION|CHECKPOINT|CARDS|END)/.test(p[i - 1] ?? '') ? x : `${i ? '\n' : ''}${boxed(x)}${i < p.length - 1 ? '\n' : ''}`)).join('').trim()
 }
 
 const inner = (s: string) => {
@@ -134,7 +134,7 @@ export function batchFiles(
   ]
 }
 
-export interface BatchStepInput { n: number; title: string; text: string }
+export interface BatchStepInput { n: number; title: string; text: string; /** Titles of the earlier parts of the topic. */ before?: string[] }
 
 /** Builds a single prompt asking an external chatbot to create multiple step-by-step lessons at once (spawning subagents if supported). */
 export function stepsBatchPrompt(
@@ -170,9 +170,10 @@ export function stepsBatchPrompt(
     `You are creating ${parts.length} short step-by-step lessons for the topic "${topicTitle}" in the course "${course.title}" (${languageName(course.lang)}).`,
     subagentInstruction('lesson'),
     `Each lesson breaks its section into short reading pieces, each followed by interactive questions (ONE, MANY, TRUE, NUMBER, or WORD) with hints, answers, explanations, and feedback per option.\n${shape.ask}`,
+    'CHECKPOINTS: after every 2 or 3 steps of a lesson, add a checkpoint of 1 to 3 questions that the student may skip. They are like small exercise problems, a little easier than an exam problem, and each connects several subtopics. Each checkpoint covers everything learned so far: the earlier steps of the lesson and the earlier parts of the topic.',
     ...(course.info?.trim() ? [`NOTES FROM THE STUDENT ABOUT THE COURSE:\n${course.info.trim()}`] : []),
     `LESSONS TO CREATE (${parts.length}):`,
-    ...parts.map(p => [`--- PART ${p.n} ---`, `part: ${p.n}`, `title: ${p.title}`, `SECTION:\n${p.text.slice(0, 40_000)}`].join('\n')),
+    ...parts.map(p => [`--- PART ${p.n} ---`, `part: ${p.n}`, `title: ${p.title}`, ...(p.before?.length ? [`learned before in this topic: ${p.before.join('; ')}`] : []), `SECTION:\n${p.text.slice(0, 40_000)}`].join('\n')),
     `THE JSON SCHEMA:\n${JSON.stringify(lessonSchema)}`,
     'IMPORTANT FOR YOUR ANSWER: It is read by an app. Give the complete JSON object in one code block that begins with ```json, and write nothing before or after it. Write it here in the chat, not in a canvas, document or file. Include every lesson with its exact "part" number.',
   ].join('\n\n')

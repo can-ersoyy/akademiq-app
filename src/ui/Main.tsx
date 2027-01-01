@@ -2,6 +2,8 @@ import { useSyncExternalStore, type ReactNode } from 'react'
 import type { User } from '../lib/backend'
 import * as db from '../lib/db'
 import { onWriter, progressOf, writerState } from '../lib/writer'
+import { openCommandPalette } from './CommandPalette'
+import { MobileTabs } from './MobileHome'
 import { go, useLive, useRoute } from './hooks'
 import { PullToSync } from './PullToSync'
 import { SyncBadge } from './Sync'
@@ -43,8 +45,9 @@ export function MainTop({ at, user, onAccount }: { at: (typeof PARTS)[number][0]
   return <>
     <header className="bar main-bar"><span className="logo">akademiq</span>
       <nav className="parts" aria-label="Main menu">{PARTS.map(([to, name]) => <a key={to} href={'#' + to} aria-current={to === at ? 'page' : undefined}>{name}</a>)}</nav>
-      <span className="grow" /><WritingPill /><QuotaPill /><SyncBadge user={user} onAccount={onAccount} /><ThemeButton /><IconButton label="Settings" icon="gear" onClick={() => go('/settings')} /></header>
+      <span className="grow" /><WritingPill /><QuotaPill /><SyncBadge user={user} onAccount={onAccount} /><IconButton label="Search and jump (Ctrl+K)" icon="find" onClick={openCommandPalette} /><ThemeButton /><IconButton label="Settings" icon="gear" onClick={() => go('/settings')} /></header>
     <PullToSync signedIn={!!user} />
+    <MobileTabs at={at} />
   </>
 }
 

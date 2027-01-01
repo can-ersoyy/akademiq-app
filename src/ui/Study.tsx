@@ -12,7 +12,7 @@ import type { AiSolutionRec, AttemptRec, CheckMark, CheckRec, CourseRec, FileRec
 import { AkaButton } from './Chat'
 import { HomeButton } from './Main'
 import { Rich, ScoreStrip } from './bits'
-import { PhoneBottom, PhoneTools, useNarrow, usePhone, useSwipeDown, type View } from './Phone'
+import { PaperBar, PhoneBottom, PhoneTools, useNarrow, usePhone, useSwipeDown, type View } from './Phone'
 import { colourName, INKS, Toolbar } from './Toolbar'
 import { OtherFile } from './Viewer'
 import { go, useLive } from './hooks'
@@ -36,7 +36,7 @@ import { TypedAnswer, useTyped, WorkHead } from './TypedAnswer'
 const CodeAnswer = lazy(() => import('./CodeAnswer'))
 import { AddButtons, NotesPane, RecordingNow, Snipper } from './Notes'
 import { addPicture, startRecording, voicesOf } from '../lib/notes'
-import { setTools } from '../pen/tools'
+import { setTools, useTools } from '../pen/tools'
 import { Looks, ThemeButton } from './Theme'
 import { LanguageButton } from './Languages'
 import { useWriter } from './Generate'
@@ -248,10 +248,11 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
     try { await writeSolution(course, problem, who, model) } catch (e) { setError(aiError(e)); if ((e as Error).message === 'signin') onAccount() }
     setBusy('')
   }
-  const [inked, setInked] = useState(0)
+  // `looked`: the pages were read, so that "nothing written yet" is known and not only assumed.
+  const [inked, setInked] = useState(0), [looked, setLooked] = useState(false)
   const ready = inked > 0 || !!typed.text.trim() || !!typed.code.trim(), sends = [inked && `${inked} written ${inked === 1 ? 'page' : 'pages'}`, typed.text.trim() && 'your typed answer', typed.code.trim() && 'your code'].filter(Boolean).join(' and ')
   const [sent, setSent] = useState<{ page: PageSpec; strokes: Stroke[] }[]>([])
-  useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) { setInked(w.length); setSent(w) } }, () => {}); run(); const off = db.onChange((k, id) => { if (k === 'ink' && (id.startsWith(`w:${problem.key}:`) || id.startsWith('p:'))) run() }); return () => { live = false; off() } }, [problem, work])
+  useEffect(() => { let live = true; const run = () => void writtenPages(problem, work).then(w => { if (live) { setInked(w.length); setSent(w); setLooked(true) } }, () => {}); run(); const off = db.onChange((k, id) => { if (k === 'ink' && (id.startsWith(`w:${problem.key}:`) || id.startsWith('p:'))) run() }); return () => { live = false; off() } }, [problem, work])
   // The newest check drew on the pages: its marks are drawn straight onto the problem page and onto the paper.
   // Every mark that was kept with its page stays there; older checks follow the pages as they were sent.
   const marked = useMemo(() => {
@@ -289,6 +290,11 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
   const text = reading || !!plain || tab === 'check' || tab === 'lecture' || tab === 'notes' || (tab === 'solution' && !solution) || (extra && extra.mime !== 'application/pdf')
   const toggleHint = () => { if (tip) { setTip(false); setAsking('') } else if (given?.list.length) setTip(true); else void hint() }
   const markDone = () => { void db.put('progress', { id: problem.key, courseId: course.id, status: done ? 'started' : 'done', pages: progress?.pages ?? 0, at: Date.now() }); syncSoon() }
+  // Paper first on a phone: while nothing is written or typed yet, what someone with real paper needs is at the thumb.
+  const paperFirst = phone && view === 'problem' && (tab === 'problem' || tab === 'sheet' || tab === 'solution') && looked && typed.loaded && !ready
+  const camera = useRef<HTMLInputElement>(null), finger = useTools().finger
+  // The tools for the problem page make room for it, unless they are in use.
+  const tooled = view === 'work' ? !covered : !text && (!paperFirst || finger || h.undo || h.redo)
   const undoing = { canUndo: h.undo, canRedo: h.redo, onUndo: () => target?.undo(), onRedo: () => target?.redo() }
   const sizes = <Segmented><Button aria-label="Smaller text" disabled={size <= 0.8} onClick={() => resize(-0.1)}>A−</Button><Button aria-label="Larger text" disabled={size >= 1.7} onClick={() => resize(0.1)}>A+</Button></Segmented>
   const easier = <Button variant="text" aria-pressed={!!look.easier} title="Bigger text, more space between the lines" onClick={() => setLook({ easier: !look.easier })}>Easier</Button>
@@ -346,9 +352,10 @@ function Desk({ shown, course, files, problems, problem, topicId, onAccount }: {
           {mode === 'code' && <Suspense fallback={<div className="typed" />}><CodeAnswer key={typed.id} answer={typed} courseId={course.id} starters={starters} onWrote={() => note('code')} /></Suspense>}</div></section>
       {phone && tips}
     </div>
-    {phone && <PhoneBottom view={view} onView={setView} tools={(view === 'work' ? !covered : !text) && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}>
-      <IconButton className="hint-icon" label="Hint" icon="bulb" aria-pressed={tip} disabled={!!busy} onClick={toggleHint} />
+    {phone && <PhoneBottom view={view} onView={setView} tools={<>{paperFirst && <PaperBar hint={tip} solution={tab === 'solution'} done={done} busy={!!busy} onSnap={() => camera.current?.click()} onHint={toggleHint} onSolution={() => setTab(tab === 'solution' ? 'problem' : 'solution')} onDone={markDone} />}{tooled && <PhoneTools paper={view === 'work'} {...undoing} onFit={() => target?.fit()} />}</>}>
+      {!paperFirst && <IconButton className="hint-icon" label="Hint" icon="bulb" aria-pressed={tip} disabled={!!busy} onClick={toggleHint} />}
       <Button variant="primary" disabled={!!busy || !ready} onClick={() => void check()}>{busy === 'check' ? 'Checking' : 'Check'}</Button></PhoneBottom>}
+    {phone && <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Photo of your paper" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void put(f) }} />}
     {snipping && <Snipper onClose={() => setSnipping(false)} onPaper={b => void put(b)} />}
     {similar && <Similar course={course} problem={problem} files={files} solution={solution} finished={finished} name={nameOf} made={variant} onMade={setVariant} onAccount={onAccount} onClose={() => setSimilar(false)} />}
     {menu && <Dialog title={title} onClose={() => setMenu(false)}>

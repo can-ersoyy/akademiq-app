@@ -11,10 +11,13 @@ import { install, useInstall } from '../lib/install'
 import { onSync, syncNow, syncSoon, syncState } from '../lib/sync'
 import type { CourseRec } from '../lib/types'
 import { CourseGrid, MenuButton, type CourseCard } from './CourseGrid'
+import { BriefingPrompt } from './BriefingPrompt'
 import { CourseMenu } from './CourseMenu'
 import { archive } from '../lib/archive'
 import { shownOf } from '../lib/translate'
 import { MainTop } from './Main'
+import { MobileHome } from './MobileHome'
+import { usePhone } from './Phone'
 import { go, useLive, useSync } from './hooks'
 import { Button, Check, Dialog, Icon, Meter, Notice, Row, Stack } from './kit'
 
@@ -38,7 +41,7 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
   const [local, setLocal] = useState(0)
   const [choose, setChoose] = useState(false)
   const [menu, setMenu] = useState('')
-  const how = useInstall(), first = useFirstSync()
+  const how = useInstall(), first = useFirstSync(), phone = usePhone()
   useEffect(() => { if (user) void db.localCourseCount().then(setLocal, () => {}) }, [user])
   const all = useLive(async () => {
     const list = (await db.list('course')).filter(c => !c.deleted).sort(byOrder)
@@ -66,8 +69,14 @@ export function Home({ user, onAccount }: { user: User | null; onAccount: () => 
         <Options onZip={() => pick.current?.click()} />
         {!user && <p>Works without an account. <Button variant="text" onClick={onAccount}>Sign in</Button> to sync your devices and use the AI check.</p>}
       </section>}
-      {!!all?.length && <>
+      {phone && !!courses?.length && <>
+        <BriefingPrompt />
+        <MobileHome list={courses} onMenu={setMenu} onAdd={() => setChoose(true)} />
+        {old.length > 0 && <Archive list={old} onMenu={setMenu} />}
+      </>}
+      {!!all?.length && !(phone && courses!.length) && <>
         <div className="title-row"><h1>Courses</h1><Button variant="primary" onClick={() => setChoose(true)}><Icon name="plus" />Add course</Button></div>
+        <BriefingPrompt />
         {courses!.length ? <CourseGrid list={courses!} onMenu={setMenu} /> : <p>All your courses are in the archive.</p>}
         {old.length > 0 && <Archive list={old} onMenu={setMenu} />}
       </>}

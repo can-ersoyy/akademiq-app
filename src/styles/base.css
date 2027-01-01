@@ -78,6 +78,20 @@ input[type="range"] {
   padding: 0;
   accent-color: var(--blue);
 }
+/* Refined tactile polish across existing kit controls without changing the design system. */
+:is(button, .btn, .option, .learn-card, .course-card) {
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+:is(button, .btn):not(:disabled):active {
+  transform: scale(0.975);
+}
+:is(.option, .learn-card, .course-card):active {
+  transform: scale(0.988);
+}
+.meter > i,
+progress::-webkit-progress-value {
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

@@ -6,6 +6,8 @@ import { startSync, syncSoon } from '../lib/sync'
 import { go as writeOn } from '../lib/writer'
 import { flush } from '../pen/ink'
 import { Account } from './Account'
+import { BriefingToast } from './BriefingPrompt'
+import { CommandPalette } from './CommandPalette'
 import { Course } from './Course'
 import { Aka } from './Chat'
 import { Scratch } from './Scratch'
@@ -120,7 +122,7 @@ export function App() {
     else if (b === 'sheet') { page = <FormulaSheet key={key + id} courseId={id} />; pageKey = `c/${id}/sheet` }
     else { page = <Course key={key + id} courseId={id} tab={b ?? ''} />; pageKey = `c/${id}` }
   }
-  return <><PageRefs route={route}><div key={key + ':' + pageKey} className="page-enter"><Suspense fallback={null}>{page}</Suspense></div>{studying && <Aka key={key} route={route} />}{studying && <Scratch key={key + ':pad'} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<LoopAsk /><PasteAsk /><Update /><StorageNote /><TooltipHost /></>
+  return <><PageRefs route={route}><div key={key + ':' + pageKey} className="page-enter"><Suspense fallback={null}>{page}</Suspense></div>{studying && <Aka key={key} route={route} />}{studying && <Scratch key={key + ':pad'} route={route} />}</PageRefs>{(dialog || a === 'invite') && <Account invite={a === 'invite' ? id : undefined} onUser={signedIn} onClose={() => { setDialog(null); if (a === 'invite') go('/', true) }} />}<CommandPalette /><BriefingToast /><LoopAsk /><PasteAsk /><Update /><StorageNote /><TooltipHost /></>
 }
 
 function Update() {

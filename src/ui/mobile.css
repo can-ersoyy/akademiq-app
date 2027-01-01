@@ -1,0 +1,202 @@
+/* The main page of a phone and its tab bar. Both are only rendered there, see MobileHome.tsx. */
+.mobile-tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 12;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--paper);
+  border-top: var(--line);
+}
+.mobile-tabs > :is(a, button) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--soft);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.mobile-tabs > [aria-current] {
+  color: var(--blue);
+  font-weight: 700;
+}
+/* Nothing ends up behind the bar. */
+body:has(.mobile-tabs) .home-in {
+  padding-bottom: calc(56px + 1.5rem + env(safe-area-inset-bottom));
+}
+body:has(.mobile-tabs) .toast {
+  bottom: calc(56px + 0.75rem + env(safe-area-inset-bottom));
+}
+/* The bottom tab bar replaces the top menu links on phones. */
+body:has(.mobile-tabs) .main-bar nav.parts {
+  display: none;
+}
+/* Keep the toast above the phone tab bar when a briefing finishes. */
+body:has(.mobile-tabs) .brief-toast {
+  bottom: calc(56px + 0.75rem + env(safe-area-inset-bottom));
+}
+
+.pocket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  width: 100%;
+  animation: pocket-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes pocket-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.mobile-tabs > :is(a, button) {
+  transition: color 0.16s ease, transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.mobile-tabs > :is(a, button):active {
+  transform: scale(0.94);
+}
+.pocket-hero,
+.pocket-chips a,
+.pocket-courses li {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.pocket-hero:active,
+.pocket-chips a:active,
+.pocket-courses li:active {
+  transform: scale(0.985);
+}
+.pocket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.pocket-head p {
+  color: var(--soft);
+  font-size: 0.9rem;
+}
+.pocket-head h1 {
+  font-size: 1.6rem;
+}
+.pocket-head .pocket-pill {
+  padding: 0.2rem 0.7rem;
+  background: var(--blue-soft);
+  color: var(--ink);
+  border-radius: 99px;
+}
+.pocket-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 128px;
+  padding: 1.1rem 1.2rem;
+  border-radius: var(--r3);
+  background: var(--fill);
+  color: var(--on-fill);
+  box-shadow: var(--e2);
+  text-decoration: none;
+}
+.pocket-hero.waiting {
+  background: var(--track);
+  box-shadow: none;
+}
+.pocket-hero > span {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pocket-hero b {
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.pocket-hero small {
+  color: inherit;
+  font-weight: 650;
+}
+.pocket-hero i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+}
+.pocket-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.pocket-chips a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  padding: 0 0.8rem;
+  background: var(--paper);
+  border: var(--line);
+  border-radius: var(--r2);
+  color: var(--ink);
+  text-decoration: none;
+}
+.pocket-chips b {
+  margin-left: auto;
+  color: var(--blue);
+}
+.pocket-courses {
+  display: grid;
+  gap: 0.6rem;
+}
+.pocket-courses h2 {
+  font-size: 1.1rem;
+}
+.pocket-courses ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.pocket-courses li {
+  display: flex;
+  align-items: center;
+  background: var(--paper);
+  border: var(--line);
+  border-radius: var(--r2);
+  box-shadow: var(--e1);
+}
+.pocket-courses li > a {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 0 0.75rem 0.9rem;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.pocket-courses li > button {
+  flex: none;
+}
+.pocket-add {
+  min-height: 44px;
+}

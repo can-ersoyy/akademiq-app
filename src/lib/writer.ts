@@ -24,6 +24,7 @@ import type { By } from './local'
 import { openFile, syncSoon } from './sync'
 import { isVideoNotes, parseVideo, videoDoc } from './video'
 import type { CourseRec, Depth, FileRec, LessonRec, PlanRec, Source, Topic, TypesetRec } from './types'
+import { VERSIONS } from './versions'
 
 /*
  * Writes a course with AI, one request at a time: first the table of contents, then topics and
@@ -600,7 +601,7 @@ async function writeLesson(course: CourseRec, topic: Topic, files: FileRec[], ag
     // Or the topic was deleted or merged.
     if (!(await db.get('plan', course.id))?.topics.some(t => t.id === topic.id)) return
     if (again && old) await db.setMeta(`earlier:${id}`, old)
-    await db.put('lesson', { id, courseId: course.id, ...l, at: Date.now() })
+    await db.put('lesson', { id, courseId: course.id, ...l, ...(l.extras ? { v: VERSIONS.lesson.v } : {}), at: Date.now() })
     if (again) await setAgain(course.id, topic.id, null)
   }
   // If the AI on this device gets stuck, the person can give only this chapter to the cloud.
@@ -762,7 +763,7 @@ export async function addExtras(course: CourseRec, topic: Topic): Promise<number
   const model = await writeModelOf(course.id)
   const r = await askHealed({ mode: 'extras', lang: course.lang, title: topic.title, context, labels: [], ...(model ? { model } : {}) }, [])
   let added = 0
-  await db.update('lesson', id, l => { if (!l || l.at !== old.at) return l!; const x = insertAfter(l.sections, r.text); added = x.added; return { ...l, sections: x.sections, extras: true } })
+  await db.update('lesson', id, l => { if (!l || l.at !== old.at) return l!; const x = insertAfter(l.sections, r.text); added = x.added; return { ...l, sections: x.sections, extras: true, v: VERSIONS.lesson.v } })
   syncSoon()
   return added
 }

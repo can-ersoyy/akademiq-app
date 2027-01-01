@@ -658,6 +658,33 @@
   position: relative;
   z-index: 4;
 }
+/* Solving on real paper. On a phone on its side it shares the row with the switch. */
+.paper-bar {
+  flex: 1 1 320px;
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 1fr 1fr;
+  gap: 0.35rem;
+  padding: 0.35rem 0 0.1rem;
+}
+.paper-bar button {
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0.3rem 0.15rem;
+  font-size: 0.8rem;
+  line-height: 1.15;
+  white-space: normal;
+}
+.paper-bar .paper-done[aria-pressed="true"] {
+  border-color: var(--green);
+  color: var(--green);
+}
+.paper-bar button[aria-pressed="true"]:not(.paper-done, .hint-icon) {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
 .phone-tools {
   flex: 1 1 280px;
   display: flex;

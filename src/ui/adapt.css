@@ -1,0 +1,14 @@
+.adapt {
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  background: var(--paper);
+}
+.adapt > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.adapt-answer > summary {
+  cursor: pointer;
+  color: var(--blue);
+}

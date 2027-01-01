@@ -6,6 +6,7 @@ import { merge } from '../src/lib/merge'
 import { makeAllSteps, makeSteps, makingAllOf, makingOf, openPart, partsOf, readSteps, savePlace, screensOf, stepsId, stopAllSteps } from '../src/lib/steps'
 import { deleteTopic } from '../src/lib/topics'
 import type { CourseRec, LessonRec, PlanRec, StepsRec, Topic } from '../src/lib/types'
+import { readStepsBatch, stepsBatchPrompt } from '../src/lib/pasteBatch'
 import { piecesOf, type Ask } from '../worker/prompts'
 import { shapeOf } from '../worker/shapes'
 
@@ -42,6 +43,40 @@ describe('reading what AI made', () => {
   })
   it('the check asks for the same form', () => { const p = JSON.stringify(piecesOf({ mode: 'steps', stage: 'check', lang: 'de', title: 'T', labels: [] } as Ask, [])); expect(p).toContain('strict professor'); expect(p).toContain('IF A:'); expect(p).toContain('German') })
 })
+const point = (title: string) => `=== CHECKPOINT 1 ===\nTITLE: ${title}\nCOVERS: One; The step\n=== QUESTION 3 ===\nTYPE: ONE\nWhich connects both?\nA) $4$\nB) $5$\nANSWER: A\nWHY: Both.\nHINT: Think.\nIF A: Yes.\nIF B: No.\n=== QUESTION 4 ===\nTYPE: NUMBER\nHalf of 5?\nANSWER: 2.5\nWHY: Repeated.`
+const withPoint = (block = point('Both together')) => text('B').replace('TAKEAWAY', `${block}\n=== STEP 2 ===\nTITLE: Later\n${long(4)}\nTAKEAWAY`)
+describe('checkpoints', () => {
+  const rec = (answer: string) => ({ ...readSteps(answer, false, same) }) as unknown as StepsRec
+  it('are read behind their step, without repeated questions', () => {
+    const got = readSteps(withPoint(), false, same)
+    expect(got.steps.map(s => s.questions.length)).toEqual([2, 0])
+    expect(got.steps[0].questions[1].why).toBe('$5/2$')
+    expect(got.checkpoints).toMatchObject([{ afterStep: 0, title: 'Both together', covers: ['One', 'The step'], questions: [{ q: 'Which connects both?', options: ['$4$', '$5$'], right: [0], each: ['Yes.', 'No.'], hint: 'Think.' }] }])
+    expect(got.checkpoints![0].questions).toHaveLength(1)
+    expect(got.takeaway).toBe('Adding is easy.')
+  })
+  it('a missing or broken one does no harm', () => {
+    for (const block of ['', '=== CHECKPOINT ===\nTITLE: Nothing here', '=== CHECKPOINT: review ===\n=== QUESTION 3 ===\nTYPE: ONE\nNo options?\nANSWER: Z']) {
+      const got = readSteps(withPoint(block), false, same)
+      expect(got.checkpoints).toBeUndefined(); expect(got.steps.map(s => s.questions.length)).toEqual([2, 0])
+    }
+  })
+  it('come after their step, and missed questions come back at the end', () => {
+    const r = rec(withPoint())
+    expect(screensOf(r, ['c0.0'])).toEqual([{ s: 0, q: -1 }, { s: 0, q: 0 }, { s: 0, q: 1 }, { s: 0, q: 0, c: 0 }, { s: 1, q: -1 }, { s: 0, q: 0, c: 0, again: true }])
+    expect(screensOf(rec(text('B')), ['c0.0', '0.1'])).toHaveLength(4)
+  })
+  it('the form of the schema carries them, also from a chatbot that answers for many lessons', () => {
+    const q = { type: 'TRUE', question: 'So?', options: [], answer: ['true'], hint: 'H', why: 'W' }, step = (title: string, question: string) => ({ title, read: [{ kind: 'text', text: long(4) }], questions: [{ ...q, question }] })
+    const o = { steps: [step('A', 'One?'), step('B', 'Two?'), { title: 'Mix', read: [], covers: ['A', 'B'], questions: [{ ...q, question: 'Both?' }] }, step('C', 'Three?')], takeaway: 'T' }
+    const got = readSteps(shapeOf({ mode: 'steps', lang: 'en', title: 'T', labels: [] } as Ask)!.write(o, true), false, same)
+    expect(got.checkpoints).toMatchObject([{ afterStep: 1, title: 'Mix', covers: ['A', 'B'], questions: [{ q: 'Both?' }] }])
+    const batch = readStepsBatch('```json\n' + JSON.stringify({ lessons: [{ part: 0, ...o }] }) + '\n```', [0], 'en')
+    expect(readSteps(batch.lessons[0].text, false, same).checkpoints).toMatchObject([{ afterStep: 1, questions: [{ q: 'Both?' }] }])
+    expect(stepsBatchPrompt(course, 'T', [{ n: 1, title: 'Two', text: 'x', before: ['One'] }])).toContain('learned before in this topic: One')
+  })
+  it('the AI is asked for them', () => { for (const stage of [undefined, 'check']) expect(JSON.stringify(piecesOf({ mode: 'steps', stage, lang: 'en', title: 'T', labels: [] } as Ask, []))).toContain('=== CHECKPOINT 1 ===') })
+})
 describe('making and learning', () => {
   let n = 0
   beforeEach(async () => { db.openAccount(`steps-${n++}`); await db.put('course', course); await db.put('plan', { id: 'c', courseId: 'c', topics: [topic], model: '', at: 0 } as PlanRec); await db.put('lesson', lesson) })
@@ -56,6 +91,13 @@ describe('making and learning', () => {
   it('is not made again when it is there already', async () => {
     const ai = vi.spyOn(backend, 'ai').mockResolvedValue({ text: text('B'), model: 'm' })
     await openPart(course, topic, lesson, part); await openPart(course, topic, lesson, part); await Promise.all([makeSteps(course, topic, lesson, partsOf(lesson, topic)[0]), openPart(course, topic, lesson, partsOf(lesson, topic)[0])]); expect(ai).toHaveBeenCalledTimes(4)
+  })
+  it('checkpoints are saved, and the next part knows the subtopics of the earlier ones', async () => {
+    const ai = vi.spyOn(backend, 'ai').mockResolvedValue({ text: withPoint(), model: 'm' })
+    await makeSteps(course, topic, lesson, partsOf(lesson, topic)[0]); expect((await db.get('steps', stepsId('c', 't', 0)))!.checkpoints).toHaveLength(1)
+    await makeSteps(course, topic, lesson, part)
+    const context = (ai.mock.calls[2][0] as any).context; expect(context).toContain('- One\n  Subtopics: The step; Later\n  To remember: Adding is easy.')
+    const r = (await db.get('steps', id))!; await savePlace(id, r.at, { i: 4, missed: [], skipped: [0] }); expect((await db.get('steps', id))!.place).toMatchObject({ i: 4, skipped: [0] })
   })
   it('if the check fails, the lesson stays and says so. If the first try fails, nothing is saved', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})

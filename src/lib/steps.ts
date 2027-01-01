@@ -6,7 +6,8 @@ import { leftOf, quota } from './quota'
 import { orderOf, readQuiz } from './quiz'
 import { syncSoon } from './sync'
 import { answerLang } from './translate'
-import type { CourseRec, LessonRec, Step, StepQuestion, StepsRec, Topic } from './types'
+import { VERSIONS } from './versions'
+import type { CourseRec, LessonRec, Step, StepCheckpoint, StepQuestion, StepsRec, Topic } from './types'
 import { cleanVisuals, headings } from './visuals'
 
 /*
@@ -48,28 +49,38 @@ function readWhy(s: string): { why: string; hint: string; each: Record<string, s
   return out
 }
 /** Reads what the AI made. Pieces without a text and questions that cannot be graded for sure are left out. */
-export function readSteps(answer: string, cut: boolean, mix: (n: number) => number[] = orderOf): { steps: Step[]; takeaway: string } {
+export function readSteps(answer: string, cut: boolean, mix: (n: number) => number[] = orderOf): { steps: Step[]; takeaway: string; checkpoints?: StepCheckpoint[] } {
   const text = answer.replace(/\r/g, ''), takeaway = /^\W*TAKEAWAY\W*:[ \t*]*(.+)$/m.exec(text)?.[1].trim() ?? ''
   const ended = /^[^\w\n`]*={2,}\s*END\s*={2,}\W*$/m.test(text), seen = new Set<string>()
-  const chunks = text.replace(/^\W*TAKEAWAY\W*:.*$/m, '').replace(/^[^\w\n`]*={2,}\s*END\s*={2,}[\s\S]*$/m, '').split(/^[^\w\n`]*={2,}\s*STEP\s*\d+\s*={2,}\W*$/m).slice(1)
-  const steps = chunks.flatMap((c, i): Step[] => {
-    const last = cut && !ended && i === chunks.length - 1, at = c.search(/^[^\w\n`]*={2,}\s*QUESTION\s*\d+/m), head = at < 0 ? c : c.slice(0, at)
-    const title = /^\W*TITLE\W*:[ \t*]*(.+)$/m.exec(head)?.[1].replace(/\*+$/, '').trim().slice(0, 140) ?? '', body = cleanVisuals(head.replace(/^\W*TITLE\W*:.*$/m, '')).trim()
-    // Whoever cannot read the piece cannot answer the questions either.
-    if (body.length < 120 || (last && at < 0)) return []
-    const questions = at < 0 ? [] : readQuiz(c.slice(at), last, n => Array.from({ length: n }, (_, k) => k)).flatMap((q): StepQuestion[] => {
-      const w = readWhy(q.why), key = q.q.toLowerCase().replace(/\W+/g, '')
-      if (seen.has(key) || q.options?.some(o => /^\W*[A-H]?\W*$/.test(o) || /\b(?:all|none) of the above\b/i.test(o))) return []
-      seen.add(key)
-      const base: StepQuestion = { ...q, why: w.why, ...(w.hint ? { hint: w.hint } : {}) }
-      if (!q.options) return [base]
-      const order = mix(q.options.length), each = q.options.map((_, k) => w.each[String.fromCharCode(65 + k)] ?? '')
-      // "Several can be right" with only one right option would mislead.
-      return [{ ...base, type: q.right!.length === 1 ? 'one' : 'many', options: order.map(k => q.options![k]), right: q.right!.map(r => order.indexOf(r)).sort((a, b) => a - b), ...(each.some(Boolean) ? { each: order.map(k => each[k]) } : {}) }]
-    })
-    return [{ title, text: body, questions }]
+  // The markers and what stands behind each of them, in turns.
+  const chunks = text.replace(/^\W*TAKEAWAY\W*:.*$/m, '').replace(/^[^\w\n`]*={2,}\s*END\s*={2,}[\s\S]*$/m, '').split(/^[^\w\n`]*={2,}\s*(STEP\s*\d+|CHECKPOINT\b[^=\n]*?)\s*={2,}\W*$/m).slice(1)
+  const steps: Step[] = [], checkpoints: StepCheckpoint[] = []
+  const titleOf = (head: string) => /^\W*TITLE\W*:[ \t*]*(.+)$/m.exec(head)?.[1].replace(/\*+$/, '').trim().slice(0, 140) ?? ''
+  const questionsOf = (s: string, last: boolean) => readQuiz(s, last, n => Array.from({ length: n }, (_, k) => k)).flatMap((q): StepQuestion[] => {
+    const w = readWhy(q.why), key = q.q.toLowerCase().replace(/\W+/g, '')
+    if (seen.has(key) || q.options?.some(o => /^\W*[A-H]?\W*$/.test(o) || /\b(?:all|none) of the above\b/i.test(o))) return []
+    seen.add(key)
+    const base: StepQuestion = { ...q, why: w.why, ...(w.hint ? { hint: w.hint } : {}) }
+    if (!q.options) return [base]
+    const order = mix(q.options.length), each = q.options.map((_, k) => w.each[String.fromCharCode(65 + k)] ?? '')
+    // "Several can be right" with only one right option would mislead.
+    return [{ ...base, type: q.right!.length === 1 ? 'one' : 'many', options: order.map(k => q.options![k]), right: q.right!.map(r => order.indexOf(r)).sort((a, b) => a - b), ...(each.some(Boolean) ? { each: order.map(k => each[k]) } : {}) }]
   })
-  return { steps, takeaway }
+  for (let i = 0; i < chunks.length; i += 2) {
+    const c = chunks[i + 1], last = cut && !ended && i === chunks.length - 2, at = c.search(/^[^\w\n`]*={2,}\s*QUESTION\s*\d+/m), head = at < 0 ? c : c.slice(0, at)
+    if (chunks[i].startsWith('CHECKPOINT')) {
+      const questions = at < 0 || !steps.length ? [] : questionsOf(c.slice(at), last)
+      if (!questions.length) continue
+      const title = titleOf(head), covers = /^\W*COVERS\W*:[ \t*]*(.+)$/m.exec(head)?.[1].replace(/\*+$/, '').split(/[;|]/).map(x => x.trim()).filter(Boolean) ?? []
+      checkpoints.push({ afterStep: steps.length - 1, ...(title ? { title } : {}), ...(covers.length ? { covers } : {}), questions })
+      continue
+    }
+    const body = cleanVisuals(head.replace(/^\W*TITLE\W*:.*$/m, '')).trim()
+    // Whoever cannot read the piece cannot answer the questions either.
+    if (body.length < 120 || (last && at < 0)) continue
+    steps.push({ title: titleOf(head), text: body, questions: at < 0 ? [] : questionsOf(c.slice(at), last) })
+  }
+  return { steps, takeaway, ...(checkpoints.length ? { checkpoints } : {}) }
 }
 /** Too little to learn from: hardly any pieces, or pieces without questions. */
 const usable = (s: Step[]) => s.length > 0 && s.reduce((n, x) => n + x.questions.length, 0) >= s.length
@@ -122,7 +133,12 @@ export function makeSteps(course: CourseRec, topic: Topic, lesson: LessonRec, pa
 }
 async function make(course: CourseRec, topic: Topic, lesson: LessonRec, part: Part, id: string, key: string, model?: string) {
   tell(key, { at: 'write' })
-  const account = db.account(), before = partsOf(lesson, topic).slice(0, part.n).map(p => `- ${p.title}`)
+  const account = db.account(), made = new Map((await db.list('steps', course.id)).map(r => [r.id, r]))
+  // Checkpoints ask about earlier parts too, so those are named with what their lessons taught.
+  const before = partsOf(lesson, topic).slice(0, part.n).flatMap(p => {
+    const r = made.get(stepsId(course.id, topic.id, p.n)), taught = r?.steps.map(s => s.title).filter(Boolean).join('; ')
+    return [`- ${p.title}`, ...(taught ? [`  Subtopics: ${taught}`] : []), ...(r?.takeaway ? [`  To remember: ${r.takeaway.slice(0, 300)}`] : [])]
+  })
   const material = [`COURSE: ${course.title}`, ...(course.info ? [`NOTES FROM THE STUDENT ABOUT THE COURSE: ${course.info.slice(0, 1500)}`] : []), ...(before.length ? ['', 'WHAT THE STUDENT HAS LEARNED BEFORE IN THIS TOPIC:', ...before] : []), '', 'THE SECTION:', part.text.slice(0, 40_000)].join('\n')
   const ask = { mode: 'steps', lang: answerLang(course), title: part.title === topic.title ? topic.title : `${topic.title}: ${part.title}`, labels: [], model }
   const first = await askHealed({ ...ask, context: material }, []) as { text: string; model: string; cut?: boolean }
@@ -134,10 +150,10 @@ async function make(course: CourseRec, topic: Topic, lesson: LessonRec, part: Pa
   // Free models mark wrong answers as right now and then. Solving everything again finds most of that.
   try {
     const r = await askHealed({ ...ask, stage: 'check', context: `${material}\n\nTHE LESSON TO CHECK:\n${first.text}` }, []) as { text: string; model: string; cut?: boolean }, better = readSteps(r.text, !!r.cut)
-    if (!r.cut && usable(better.steps) && better.steps.length * 2 >= got.steps.length) { got = { steps: better.steps, takeaway: better.takeaway || got.takeaway }; by = String(r.model); checked = true }
+    if (!r.cut && usable(better.steps) && better.steps.length * 2 >= got.steps.length) { got = { ...better, takeaway: better.takeaway || got.takeaway }; by = String(r.model); checked = true }
   } catch (e) { console.warn('akademiq steps check', e) }
   if (db.account() !== account) return
-  await db.put('steps', { id, courseId: course.id, topicId: topic.id, title: part.title, sig: part.sig, steps: got.steps, takeaway: got.takeaway, images: lesson.images, checked, model: by, at: Date.now() })
+  await db.put('steps', { id, courseId: course.id, topicId: topic.id, title: part.title, sig: part.sig, v: VERSIONS.steps.v, steps: got.steps, ...(got.checkpoints ? { checkpoints: got.checkpoints } : {}), takeaway: got.takeaway, images: lesson.images, checked, model: by, at: Date.now() })
   syncSoon()
 }
 /** Makes a part when it is opened, unless it is there already: the page may only not have heard of it yet. */
@@ -153,16 +169,23 @@ export function prepare(course: CourseRec, topic: Topic, lesson: LessonRec, part
 
 // The learning --------------------------------------------------------------------
 
-/** One screen: a piece to read (`q` is -1), or a question. */
-export interface Screen { s: number; q: number; again?: boolean }
+/** One screen: a piece to read (`q` is -1), or a question. With `c` the question is one of that checkpoint, which comes after step `s`. */
+export interface Screen { s: number; q: number; c?: number; again?: boolean }
+/** How `missed` names a question. */
+export const keyOf = (x: Screen) => (x.c === undefined ? `${x.s}.${x.q}` : `c${x.c}.${x.q}`)
 /** All screens of a lesson in their order. Questions that did not work come once more at the end. */
 export const screensOf = (r: StepsRec, missed: string[]): Screen[] => [
-  ...r.steps.flatMap((x, s) => [{ s, q: -1 }, ...x.questions.map((_, q) => ({ s, q }))]),
-  ...missed.flatMap(k => { const [s, q] = k.split('.').map(Number); return r.steps[s]?.questions[q] ? [{ s, q, again: true }] : [] }),
+  ...r.steps.flatMap((x, s): Screen[] => [{ s, q: -1 }, ...x.questions.map((_, q) => ({ s, q })), ...(r.checkpoints ?? []).flatMap((p, c) => (p.afterStep === s ? p.questions.map((_, q) => ({ s, q, c })) : []))]),
+  ...missed.flatMap((k): Screen[] => {
+    const point = k.startsWith('c'), [n, q] = k.slice(point ? 1 : 0).split('.').map(Number)
+    if (!point) return r.steps[n]?.questions[q] ? [{ s: n, q, again: true }] : []
+    const p = r.checkpoints?.[n]
+    return p?.questions[q] ? [{ s: p.afterStep, q, c: n, again: true }] : []
+  }),
 ]
 export const NOWHERE = { i: 0, missed: [] as string[] }
 /** Remembers where the person is. It syncs, so another device goes on there. */
-export async function savePlace(id: string, made: number, place: { i: number; missed: string[]; done?: number }) {
+export async function savePlace(id: string, made: number, place: { i: number; missed: string[]; skipped?: number[]; done?: number }) {
   await db.update('steps', id, r => (r!.at === made ? { ...r!, place: { ...place, at: Date.now() } } : r!))
   syncSoon()
 }

@@ -21,7 +21,7 @@ const shapeFor = (a: Ask) => shapeOf(a) ?? PLAIN
 /** The text of the pages goes along anyway, so a chapter can do without their pictures. Everything else needs them. */
 export const canSkipPictures = (a: Ask) => a.mode === 'lesson'
 /** A box ends with its section. Questions and cards have none. */
-const bySection = (t: string) => { const p = t.split(/^(=== .+ ===)$/m); return p.map((x, i) => (i % 2 || !x.trim() || /^=== (?:QUESTION|CARDS|END)/.test(p[i - 1] ?? '') ? x : `${i ? '\n' : ''}${boxed(x)}${i < p.length - 1 ? '\n' : ''}`)).join('').trim() }
+const bySection = (t: string) => { const p = t.split(/^(=== .+ ===)$/m); return p.map((x, i) => (i % 2 || !x.trim() || /^=== (?:QUESTION|CHECKPOINT|CARDS|END)/.test(p[i - 1] ?? '') ? x : `${i ? '\n' : ''}${boxed(x)}${i < p.length - 1 ? '\n' : ''}`)).join('').trim() }
 /** Tasks whose texts can have boxes. */
 const BOXED = new Set<Ask['mode']>(['lesson', 'steps', 'explain', 'chat'])
 const OWN_BLOCKS = 'Every proof, derivation, worked example, trick, tip and deep dive is a block of its own in the list, with its own "kind" from the schema. Never write one inside of a "text" block, neither under a heading like "Proof" nor after a bold word. Between two of them there is a "text" block that leads on. Use exactly the field names of the schema.'
@@ -72,9 +72,9 @@ export const AGAIN = 'The app could not read your last answer. Give the complete
 
 /** The answer as something that a person can look over before it is saved. Whatever would give away how to answer a question stays hidden. */
 export const forEyes = (text: string, mode?: Ask['mode']) => (mode === 'quiz' || mode === 'steps' ? text.replace(/^(?:TYPE|TITLE|HINT|IF [A-H]|ANSWER): .*\n?/gm, l => (l.startsWith('TITLE') ? `**${l.slice(7).trim()}**\n\n` : '')).replace(/^WHY:[\s\S]*?(?=^=== |^TAKEAWAY|(?![\s\S]))/gm, '').replace(/^([A-H])\) /gm, '- $1) ')
-  : mode === 'practice' ? text.replace(/^=== SOLUTION \d+ ===$[\s\S]*?(?=^=== |(?![\s\S]))/gm, '').replace(/^TITLE: (.*)$/gm, '**$1**\n').replace(/^POINTS: .*\n?/gm, '') : text).replace(/^=== END ===$/m, '').replace(/^=== (.+?) ===$/gm, (_, s: string) => `### ${s.charAt(0)}${s.slice(1).toLowerCase()}`).replace(/!\[([^\]]*)\]\(fig:[^)]*\)/g, (_, s: string) => `[picture: ${s || 'from the pages'}]`).trim()
+  : mode === 'practice' ? text.replace(/^=== SOLUTION \d+ ===$[\s\S]*?(?=^=== |(?![\s\S]))/gm, '').replace(/^TITLE: (.*)$/gm, '**$1**\n').replace(/^POINTS: .*\n?/gm, '') : mode === 'adapt' ? text.replace(/^=== ANSWER ===[\s\S]*/m, '') : text).replace(/^=== END ===$/m, '').replace(/^=== (.+?) ===$/gm, (_, s: string) => `### ${s.charAt(0)}${s.slice(1).toLowerCase()}`).replace(/!\[([^\]]*)\]\(fig:[^)]*\)/g, (_, s: string) => `[picture: ${s || 'from the pages'}]`).trim()
 
-const NAMES: Partial<Record<Ask['mode'], string>> = { quiz: 'Quiz', practice: 'Practice problems', lesson: 'Topic', steps: 'Lesson', notebook: 'Notebook', outline: 'Topics', hint: 'Hint', solve: 'Solution', rework: 'Passage', explain: 'Explanation', simplify: 'Easier words', fingerprint: 'Exam analysis' }
+const NAMES: Partial<Record<Ask['mode'], string>> = { quiz: 'Quiz', practice: 'Practice problems', lesson: 'Topic', steps: 'Lesson', notebook: 'Notebook', outline: 'Topics', hint: 'Hint', solve: 'Solution', rework: 'Passage', explain: 'Explanation', simplify: 'Easier words', adapt: 'Tailored notes', fingerprint: 'Exam analysis' }
 const STAGES: Record<string, string> = { plan: 'plan of the parts', part: 'one of its parts', more: 'more for a part', whole: 'everything at once', check: 'checking the answers' }
 export const taskName = (a: Ask) => `${a.base === 'variant' ? 'Similar exercise' : NAMES[a.mode] ?? 'AI task'}${a.title ? `: ${a.title}` : ''}${a.stage ? `, ${STAGES[a.stage] ?? a.stage}` : ''}`
 

@@ -53,6 +53,16 @@ export function PhoneTools({ paper, canUndo, canRedo, onUndo, onRedo, onFit }: {
   </>
 }
 
+/** For someone who solves on real paper: a photo of it, help, and ticking the problem off, without touching the canvas. */
+export function PaperBar({ hint, solution, done, busy, onSnap, onHint, onSolution, onDone }: { hint: boolean; solution: boolean; done: boolean; busy: boolean; onSnap: () => void; onHint: () => void; onSolution: () => void; onDone: () => void }) {
+  return <div className="paper-bar" role="group" aria-label="Solving on paper">
+    <Button variant="primary" onClick={onSnap}><Icon name="camera" />Snap my paper</Button>
+    <Button className="hint-icon" aria-pressed={hint} disabled={busy} onClick={onHint}><Icon name="bulb" />Hint</Button>
+    <Button aria-pressed={solution} onClick={onSolution}><Icon name="eye" />Solution</Button>
+    <Button className="paper-done" aria-pressed={done} onClick={onDone}><Icon name="check" />{done ? 'Done' : 'Mark done'}</Button>
+  </div>
+}
+
 /** Always at the bottom: switches between the problem and the paper. */
 export function PhoneBottom({ view, onView, tools, children }: { view: View; onView: (v: View) => void; tools?: ReactNode; children?: ReactNode }) {
   return <footer className="phone-bottom">{tools}<div className="phone-switch"><Segmented><Button aria-pressed={view === 'problem'} onClick={() => onView('problem')}>Problem</Button><Button aria-pressed={view === 'work'} onClick={() => onView('work')}>My work</Button></Segmented><span className="grow" />{children}</div></footer>

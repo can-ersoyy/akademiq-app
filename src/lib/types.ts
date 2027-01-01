@@ -286,6 +286,8 @@ export interface PlanRec { id: string; courseId: string; topics: Topic[];
   sorted?: number; model: string; at: number }
 export type SectionKind = 'idea' | 'explanation' | 'formulas' | 'example' | 'mistakes'
 export interface LessonRec { id: string; courseId: string; sections: { kind: SectionKind; text: string }[]; cards: { q: string; a: string }[]; images: Source[];
+  /** See versions.ts. Missing in records from before there were versions. */
+  v?: number
   /** Tips and visuals were considered for it. */
   extras?: boolean;
   /** Open sources that the text cites, in the order of their numbers. */
@@ -297,7 +299,9 @@ export interface LessonRec { id: string; courseId: string; sections: { kind: Sec
   /** How long it was meant to be. Missing in texts from before there was a choice: those are short. */
   depth?: Depth;
   /** Topics that were merged into this text, and the place where the questions of each begin. */
-  took?: Record<string, number>; model: string; at: number }
+  took?: Record<string, number>;
+  /** Notes on what this person got wrong, beside the text, see adapt.ts. */
+  adapt?: { text: string; summary: string; model: string; at: number }; model: string; at: number }
 /** A problem and its official solution as real text. */
 export interface TypesetRec {
   id: string
@@ -348,14 +352,20 @@ export interface QuizRec { id: string; courseId: string; topicId: string; title:
 export type StepQuestion = QuizQuestion & { hint?: string; each?: string[] }
 /** One piece to read, and the questions about it. */
 export interface Step { title: string; text: string; questions: StepQuestion[] }
+/** Optional questions between the steps that connect everything learned so far. */
+export interface StepCheckpoint { /** Counts from 0. */ afterStep: number; title?: string; covers?: string[]; questions: StepQuestion[] }
 /** One part of a topic to learn step by step. The id is that of the topic and the number of the part. */
 export interface StepsRec { id: string; courseId: string; topicId: string; title: string;
   /** From which version of the text it was made. */
   sig: string; steps: Step[]; takeaway: string; images: Source[];
+  /** See versions.ts. */
+  v?: number;
+  /** Missing in lessons without checkpoints. */
+  checkpoints?: StepCheckpoint[];
   /** AI solved all questions a second time. */
   checked: boolean; model: string; at: number;
-  /** Where the person is. `missed` names questions as "step.question", `done` is when the end was reached first. */
-  place?: { i: number; missed: string[]; done?: number; at: number } }
+  /** Where the person is. `missed` names questions as "step.question", or "c0.question" in a checkpoint, `skipped` the checkpoints that were skipped, `done` is when the end was reached first. */
+  place?: { i: number; missed: string[]; skipped?: number[]; done?: number; at: number } }
 
 /** A link that was saved for later. It belongs to no course. The id names what it leads to, see inbox.ts. */
 export interface InboxRec { id: string; url: string; /** Empty until it is known. */ title: string; kind: 'youtube' | 'arxiv' | 'web';

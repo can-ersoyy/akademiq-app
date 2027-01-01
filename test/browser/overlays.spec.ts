@@ -48,6 +48,6 @@ for (const width of [320, 390, 1280]) test(`nothing is wider than the page at ${
   for (const at of ['#/', '#/new', '#/new/topic', '#/settings', '#/inbox', '#/analytics', '#/nowhere']) {
     await page.goto(`/${at}`); await expect(page.locator('main').first()).toBeVisible(); expect(await fits(), at).toBe(true)
   }
-  await page.goto('/#/'); await page.locator('.courses a').first().click()
+  await page.goto('/#/'); await page.locator('.courses a, .pocket-courses a').first().click()
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible(); expect(await fits(), 'course').toBe(true)
 })

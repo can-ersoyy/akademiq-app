@@ -15,6 +15,7 @@ import { useLive } from './hooks'
 import { DepthTag, PickDepth } from './Length'
 import { howOfPick, ModelSelect } from './Which'
 import { Button, Check, Dialog, Icon, Notice, Row, Stack } from './kit'
+import { VERSIONS } from '../lib/versions'
 
 function save(blob: Blob, name: string) {
   const a = document.createElement('a')
@@ -178,6 +179,7 @@ function RewriteDialog({ course, plan, writtenIds, onClose }: { course: CourseRe
           cards: out.cards,
           images: prepared.pageMap.get(out.id) ?? old?.images ?? [],
           extras: true,
+          v: VERSIONS.lesson.v,
           depth,
           from: pagesKey(topic),
           model: PASTE_NAME,
