@@ -124,19 +124,39 @@ export async function websearch(url: URL, env: Pick<Env, 'BRAVE_API_KEY'>): Prom
   return json({ query, provider: 'fallback', results: tidy(all.flatMap(r => (r.status === 'fulfilled' ? r.value : [])).map(s => ({ title: s.title, url: s.url, snippet: s.text.replace(/\s+/g, ' ').trim().slice(0, 300) }))) })
 }
 
-/** Passes on a website that a signed-in person entered. The app takes the words out of it. It is never sent as a page, so nothing in it can run here. */
-export async function page(req: Request): Promise<Response> {
+/** Says where a page really was after all redirects, because its links count from there. */
+const PAGE_URL = 'X-Page-Url'
+const passOn = (body: BodyInit, at: string) => new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Security-Policy': "sandbox; default-src 'none'", 'Access-Control-Expose-Headers': PAGE_URL, [PAGE_URL]: at } })
+/** The page as a browser shows it, for those that are empty without their scripts. The browser belongs to Cloudflare and has a few free minutes a day. */
+async function rendered(u: URL, env: Pick<Env, 'BROWSER'>): Promise<Response> {
+  if (!env.BROWSER) throw new HttpError(503, 'nobrowser')
+  const r = await env.BROWSER.quickAction('content', { url: u.href, gotoOptions: { waitUntil: 'networkidle2', timeout: 25_000 }, bestAttempt: true, rejectResourceTypes: ['image', 'media', 'font'] }).catch(e => { console.warn(JSON.stringify({ event: 'browser', error: String(e) })); throw new HttpError(503, 'nobrowser') })
+  if (!r.ok) { void r.body?.cancel(); throw new HttpError(r.status === 429 ? 503 : 502, r.status === 429 ? 'nobrowser' : 'nopage') }
+  const d = await r.json<{ result?: unknown; meta?: { status?: number; finalUrl?: string } }>(), at = publicUrl(d.meta?.finalUrl ?? u.href)
+  if (typeof d.result !== 'string' || !at || (d.meta?.status ?? 200) >= 400) throw new HttpError(502, 'nopage')
+  return passOn(d.result, at.href)
+}
+
+/**
+ * Passes on a website that a signed-in person entered. The app takes the words out of it. It is never sent as a page, so nothing in it can run here.
+ * `file`: a file of a course that the page links to, of any kind but a page. `render`: the page after its scripts have run.
+ */
+export async function page(req: Request, env: Pick<Env, 'BROWSER'> = {}): Promise<Response> {
   if (req.method !== 'POST') throw new HttpError(405, 'method')
-  let u: URL | null = null
-  try { u = publicUrl((JSON.parse(await readText(req, 4000)) as { url?: unknown }).url) } catch (e) { if (e instanceof HttpError) throw e }
+  let u: URL | null = null, file = false, render = false
+  try { const d = JSON.parse(await readText(req, 4000)) as { url?: unknown; file?: unknown; render?: unknown }; u = publicUrl(d.url); file = d.file === true; render = d.render === true } catch (e) { if (e instanceof HttpError) throw e }
+  if (render && u) return rendered(u, env)
+  const most = file ? MAX_PDF : MAX_PAGE
   // Every step of a redirect has to be public too.
   for (let i = 0; i < 5; i++) {
     if (!u) throw new HttpError(400, 'address')
-    const r: Response = await fetch(u.href, { headers: { ...AGENT, Accept: 'text/html,application/pdf,text/plain' }, redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch(() => { throw new HttpError(502, 'nopage') })
+    const r: Response = await fetch(u.href, { headers: { ...AGENT, Accept: file ? '*/*' : 'text/html,application/pdf,text/plain' }, redirect: 'manual', signal: AbortSignal.timeout(file ? 60_000 : 20_000) }).catch(() => { throw new HttpError(502, 'nopage') })
     if ([301, 302, 303, 307, 308].includes(r.status)) { void r.body?.cancel(); u = publicUrl(new URL(r.headers.get('Location') ?? '', u).href); continue }
-    if (!r.ok || !r.body || !/html|text\/(?:plain|markdown)|pdf/i.test(r.headers.get('Content-Type') ?? '')) { void r.body?.cancel(); throw new HttpError(r.status === 404 ? 404 : 502, 'nopage') }
-    if (Number(r.headers.get('Content-Length') ?? 0) > MAX_PAGE) { void r.body.cancel(); throw new HttpError(413, 'size') }
-    return new Response(r.body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Security-Policy': "sandbox; default-src 'none'" } })
+    const type = r.headers.get('Content-Type') ?? '', fits = file ? !/html/i.test(type) : /html|text\/(?:plain|markdown)|pdf/i.test(type)
+    // Instead of a file that needs a sign-in, most sites send a page.
+    if (!r.ok || !r.body || !fits) { void r.body?.cancel(); throw new HttpError(r.status === 404 ? 404 : 502, r.ok && file && !fits ? 'nofile' : r.status === 401 || r.status === 403 ? 'closed' : 'nopage') }
+    if (Number(r.headers.get('Content-Length') ?? 0) > most) { void r.body.cancel(); throw new HttpError(413, 'size') }
+    return passOn(r.body, u.href)
   }
   throw new HttpError(502, 'nopage')
 }

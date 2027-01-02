@@ -139,6 +139,10 @@ export const backend = {
   async websearch(q: string, lang = 'en'): Promise<WebSearchAnswer> { return (await call(`websearch?lang=${encodeURIComponent(lang)}&q=${encodeURIComponent(q)}`)).json() },
   /** A public website or PDF, as it is. */
   async page(url: string): Promise<Blob> { return (await call('page', { method: 'POST', body: JSON.stringify({ url }), headers: { 'Content-Type': 'application/json' } })).blob() },
+  /** The same for finding files of a course: also says where the page really was. `render`: after its scripts have run. */
+  async website(url: string, render = false): Promise<{ url: string; html: string }> { const r = await call('page', { method: 'POST', body: JSON.stringify({ url, render }), headers: { 'Content-Type': 'application/json' } }); return { url: r.headers.get('X-Page-Url') ?? url, html: await r.text() } },
+  /** A file that a page links to. */
+  async webfile(url: string): Promise<Blob> { return (await call('page', { method: 'POST', body: JSON.stringify({ url, file: true }), headers: { 'Content-Type': 'application/json' } })).blob() },
   async arxivTitle(id: string): Promise<string> { return (await (await call(`arxiv?id=${encodeURIComponent(id)}`)).json()).title ?? '' },
   async arxiv(id: string): Promise<{ title: string; blob: Blob }> {
     const [title, pdf] = await Promise.all([this.arxivTitle(id).catch(() => ''), call(`arxiv/pdf?id=${encodeURIComponent(id)}`)])

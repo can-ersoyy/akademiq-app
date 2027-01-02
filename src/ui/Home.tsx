@@ -101,6 +101,7 @@ function Options({ onZip }: { onZip: () => void }) {
   return <div className="options">
     <button className="option" onClick={onZip}><Icon name="layers" size={22} /><b>From a Moodle zip</b><span>Everything from the Download Center at once. Sorted by itself.</span></button>
     {!android && <a className="option" href="#/receive"><Icon name="globe" size={22} /><b>From Moodle in Chrome</b><span>A small extension sends the files you choose, also when new ones appear.</span></a>}
+    <a className="option" href="#/new/site"><Icon name="globe" size={22} /><b>From a course website</b><span>Enter its address. akademiq finds the slides, sheets and solutions there.</span></a>
     <a className="option" href="#/new/topic"><Icon name="spark" size={22} /><b>From a topic</b><span>Enter what you want to learn, or paste a syllabus. AI writes the course.</span></a>
     <a className="option" href="#/new/book"><Icon name="book" size={22} /><b>From a book</b><span>Choose chapters of a PDF. Its exercises become problems.</span></a>
     <a className="option" href="#/new/link"><Icon name="link" size={22} /><b>From a link</b><span>YouTube videos and arXiv papers, also several together. PDFs of papers work too.</span></a>

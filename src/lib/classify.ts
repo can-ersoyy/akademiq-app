@@ -7,7 +7,7 @@ export function norm(s: string): string {
     .replace(/[_\-.,;:()[\]+&/\\]+/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-const SOLUTION = /(loesung|losung|solution|muster ?l|\blsg\b|\bsol\b|\banswers?\b|\bkey\b)/
+const SOLUTION = /(loesung|losung|solution|\bsolved\b|muster ?l|\blsg\b|\bsol\b|\banswers?\b|\bkey\b)/
 const HINT = /(loesungshinweis|loesungstipp|\bhints?\b|\btipps?\b)/
 const EXAM = /(klausur|pruefung(?!s(info|anmeld|ordnung|termin))|\bexams?\b|endterm|midterm|\bretake\b|\bfinals?\b)/
 const EXERCISE = /(uebung|\bexercises?\b|blatt\b|\bsheets?\b|aufgabe|homework|hausaufg|tutori|assignment|problem ?set|\bserie\b|worksheet|\bhw ?\d|\bps ?\d)/

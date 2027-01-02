@@ -41,6 +41,9 @@ export function readSorting(text: string): { course: string; files: Map<number, 
   return { course, files }
 }
 
+/** Reads which links the AI chose: numbers from 1 to `of`, each once. */
+export const readPages = (text: string, of: number): number[] => [...new Set([...text.matchAll(/^\W*L(\d+)\b/gim)].map(m => Number(m[1])))].filter(n => n >= 1 && n <= of).slice(0, 12)
+
 const KINDS: Record<string, SectionKind> = { IDEA: 'idea', EXPLANATION: 'explanation', FORMULAS: 'formulas', EXAMPLE: 'example', MISTAKES: 'mistakes' }
 function blocks(text: string): { name: string; body: string }[] {
   const out: { name: string; body: string }[] = []

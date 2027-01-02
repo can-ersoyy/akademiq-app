@@ -14,7 +14,7 @@ import { readText } from '../lib/pdftext'
 import type { DocText } from '../lib/split'
 import { openFile } from '../lib/sync'
 import type { CourseRec, FileRec, PlanRec } from '../lib/types'
-import { readLinks, splitLinks, type Link } from '../lib/links'
+import { address, readLinks, splitLinks, type Link } from '../lib/links'
 import { clock, forgetWatched, LONGEST, PIECE, piecesOf, readLength, VIDEO, videoBlob, videoDoc, watch, watchAt, type VideoInfo } from '../lib/video'
 import { MAX_SITES, readSite } from '../lib/web'
 import { go, useLive } from './hooks'
@@ -28,7 +28,7 @@ const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 ** 2))} MB`
 const plainName = (s: string) => s.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim()
 type Lang = 'de' | 'en'
 
-function Page({ title, busy, part, back, children }: { title: string; busy?: string; /** How much of it is done, if that is known. */ part?: number; back?: string; children: ReactNode }) {
+export function Page({ title, busy, part, back, children }: { title: string; busy?: string; /** How much of it is done, if that is known. */ part?: number; back?: string; children: ReactNode }) {
   return <main className="course">
     <header className="bar"><HomeButton disabled={!!busy} />{back && <IconButton label="Back to the course" icon="back" disabled={!!busy} onClick={() => go(back)} />}</header>
     <div className="course-in narrow new"><h1>{title}</h1>{busy ? <div role="status" className="stack"><Meter working percent={part === undefined ? undefined : Math.max(2, part * 100)} /><p>{busy}</p><p className="fine">Keep akademiq open until this finishes.</p></div> : children}</div>
@@ -42,7 +42,7 @@ function useRoom() {
   return { room, full: !!room && Math.max(have, room.used.courses) >= room.limit.courses, free: room ? Math.max(0, room.limit.bytes - room.used.bytes) : Infinity }
 }
 const Full = ({ room }: { room: Room | null }) => <Notice as="p">Your account has room for {room!.limit.courses} {room!.limit.courses === 1 ? 'course' : 'courses'}. Delete one to create another.</Notice>
-const NeedAccount = ({ onAccount }: { onAccount: () => void }) => <Notice as="section"><span>AI writes this course, so you need an account.</span><Button variant="primary" onClick={onAccount}>Sign in</Button></Notice>
+export const NeedAccount = ({ onAccount, children }: { onAccount: () => void; children?: ReactNode }) => <Notice as="section"><span>{children ?? 'AI writes this course, so you need an account.'}</span><Button variant="primary" onClick={onAccount}>Sign in</Button></Notice>
 
 function LevelAndLang({ level, onLevel, lang, onLang }: { level: Level; onLevel: (l: Level) => void; lang: Lang; onLang: (l: Lang) => void }) {
   return <div className="pair"><label>Your level<select value={level} onChange={e => onLevel(e.target.value as Level)}>{LEVELS.map(l => <option key={l}>{l}</option>)}</select></label>
@@ -119,6 +119,9 @@ export function LinkCourse({ onAccount, courseId, links: given }: { onAccount: (
   const files = async (list: FileList | null) => { setError(''); for (const f of [...(list ?? [])]) { setBusy(`Reading ${f.name}`); try { put({ key: `${f.name} ${f.size}`, kind: 'paper', paper: await paperOf(plainName(f.name), new Blob([await f.arrayBuffer()], { type: 'application/pdf' })) }) } catch { setError(`${f.name} is not a readable PDF.`) } } setBusy('') }
   const fetchIt = async () => {
     const { links, bad } = readLinks(link), left = [...bad]
+    // A single website is searched for the files of a course.
+    const site = !links.length && bad.length === 1 ? address(bad[0]) : null
+    if (site) { go(`${courseId ? `/c/${courseId}` : '/new'}/site/${encodeURIComponent(site)}`); return }
     const wrong = bad.length ? [ `${bad.length === 1 ? 'This is not an address of a video or paper' : 'These are not addresses of videos or papers'}: ${bad.join(', ').slice(0, 200)}. They look like youtube.com/watch?v=… or arxiv.org/abs/1706.03762.`] : []
     await lookFor(links, [], left, wrong)
   }
@@ -169,12 +172,12 @@ export function LinkCourse({ onAccount, courseId, links: given }: { onAccount: (
   const add = () => awakeFor(async () => { setError(''); try { const got = await read(); setBusy('Adding to the course'); if (sites.length) await addSites(courseId!, sites.map(({ url, title }) => ({ url, title }))); if (got.length) await addSources(own!.course!, got); forget(); go(`/c/${courseId}`, true) } catch (e) { failed(e) } })
   if (courseId && own && (!own.course || own.course.deleted)) return <Page title="Add links"><p>This course is not on this device.</p></Page>
   return <Page title={courseId ? 'Add links' : 'Course from links'} busy={busy} part={part} back={courseId && `/c/${courseId}`}>{!backend.signedIn() ? <NeedAccount onAccount={onAccount} /> : full && !courseId ? <Full room={room} /> : !plan ? <>
-    <section><Stack as="form" onSubmit={e => { e.preventDefault(); void fetchIt() }}><label htmlFor="address">YouTube or arXiv address</label><Row className="join"><input id="address" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={link} onChange={e => setLink(e.target.value)} placeholder="Paste one or more links" /><Button disabled={!link.trim()}>Add</Button></Row></Stack>
+    <section><Stack as="form" onSubmit={e => { e.preventDefault(); void fetchIt() }}><label htmlFor="address">YouTube, arXiv or course website address</label><Row className="join"><input id="address" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={link} onChange={e => setLink(e.target.value)} placeholder="Paste one or more links" /><Button disabled={!link.trim()}>Add</Button></Row></Stack>
       {items.length > 0 && <ul className="picked papers">{items.map(x => <li key={x.key}><Icon name={x.kind === 'video' ? 'play' : x.kind === 'site' ? 'link' : 'file'} />
         <span>{nameOf(x)}<small>{x.kind === 'site' ? new URL(x.url).hostname : x.kind === 'video' ? [x.info.channel, x.info.seconds ? clock(x.info.seconds) : '', x.notes ? 'Watched' : ''].filter(Boolean).join(', ') : `${x.paper.doc.pages} pages, ${mb(x.paper.blob.size)}${x.paper.doc.lines.length < 20 ? '. No text found, so this looks like a scan' : ''}`}</small>
           {x.kind === 'video' && !x.info.seconds && <label className="length">Length of the video<input value={lengths[x.info.id] ?? ''} onChange={e => setLengths({ ...lengths, [x.info.id]: e.target.value })} placeholder="For example 45:10" /></label>}</span>
         <IconButton label={`Remove ${nameOf(x)}`} icon="close" onClick={() => setItems(items.filter(i => i !== x))} /></li>)}</ul>}
-      <p className="fine">You can mix videos and papers. <Button variant="text" type="button" className="inline" onClick={() => pick.current?.click()}>Choose PDFs</Button> works too.</p></section>
+      <p className="fine">You can mix videos and papers. The address of a course website leads to the files on it. <Button variant="text" type="button" className="inline" onClick={() => pick.current?.click()}>Choose PDFs</Button> works too.</p></section>
     {!courseId && <><LevelAndLang level={level} onLevel={setLevel} lang={lang} onLang={setLang} /><ModelSelect value={model} onChange={setModel} kind="writes" cloudOnly /></>}
     {videos.length > 0 && <p className="fine">AI watches the videos and takes notes with times, so every topic leads back to its place in the video. {requests > 0 && `This needs ${requests} AI ${requests === 1 ? 'request' : 'requests'}, one for every ${PIECE / 60} minutes.`}</p>}
     {sites.length > 0 && <p className="fine">{courseId ? own?.course?.depth === 'short' ? 'The topics of this course are short, and short topics are written without websites. AI reads them if you have a topic written longer.' : 'AI reads the websites for every topic that it writes in this course from now on. Topics that are finished stay as they are.' : 'AI reads the websites while it writes the topics.'}</p>}

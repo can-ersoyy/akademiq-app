@@ -58,7 +58,7 @@ async function route(req: Request, env: Env, path: string[], url: URL, ctx: Exec
     case 'ai': return ai(req, env, user, ctx)
     case 'sources': return sources(url)
     case 'websearch': return websearch(url, env)
-    case 'page': return page(req)
+    case 'page': return page(req, env)
     case 'video': return video(url)
     case 'arxiv': return paper(url, path[1])
     case 'admin': return admin(req, env, user, path.slice(1))

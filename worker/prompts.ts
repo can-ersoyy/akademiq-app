@@ -7,7 +7,7 @@ import { colabPrompt, librariesPrompt } from '../src/lib/libraries'
 import { LEVELS } from '../src/lib/level'
 import type { Depth, Level } from '../src/lib/types'
 
-export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | /** One part of a chapter as short pieces with questions. */ 'steps' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | /** Short notes on what the student got wrong in one topic. */ 'adapt' | 'translate' | 'chat' | 'watch'
+export type Mode = 'check' | 'hint' | 'solve' | 'plan' | 'sort' | /** Which links of a course page lead to its material. */ 'pages' | 'lesson' | 'typeset' | 'outline' | 'practice' | 'quiz' | /** One part of a chapter as short pieces with questions. */ 'steps' | 'notebook' | 'fingerprint' | 'split' | 'explain' | 'simplify' | 'rework' | /** Broken formulas of an answer, sent by the app itself. */ 'repair' | 'extras' | 'draw' | /** Short notes on what the student got wrong in one topic. */ 'adapt' | 'translate' | 'chat' | 'watch'
 /** What is to be done with a selected passage. own: what the student writes. */
 export type Fix = 'latex' | 'clarify' | 'again' | 'own'
 export interface Ask { v?: number; mode: Mode; lang: string; title: string; points?: number | null; context?: string; labels: string[]; hasSolution?: boolean;
@@ -401,6 +401,15 @@ Answer with one line per problem, in their order, and nothing else:
 P | number as printed, without words like "Problem" | short title of 2 to 7 words in the language of the file | points or - | L12
 Give the line in which the heading or number of the problem stands. If the problem starts on an image, write instead of the line: IMAGE 2 @ 340. That is the number of the image and the height of the heading from 0 at the top to 1000 at the bottom.
 If the file is only one problem, give one line.`
+
+  if (a.mode === 'pages') return `A student wants to collect the material of one university course from its website: slides, scripts, exercise sheets, solutions and past exams. ${SAFE}
+The start page has few or no files itself. Below are its title, its address and the links on it, each with a number like L1, its text, the heading above it and its address.
+
+Choose the links that most likely lead to pages with material of exactly this course, the best first, at most 12.
+Never choose other courses or other semesters, people, news, research, publications, sign-in, search or legal pages. If none fits, choose none.
+
+Answer with one line per link, only its number, and nothing else:
+L4`
 
   if (a.mode === 'sort') return `You sort files that a student uploaded for a university course. ${SAFE}
 Each file has a number like F1, its name, its length and the beginning of its text. For scans the first page is shown as an image. Sheets that are already in the course are listed as S1, S2 and so on.

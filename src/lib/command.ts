@@ -34,6 +34,7 @@ export const ACTIONS: Item[] = [
   action('analytics', 'Go to Analytics', 'days', '/analytics', 'statistics progress time', true),
   action('new-topic', 'New course from a topic', 'plus', '/new/topic', 'create add subject ai', true),
   action('new-book', 'New course from a book', 'book', '/new/book', 'create add pdf textbook', true),
+  action('new-site', 'New course from a course website', 'globe', '/new/site', 'create add url pdf slides exercises find web page', true),
   action('new-link', 'New course from a link', 'link', '/new/link', 'create add youtube video paper arxiv web', true),
   action('new', 'Create a course manually', 'file', '/new', 'new add upload zip moodle files', true),
   action('settings', 'Go to Settings', 'gear', '/settings', 'account preferences options', true),

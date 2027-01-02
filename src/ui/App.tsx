@@ -38,6 +38,7 @@ const FormulaSheet = lazy(() => import('./FormulaSheet').then(m => ({ default: m
 const Inbox = lazy(() => import('./Inbox').then(m => ({ default: m.Inbox })))
 const Lab = lazy(() => import('./Lab').then(m => ({ default: m.Lab })))
 const QuizPage = lazy(() => import('./Quiz').then(m => ({ default: m.QuizPage })))
+const SiteCourse = lazy(() => import('./SiteCourse').then(m => ({ default: m.SiteCourse })))
 const Receive = lazy(() => import('./Receive').then(m => ({ default: m.Receive })))
 const Search = lazy(() => import('./Search').then(m => ({ default: m.Search })))
 const SplitEditor = lazy(() => import('./SplitEditor').then(m => ({ default: m.SplitEditor })))
@@ -104,6 +105,7 @@ export function App() {
   if (a === 'inbox') page = <Inbox key={key} user={user} onAccount={() => setDialog('account')} />
   if (a === 'settings') page = <Settings key={key} user={user} onAccount={() => setDialog('account')} onSignOut={signOut} />
   if (a === 'new') { const New = id === 'topic' ? TopicCourse : id === 'book' ? BookCourse : id === 'link' || id === 'papers' ? LinkCourse : NewCourse; page = New === LinkCourse ? <LinkCourse key={key + id + (b ?? '')} links={b} onAccount={() => setDialog('account')} /> : <New key={key + id} onAccount={() => setDialog('account')} />; pageKey = `new/${id ?? ''}` }
+  if (a === 'new' && id === 'site') page = <SiteCourse key={key + (b ?? '')} address={b} onAccount={() => setDialog('account')} />
   if (a === 'receive') page = <Receive key={key} />
   if (a === 'lab') page = <Lab />
   if (a === 'admin') page = <Admin />
@@ -111,6 +113,7 @@ export function App() {
     if (b === 'p') { page = <Study key={key + id} courseId={id} fileId={c} markerId={d} topicId={topic} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/p` }
     else if (b === 'chapters') { page = <BookCourse key={key + id} courseId={id} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/chapters` }
     else if (b === 'link') { page = <LinkCourse key={key + id + (c ?? '')} courseId={id} links={c} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/link/${c ?? ''}` }
+    else if (b === 'site') { page = <SiteCourse key={key + id + (c ?? '')} courseId={id} address={c} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/site/${c ?? ''}` }
     else if (b === 'x' && c) { page = <ExamStart key={key + c} courseId={id} fileId={c} />; pageKey = `c/${id}/x/${c}` }
     else if (b === 'a' && c) { page = <ExamPage key={key + c} courseId={id} attemptId={c} markerId={d} onAccount={() => setDialog('account')} />; pageKey = `c/${id}/a/${c}` }
     else if (b === 't') { page = <TopicPage key={key + c} courseId={id} topicId={c} />; pageKey = `c/${id}/t/${c}` }

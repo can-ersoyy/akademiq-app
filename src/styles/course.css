@@ -812,3 +812,11 @@
 }
 
 .manage-topics { list-style:none; margin:0; padding:0; display:grid } .manage-topics li { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; border-bottom:1px solid var(--rule) } .manage-topics .name { display:grid; grid-template-columns:1.8rem minmax(0,1fr) auto; gap:.5rem; align-items:center; min-height:48px; padding:.4rem .3rem; border:0; background:none; color:inherit; font-weight:600; text-align:start; white-space:normal; overflow-wrap:anywhere } .manage-topics .name svg { color:var(--soft) } .manage-topics .no { color:var(--blue); font-variant-numeric:tabular-nums } .manage-topics .name:hover { color:var(--blue) }
+.site-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.site-files small {
+  display: block;
+}

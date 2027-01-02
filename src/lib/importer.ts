@@ -15,8 +15,8 @@ import { findBands, introOf, splitProblems, type DocText } from './split'
 import type { Category, CourseRec, FileRec } from './types'
 
 export interface ZipInfo { title: string; moodleKey: string | null; stamp: string; size: number; files: { path: string; size: number }[] }
-/** Files that somebody else already got, for example the Chrome extension from a Moodle course. */
-export interface Sent { title: string; moodleKey: string; files: { path: string; blob: Blob }[] }
+/** Files that somebody else already got, for example the Chrome extension from a Moodle course. Without a `moodleKey` they come from another website. */
+export interface Sent { title: string; moodleKey: string | null; files: { path: string; blob: Blob }[] }
 export interface ImportResult { courseId: string; added: number; changed: number; same: number; moved: number; /** Files the AI did not look at. */ byName?: number }
 
 const SKIP = /(^|\/)(__MACOSX\/|\._|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/
@@ -218,7 +218,7 @@ export async function importSent(sent: Sent, into: CourseRec | null, step: Step,
   const same = guard(), items = await keep(open(sent, skip, pageOf(into?.moodleKey ?? sent.moodleKey)), step, same)
   let courseId = into?.id
   if (!courseId) {
-    courseId = 'c' + (await shortId(sent.moodleKey))
+    courseId = (sent.moodleKey ? null : await unfinished(items)) ?? 'c' + (await shortId(sent.moodleKey ?? crypto.randomUUID()))
     // Somebody who already has this course and still asks for a new one gets a new one.
     const there = await db.get('course', courseId)
     if (there && !there.deleted && !(await jobOf(courseId))) courseId = 'c' + (await shortId(crypto.randomUUID()))

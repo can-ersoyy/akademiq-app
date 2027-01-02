@@ -4,6 +4,8 @@ interface Env {
   FILES?: R2Bucket
   /** Cloudflare Workers AI. Missing in local runs and where it is not set up. */
   AI?: Ai
+  /** A browser that opens pages which are empty without their scripts. */
+  BROWSER?: BrowserRun
   GEMINI_API_KEY?: string
   OPENROUTER_API_KEY?: string
   /** Brave Web Search. Without it, the web search asks DuckDuckGo. */
