@@ -33,8 +33,9 @@ export async function records(req: Request, env: Env, user: User, url: URL): Pro
         FROM json_each(?2) j WHERE true
         ON CONFLICT (user_id, kind, id) DO UPDATE SET data = excluded.data, rev = excluded.rev, base = excluded.base WHERE records.rev = excluded.base
         RETURNING kind, id, rev`).bind(user.id, batch),
+      // CROSS JOIN makes SQLite look up each sent record by its key, instead of reading all of the user's records.
       env.DB.prepare(`SELECT r.kind, r.id, r.rev, r.data FROM json_each(?2) j
-        JOIN records r ON r.user_id = ?1 AND r.kind = j.value ->> '$.kind' AND r.id = j.value ->> '$.id'
+        CROSS JOIN records r ON r.user_id = ?1 AND r.kind = j.value ->> '$.kind' AND r.id = j.value ->> '$.id'
         WHERE r.rev <= (SELECT rev FROM users WHERE id = ?1) - json_array_length(?2)`).bind(user.id, batch),
     ])
     return raw([...saved.results.map(r => JSON.stringify(r)), ...rows(stale.results, ',"conflict":true')])
